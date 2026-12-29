@@ -54,6 +54,12 @@ internal class PageDragState(
     private var isHeld by mutableStateOf(false)
     private var finger by mutableStateOf(Offset.Zero)
 
+    /** Where the finger was when it took the thumbnail. */
+    private var origin = Offset.Zero
+
+    /** Whether the finger has really moved since then. The grid does not scroll before. */
+    private var hasMoved by mutableStateOf(false)
+
     /** From the corner of the thumbnail to the finger. */
     private var grip = Offset.Zero
 
@@ -83,6 +89,8 @@ internal class PageDragState(
         val id = item.key as? UUID ?: return false
         settling?.cancel()
         finger = point
+        origin = point
+        hasMoved = false
         grip = point - item.offset.toOffset()
         index = item.index
         pageId = id
@@ -90,8 +98,10 @@ internal class PageDragState(
         return true
     }
 
-    fun moveTo(position: Offset) {
+    /** @param slop how far a finger that holds still can go, in pixels */
+    fun moveTo(position: Offset, slop: Float) {
         finger = toItems(position)
+        if ((finger - origin).getDistance() > slop) hasMoved = true
         findCell()
     }
 
@@ -148,7 +158,8 @@ internal class PageDragState(
     }
 
     private fun scrollSpeed(zone: Float): Float {
-        if (!isHeld) return 0f
+        // A long press near an edge must not move the page by itself.
+        if (!isHeld || !hasMoved) return 0f
         val info = grid.layoutInfo
         val start = info.viewportStartOffset.toFloat()
         val speed = autoScrollSpeed(finger.y, start, info.viewportEndOffset.toFloat(), zone)
@@ -228,7 +239,7 @@ internal fun Modifier.dragPages(
                         dropped = true
                         break
                     }
-                    drag.moveTo(change.position)
+                    drag.moveTo(change.position, viewConfiguration.touchSlop)
                 }
             } finally {
                 if (!dropped) drag.cancel()
