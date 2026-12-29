@@ -93,6 +93,7 @@ interface NotebookRepository {
     /**
      * Redoes [edit], or undoes it when given [PageEdit.reversed]. The format is not checked against
      * the ink: the history undoes the strokes drawn since a format change before the change itself.
+     * Returns the page as it is saved now.
      */
-    suspend fun applyPageEdit(edit: PageEdit)
+    suspend fun applyPageEdit(edit: PageEdit): Page
 }
