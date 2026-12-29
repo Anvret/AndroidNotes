@@ -162,7 +162,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 | Package | Contains | May use |
 | --- | --- | --- |
-| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`. Pure Kotlin. | nothing |
+| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
@@ -178,6 +178,14 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
 - `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
   in each direction), so that it is valid in any window. It is saved when a drag ends.
+- `ToolSettingsRepository` keeps the brush of the pen and of the highlighter, their favorites, and
+  the options of the eraser and the lasso. Six favorites are always stored, whatever the number
+  shown. Colors are opaque: the transparency of the highlighter belongs to its look.
+- The ViewModel puts these settings in `EditorSession.toolSettings` too, where the ink reads them
+  without going through `uiState`.
+- A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
+  screen, because the bar may have changed size in between. The bar then keeps its left edge as far
+  as it fits in the window.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
 - The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
