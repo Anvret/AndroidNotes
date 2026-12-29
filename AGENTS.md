@@ -34,6 +34,31 @@ Android version is a laggy web app). Solo personal project, sideloaded with adb,
 3. **If the architecture changes**, update `docs/ARCHITECTURE.md` (and add an ADR for a lasting
    decision) in the same branch as the code.
 
+## Roles and parallel work
+
+Several agents work at the same time. Each session has **one role** and writes only its files.
+Name the session after its role (`/rename architecture`, `/rename build-3`) so others can message it.
+
+| Role | Writes | Where |
+| --- | --- | --- |
+| architecture | `docs/ARCHITECTURE.md`, `docs/adr/`, `AGENTS.md`, `.claude/` | main checkout, on `main` |
+| planning | GitHub issues (skill `new-issue`), milestones | main checkout, read-only on files |
+| build | the code of **one** issue (`/forge` or by hand) | its own worktree |
+
+- **One worktree per issue.** Code is never written in the main checkout. Start a build session in
+  `.claude/worktrees/<n>-<slug>` on branch `<type>/<n>-<slug>`:
+  `git worktree add .claude/worktrees/<n>-<slug> -b <type>/<n>-<slug> main`, then open Claude
+  Code in that folder.
+- **Claim the issue** when you start it: label `in-progress` (`bash scripts/issue-label.sh <n> add in-progress`).
+  An issue already `in-progress` belongs to another agent: do not touch it. Waiting on a question:
+  add `blocked`. Remove both when the PR is opened.
+- **One PR per issue**, merged by the owner only. Never commit to `main` from a build session.
+- A build agent that finds a problem outside its role (architecture, another issue) does not fix
+  it: it writes an `open:` line in its decision log and tells the owner.
+- End every session with the skill `handoff`, so the next one resumes without exploring. After the
+  PR is merged, the owner runs `/finish-issue <n>`.
+- Test on the tablet with the skill `device`, never with hand-written adb or logcat commands.
+
 ## Rules that must never be broken
 
 - **Nothing slows the ink path.** On the stroke path (touch event → prediction → front buffer):
@@ -66,7 +91,7 @@ Always filter Gradle output, never read it raw:
 
 - Build: `./gradlew assembleDebug -q 2>&1 | grep -E "^e:|error:|FAILED|What went wrong" | head -40`
 - Unit tests: `./gradlew testDebugUnitTest -q 2>&1 | grep -E "FAILED|Test.*>|What went wrong" | head -40`
-- Install on the tablet: `"$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe" install -r app/build/outputs/apk/debug/app-debug.apk`
+- Run on the tablet: skill `device` (`bash scripts/device.sh run`).
 
 ## Definition of done
 

@@ -17,3 +17,6 @@ Thumbs.db
 # Signing
 *.jks
 *.keystore
+
+# Agent worktrees
+.claude/worktrees/

@@ -1,10 +1,40 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(./gradlew:*)",
+      "Bash(bash scripts/device.sh:*)",
+      "Bash(bash scripts/status.sh)",
+      "Bash(bash scripts/issue-label.sh:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git branch --show-current)",
+      "Bash(git rev-parse:*)",
+      "Bash(git worktree list:*)",
+      "Bash(gh issue view:*)",
+      "Bash(gh issue list:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh pr checks:*)"
+    ],
     "deny": [
       "Read(./**/build/**)",
       "Read(./.gradle/**)",
       "Read(./.kotlin/**)",
       "Read(./local.properties)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh\""
+          }
+        ]
+      }
     ]
   }
 }

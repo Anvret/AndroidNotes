@@ -15,7 +15,8 @@ and keep the state. Do not read reports in full unless a step says so: agents re
 
 ## Fixed rules
 - Follow `CLAUDE.local.md` for commits, branches and the memory repo.
-- **No push anywhere** unless the user gives a direct OK. GitHub is read-only.
+- **No push anywhere** unless the user gives a direct OK. GitHub is read-only, except the
+  `in-progress` and `blocked` labels of this issue, set with `bash scripts/issue-label.sh`.
 - **Only `forge-builder` changes the code.**
 - Do not run the tests: the user runs them (and checks ink on the tablet) outside this skill.
 - 5 iterations at most **in total**, resumes included.
@@ -44,6 +45,10 @@ WORK/
      they are not in the conversation), store them in `state.md`, check `HEAD` = `last_commit` and a
      clean tree (else ask), then continue at `iteration + 1` with a **new** builder (mode `resume`).
 3. Otherwise, **fresh start**:
+   - Run only in the issue's worktree (AGENTS.md, Roles). In the main checkout, stop and give the
+     user the `git worktree add` command for this issue.
+   - If the issue has the `in-progress` label and no `WORK/state.md` exists here, another agent
+     owns it: stop. Otherwise add `in-progress`.
    - `git status --porcelain` must be empty; else stop and list the files. Never stash.
    - Branch: if not on the issue branch, create it (`<type>/<n>-<short-description>`), locally. If
      the current branch is neither the default nor the issue branch, ask first.
@@ -109,7 +114,7 @@ status `paused`, blocking question "agent X changed the code", with the files. R
 4. Keep the backup branch (the user deletes it). Set `status: done`.
 
 ## End: paused
-Set `status: paused`. Do **not** rewrite history.
+Set `status: paused` and add the `blocked` label. Do **not** rewrite history.
 
 ## Report in memory (both cases, just before stopping)
 The skill's **only** write to `MEM`:
