@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
@@ -83,8 +84,9 @@ internal object DiskFileLayer : FileLayer {
         val channel =
             try {
                 FileChannel.open(directory.toPath(), READ)
-            } catch (_: IOException) {
-                // Windows, where the unit tests can run, does not open directories.
+            } catch (_: AccessDeniedException) {
+                // Windows, where the unit tests can run, does not open directories. Any other
+                // failure is thrown, or a compaction would delete the journal too early.
                 return
             }
         channel.use { it.force(true) }
