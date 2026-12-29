@@ -348,6 +348,42 @@ class JournalStrokeRepositoryTest {
         assertEquals(1, files.maxActive.get())
     }
 
+    @Test
+    fun `a deleted notebook loses its files and nothing writes them again`() = runTest {
+        val other = PAGE.copy(id = UUID(1, 1), notebookId = UUID(2, 2))
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        repository.save(other, add(1))
+        runCurrent()
+        corruptFile.writeBytes(byteArrayOf(1))
+
+        repository.save(PAGE, add(2))
+        repository.deleteNotebook(PAGE.notebookId)
+        repository.save(PAGE, add(3))
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertFalse(directory.exists())
+        assertEquals(PageStrokes(strokes(1..1)), reload(other))
+    }
+
+    @Test
+    fun `deleting a notebook ends the retries of its unsaved pages`() = runTest {
+        val files = FailingFileLayer()
+        val repository = repository(files)
+        files.failure = { 0.0 }
+        repository.save(PAGE, add(0))
+        runCurrent()
+        assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+        files.failure = { null }
+
+        repository.deleteNotebook(PAGE.notebookId)
+        advanceTimeBy(5_000)
+
+        assertEquals(emptySet<UUID>(), repository.unsavedPages.value)
+        assertFalse(directory.exists())
+    }
+
     private fun TestScope.repository(files: FileLayer = DiskFileLayer) =
         JournalStrokeRepository(
             folder.root,
@@ -420,6 +456,8 @@ class JournalStrokeRepositoryTest {
         }
 
         override fun delete(file: File) = track { DiskFileLayer.delete(file) }
+
+        override fun list(directory: File) = track { DiskFileLayer.list(directory) }
 
         private fun <T> track(operation: () -> T): T {
             val now = active.incrementAndGet()
