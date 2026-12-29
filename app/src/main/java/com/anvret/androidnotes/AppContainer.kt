@@ -9,7 +9,9 @@ import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.RoomNotebookRepository
+import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import java.io.File
@@ -32,4 +34,11 @@ class AppContainer(context: Context) {
     /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
     val strokeRepository: StrokeRepository =
         JournalStrokeRepository(File(context.filesDir, "notebooks"))
+
+    val trashPurge: TrashPurge =
+        RoomTrashPurge(
+            database.trashDao(),
+            strokeRepository,
+            thumbnailsDirectory = File(context.cacheDir, "thumbnails"),
+        )
 }

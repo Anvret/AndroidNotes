@@ -12,6 +12,10 @@ interface NotebookDao {
     @Query("SELECT * FROM notebook WHERE deletedAt IS NULL ORDER BY updatedAt DESC, id")
     fun notebooks(): Flow<List<NotebookEntity>>
 
+    /** Without those whose purge has started, see [TrashDao]. */
+    @Query("SELECT * FROM notebook WHERE deletedAt > 0 ORDER BY deletedAt DESC, id")
+    fun trashedNotebooks(): Flow<List<NotebookEntity>>
+
     @Query(
         "SELECT * FROM page WHERE notebookId = :notebookId AND deletedAt IS NULL " +
             "ORDER BY orderKey, id",
@@ -34,9 +38,10 @@ interface NotebookDao {
     )
     suspend fun delete(id: UUID, now: Long)
 
+    /** Does nothing once the purge has started: some files may be gone. */
     @Query(
         "UPDATE notebook SET deletedAt = NULL, updatedAt = MAX(:now, updatedAt + 1) " +
-            "WHERE id = :id AND deletedAt IS NOT NULL",
+            "WHERE id = :id AND deletedAt > 0",
     )
     suspend fun restore(id: UUID, now: Long)
 }

@@ -27,6 +27,13 @@ interface StrokeRepository {
      * unloaded or the app goes to the background. A failure loses nothing: the journal is kept.
      */
     fun compact(page: Page)
+
+    /**
+     * Deletes the files of a notebook for good, and drops its edits that are not on disk yet: from
+     * now on, nothing is written for this notebook. Only for the purge of the trash. After a
+     * failure, it can be called again.
+     */
+    suspend fun deleteNotebook(notebookId: UUID)
 }
 
 /** One undoable user action on the ink of a page. */

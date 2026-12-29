@@ -33,6 +33,7 @@ class RoomNotebookRepositoryTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val database = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
     private val dao = database.notebookDao()
+    private val trashDao = database.trashDao()
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val preferencesFile = File(context.cacheDir, "${UUID.randomUUID()}.preferences_pb")
@@ -113,11 +114,76 @@ class RoomNotebookRepositoryTest {
         now = 2_000
         repository.deleteNotebook(notebook.id)
         assertTrue(notebooks().isEmpty())
+        val trashed = notebook.copy(updatedAt = 2_000, deletedAt = 2_000)
+        assertEquals(listOf(trashed), repository.trashedNotebooks.first())
 
         now = 3_000
         repository.restoreNotebook(notebook.id)
         assertEquals(listOf(notebook.copy(updatedAt = 3_000)), notebooks())
         assertEquals(pages, repository.pages(notebook.id).first())
+        assertTrue(repository.trashedNotebooks.first().isEmpty())
+    }
+
+    @Test
+    fun theLastDeletedNotebookIsFirstInTheTrash() = runTest {
+        val first = create("First")
+        val second = create("Second")
+        now = 2_000
+        repository.deleteNotebook(second.id)
+        now = 3_000
+        repository.deleteNotebook(first.id)
+
+        val ids = repository.trashedNotebooks.first().map { it.id }
+
+        assertEquals(listOf(first.id, second.id), ids)
+    }
+
+    @Test
+    fun aNotebookWhosePurgeHasStartedCannotBeRestored() = runTest {
+        val notebook = create("Maths")
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+
+        trashDao.startPurge(deletedBefore = 2_001, now = 3_000)
+        repository.restoreNotebook(notebook.id)
+
+        assertTrue(notebooks().isEmpty())
+        assertTrue(repository.trashedNotebooks.first().isEmpty())
+        assertEquals(listOf(notebook.id), trashDao.notebooksToPurge())
+    }
+
+    @Test
+    fun thePurgeOnlyStartsForNotebooksDeletedBeforeTheDate() = runTest {
+        create("Kept")
+        val old = create("Old")
+        val recent = create("Recent")
+        now = 2_000
+        repository.deleteNotebook(old.id)
+        now = 3_000
+        repository.deleteNotebook(recent.id)
+
+        trashDao.startPurge(deletedBefore = 3_000, now = 4_000)
+
+        assertEquals(listOf(old.id), trashDao.notebooksToPurge())
+        assertEquals(listOf(recent.id), repository.trashedNotebooks.first().map { it.id })
+    }
+
+    @Test
+    fun aPurgedNotebookTakesItsPagesWithItUnlessItIsNotToPurge() = runTest {
+        val kept = create("Kept")
+        val purged = create("Purged")
+        insertPage(purged, "a1", deletedAt = 1_500)
+        assertEquals(2, trashDao.pageIds(purged.id).size)
+        now = 2_000
+        repository.deleteNotebook(purged.id)
+        trashDao.startPurge(deletedBefore = 2_001, now = 3_000)
+
+        trashDao.deleteNotebook(purged.id)
+        trashDao.deleteNotebook(kept.id)
+
+        assertTrue(trashDao.notebooksToPurge().isEmpty())
+        assertTrue(trashDao.pageIds(purged.id).isEmpty())
+        assertEquals(listOf(kept), notebooks())
     }
 
     @Test

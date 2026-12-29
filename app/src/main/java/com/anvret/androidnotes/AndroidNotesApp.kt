@@ -25,5 +25,13 @@ class AndroidNotesApp : Application() {
                 Log.w("AndroidNotesApp", "Could not create the device ID", e)
             }
         }
+        scope.launch {
+            try {
+                container.trashPurge.purgeExpired()
+            } catch (e: IOException) {
+                // Not fatal: the next start tries again.
+                Log.w("AndroidNotesApp", "Could not purge the trash", e)
+            }
+        }
     }
 }

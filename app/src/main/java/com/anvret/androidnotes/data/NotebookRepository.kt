@@ -18,6 +18,9 @@ interface NotebookRepository {
     /** The notebooks out of the trash, the most recently modified first. */
     val notebooks: Flow<List<Notebook>>
 
+    /** The notebooks in the trash that can be restored, the last deleted first. */
+    val trashedNotebooks: Flow<List<Notebook>>
+
     /** The pages of a notebook in order, without the deleted ones. */
     fun pages(notebookId: UUID): Flow<List<Page>>
 
@@ -35,6 +38,9 @@ interface NotebookRepository {
     /** Moves the notebook to the trash. Its pages are left as they are. */
     suspend fun deleteNotebook(id: UUID)
 
-    /** Takes the notebook out of the trash, with the pages it had. */
+    /**
+     * Takes the notebook out of the trash, with the pages it had. Does nothing once its purge has
+     * started.
+     */
     suspend fun restoreNotebook(id: UUID)
 }

@@ -39,6 +39,9 @@ internal class JournalStrokeRepository(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + dispatcher),
 ) : StrokeRepository {
     private val writers = ConcurrentHashMap<UUID, PageWriter>()
+
+    /** The notebooks deleted for good since the app started. Nothing is written for them. */
+    private val deletedNotebooks = ConcurrentHashMap.newKeySet<UUID>()
     private val _unsavedPages = MutableStateFlow(emptySet<UUID>())
 
     override val unsavedPages: StateFlow<Set<UUID>> = _unsavedPages.asStateFlow()
@@ -55,16 +58,39 @@ internal class JournalStrokeRepository(
         scope.launch { writer(page).compact() }
     }
 
+    override suspend fun deleteNotebook(notebookId: UUID) {
+        withContext(dispatcher) {
+            // Before looking for the writers: one created from now on writes nothing.
+            deletedNotebooks.add(notebookId)
+            for (writer in writers.values.filter { it.notebookId == notebookId }) {
+                writer.close()
+                writers.remove(writer.pageId, writer)
+            }
+            deleteTree(File(notebooksDirectory, notebookId.toString()))
+        }
+    }
+
+    /** Deletes a link itself, never what it points to. */
+    private fun deleteTree(file: File) {
+        files.list(file).forEach { deleteTree(it) }
+        files.delete(file)
+    }
+
     private fun writer(page: Page): PageWriter =
         writers.computeIfAbsent(page.id) {
             PageWriter(
                 page.id,
+                page.notebookId,
                 PageStore(File(notebooksDirectory, page.notebookId.toString()), page.id, files),
             )
         }
 
     /** The only access to the files of a page. */
-    private inner class PageWriter(private val pageId: UUID, private val store: PageStore) {
+    private inner class PageWriter(
+        val pageId: UUID,
+        val notebookId: UUID,
+        private val store: PageStore,
+    ) {
         /** Held during every access to [store], so that appends and compaction never overlap. */
         private val mutex = Mutex()
 
@@ -88,11 +114,24 @@ internal class JournalStrokeRepository(
         }
 
         suspend fun compact() {
-            mutex.withLock { if (writePending()) compactStore() }
+            mutex.withLock {
+                if (writePending() && notebookId !in deletedNotebooks) compactStore()
+            }
+        }
+
+        /** Waits for the write in progress, then drops the pending edits of a deleted notebook. */
+        suspend fun close() {
+            mutex.withLock { writePending() }
+            wakeUp.close()
         }
 
         /** Returns false if the pending edits could not be written. */
         private fun writePending(): Boolean {
+            if (notebookId in deletedNotebooks) {
+                pending.clear()
+                _unsavedPages.update { it - pageId }
+                return true
+            }
             val edits = pending.toList()
             if (edits.isEmpty()) return true
             try {
