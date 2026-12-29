@@ -186,6 +186,9 @@ class InkCanvasView(
             if (fingerCount > 0) onFingersMoved(event)
         } else if (event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER) {
             onFingersChanged(event)
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // The finger already there may be the palm of the hand that now writes.
+            newPageSwipe.ignoreTouch()
         }
         return true
     }
@@ -219,8 +222,10 @@ class InkCanvasView(
                 val canceled = event.flags and MotionEvent.FLAG_CANCELED != 0
                 // With the stylus still down, the pages must not slide under it.
                 val isLast = event.actionMasked == MotionEvent.ACTION_UP
-                if (!isLast || canceled) {
+                if (canceled) {
                     newPageSwipe.cancel()
+                } else if (!isLast) {
+                    newPageSwipe.ignoreTouch()
                 } else if (gesture.canFling(event.eventTime)) {
                     fling(event.getPointerId(event.actionIndex))
                 }
@@ -231,6 +236,8 @@ class InkCanvasView(
                 gesture.start(centerX, centerY)
                 overscroller.forceFinished(true)
                 newPageSwipe.start()
+                // Not the first pointer: the stylus may be writing.
+                if (event.actionMasked != MotionEvent.ACTION_DOWN) newPageSwipe.ignoreTouch()
             }
             lifted -> gesture.liftFinger(centerX, centerY, span, event.eventTime)
             else -> {

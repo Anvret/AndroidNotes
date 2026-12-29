@@ -115,6 +115,30 @@ class NewPageSwipeTest {
     }
 
     @Test
+    fun `a palm next to the stylus keeps the invitation but creates nothing`() {
+        swipe(100f)
+        swipe.start()
+        swipe.ignoreTouch()
+
+        assertEquals(100f, swipe.drag(100f, roomPx = 0f), 0f)
+        assertEquals(40f, swipe.overscrollPx, 0f)
+        assertFalse(swipe.release())
+        assertTrue(swipe.isInviting)
+    }
+
+    @Test
+    fun `an ignored finger that scrolls back closes the background`() {
+        swipe(100f)
+        swipe.start()
+        swipe.ignoreTouch()
+
+        assertEquals(-20f, swipe.drag(-60f, roomPx = 0f), 0f)
+        assertEquals(0f, swipe.overscrollPx, 0f)
+        assertFalse(swipe.release())
+        assertFalse(swipe.isInviting)
+    }
+
+    @Test
     fun `a second swipe can start while the first one still settles`() {
         swipe.start()
         swipe.drag(25f, roomPx = 0f)

@@ -39,11 +39,20 @@ class NewPageSwipe(private val restPx: Float) {
     }
 
     /**
+     * The finger may be the palm of a hand that writes: until the next [start] it cannot create a
+     * page, nor open the background. An invitation already on screen stays.
+     */
+    fun ignoreTouch() {
+        isCanceled = true
+    }
+
+    /**
      * The finger scrolls by [stepPx], positive towards the end of the notebook, with [roomPx] left
      * before it. Returns the part of the step that scrolls the pages.
      */
     fun drag(stepPx: Float, roomPx: Float): Float {
-        if (isCanceled) return stepPx
+        // Even an ignored finger closes the background when it scrolls back.
+        if (isCanceled && (!isInviting || stepPx >= 0f)) return stepPx
         if (stepPx < 0f) {
             val left = overscrollPx + stepPx
             if (left > 0f) {
@@ -68,7 +77,8 @@ class NewPageSwipe(private val restPx: Float) {
         val creates = !isCanceled && isInviting && swiped >= restPx / 2
         isInviting =
             when {
-                isCanceled || creates -> false
+                creates -> false
+                isCanceled -> isInviting
                 // A tap leaves the invitation, a swipe back removes it.
                 isInviting -> swiped >= 0f
                 else -> swiped > 0f && overscrollPx >= restPx / 2
