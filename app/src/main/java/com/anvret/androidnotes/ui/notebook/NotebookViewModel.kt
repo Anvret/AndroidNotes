@@ -2,6 +2,8 @@ package com.anvret.androidnotes.ui.notebook
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.anvret.androidnotes.data.Edit
+import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
@@ -10,6 +12,7 @@ import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
+import com.anvret.androidnotes.ink.EditHistory
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.AppSettings
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -92,6 +96,11 @@ class NotebookViewModel(
                 refreshPageOverview()
             }
         }
+        viewModelScope.launch {
+            session.history.state.collect { history ->
+                updateToolbar { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
+            }
+        }
         viewModelScope.launch { followSettings() }
         viewModelScope.launch { loadToolbar() }
         load()
@@ -139,8 +148,7 @@ class NotebookViewModel(
         refreshPageOverview()
         viewModelScope.launch {
             try {
-                // The only place that gets the edit of a move, for the undo history to come.
-                val edit = repository.movePage(pageId, afterPageId)
+                val edit = session.history.perform { repository.movePage(pageId, afterPageId) }
                 if (edit == null) pendingMoves -= move else move.savedAt = edit.after.updatedAt
             } catch (e: IOException) {
                 pendingMoves -= move
@@ -279,22 +287,68 @@ class NotebookViewModel(
     fun duplicatePage(pageId: UUID) =
         editPages(showPage = true) { repository.duplicatePage(pageId) }
 
-    fun deletePage(pageId: UUID) = editPages { repository.deletePage(pageId) }
+    /** Never deletes the only page, even if the menu was opened before another one was deleted. */
+    fun deletePage(pageId: UUID) = editPages {
+        val isOnlyPage = repository.pages(notebookId).first().singleOrNull()?.id == pageId
+        if (isOnlyPage) null else repository.deletePage(pageId)
+    }
 
     fun onPageErrorShown() = _uiState.update { it.copy(pageError = null) }
 
     /**
-     * Every page action goes through here, so that the undo history can keep its edit. With
+     * Every page action goes through here, except [movePage]. The undo history keeps its edit. With
      * [showPage], scrolls to the page of the edit.
      */
     private fun editPages(showPage: Boolean = false, action: suspend () -> PageEdit?): Job {
         closePageMenu()
         return viewModelScope.launch {
             try {
-                val edit = action() ?: return@launch
+                val edit = session.history.perform(action) ?: return@launch
                 if (showPage) session.showPage(edit.pageId)
             } catch (e: IOException) {
                 _uiState.update { it.copy(pageError = e.toPageError()) }
+            }
+        }
+    }
+
+    // Undo and redo
+
+    /** Undoes the last edit, or the one still being saved. Does nothing if there is none. */
+    fun undo() {
+        changeHistory { undo { applyEdit(it) } }
+    }
+
+    fun redo() {
+        changeHistory { redo { applyEdit(it) } }
+    }
+
+    private fun changeHistory(change: suspend EditHistory.() -> Unit) {
+        // What it shows may not be true any more.
+        closePageMenu()
+        viewModelScope.launch {
+            try {
+                session.history.change()
+            } catch (e: IOException) {
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+            }
+        }
+    }
+
+    /** Does an edit of the history again, and shows its page. */
+    private suspend fun applyEdit(edit: Edit) {
+        when (edit) {
+            is PageEdit -> {
+                // Before a page goes away: the next one then takes its place on screen.
+                if (edit.after.deletedAt != null) session.revealPage(edit.pageId)
+                val page = repository.applyPageEdit(edit)
+                if (page.deletedAt == null) session.revealPage(page.id, page.updatedAt)
+            }
+            is InkEdit -> {
+                val content = strokeRepository.load(edit.page)
+                if (content.readOnly != null) throw IOException("The page is read-only")
+                val change = edit.toStrokeEdit(content.strokes, System.currentTimeMillis())
+                strokeRepository.save(edit.page, change)
+                session.revealPage(edit.pageId)
             }
         }
     }
