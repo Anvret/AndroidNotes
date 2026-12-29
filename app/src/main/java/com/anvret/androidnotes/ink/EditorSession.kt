@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.Page
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +29,13 @@ class EditorSession {
     /** The index in [pages] of the page being read, or [PageLayout.NO_PAGE]. */
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
 
-    /** Called after [pages] changed. Set by the view while it is on screen. */
+    /** The page to scroll to as soon as it is in [pages]. */
+    private var pageToShow: UUID? = null
+
+    /**
+     * Called after [pages] changed, or after [showPage] scrolled. Set by the view while it is on
+     * screen.
+     */
     var onPagesChanged: (() -> Unit)? = null
 
     /** The page being read stays in place when others are added, removed or moved around it. */
@@ -40,8 +47,25 @@ class EditorSession {
         this.pages = pages
         if (newIndex >= 0) viewport.changeLayout(layout, oldIndex, newIndex)
         else viewport.layout = layout
+        scrollToPageToShow()
         onViewportChanged()
         onPagesChanged?.invoke()
+    }
+
+    /** Scrolls to a page, now or when it arrives: the list follows a page action a bit later. */
+    fun showPage(id: UUID) {
+        pageToShow = id
+        if (!scrollToPageToShow()) return
+        onViewportChanged()
+        onPagesChanged?.invoke()
+    }
+
+    private fun scrollToPageToShow(): Boolean {
+        val index = pages.indexOfFirst { it.id == pageToShow }
+        if (index < 0) return false
+        pageToShow = null
+        viewport.scrollToPage(index)
+        return true
     }
 
     /** To call after every change of [viewport]. Does nothing while the same pages are shown. */
