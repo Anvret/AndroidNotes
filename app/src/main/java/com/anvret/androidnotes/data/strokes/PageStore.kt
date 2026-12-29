@@ -11,6 +11,19 @@ import java.util.UUID
 /** A longer journal is merged into the page file (ADR 0002). */
 internal const val MAX_JOURNAL_LENGTH = 1024L * 1024
 
+private fun pageFileIn(directory: File, pageId: UUID) = File(directory, "$pageId.pb")
+
+private fun journalFileIn(directory: File, pageId: UUID) = File(directory, "$pageId.journal")
+
+/**
+ * A text that changes with the files of a page, without reading them. An append makes the journal
+ * longer and a compaction removes it, so this does not rely on the time alone.
+ */
+internal fun inkVersion(directory: File, pageId: UUID): String =
+    listOf(pageFileIn(directory, pageId), journalFileIn(directory, pageId)).joinToString(" ") {
+        "${it.lastModified()}:${it.length()}"
+    }
+
 /**
  * The files of one page: its page file and its journal (ADR 0002). Every method blocks, and only
  * one may run at a time. There must be one instance per page, because it remembers which part of
@@ -21,8 +34,8 @@ internal class PageStore(
     private val pageId: UUID,
     private val files: FileLayer,
 ) {
-    private val pageFile = File(directory, "$pageId.pb")
-    private val journalFile = File(directory, "$pageId.journal")
+    private val pageFile = pageFileIn(directory, pageId)
+    private val journalFile = journalFileIn(directory, pageId)
 
     /**
      * The length of the records that are safely on disk, or null when the journal was not read yet.

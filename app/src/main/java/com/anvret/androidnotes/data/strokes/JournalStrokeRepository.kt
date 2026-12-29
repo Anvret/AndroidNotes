@@ -16,9 +16,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -41,6 +45,9 @@ internal class JournalStrokeRepository(
     private val writers = ConcurrentHashMap<UUID, PageWriter>()
     private val _unsavedPages = MutableStateFlow(emptySet<UUID>())
 
+    /** How many times the edits of each page were written since the app started. */
+    private val writeCounts = MutableStateFlow(emptyMap<UUID, Int>())
+
     override val unsavedPages: StateFlow<Set<UUID>> = _unsavedPages.asStateFlow()
 
     override suspend fun load(page: Page): PageStrokes =
@@ -55,13 +62,20 @@ internal class JournalStrokeRepository(
         scope.launch { writer(page).compact() }
     }
 
+    override fun inkVersions(page: Page): Flow<String> =
+        writeCounts
+            .map { it[page.id] }
+            .distinctUntilChanged()
+            .map { inkVersion(directory(page), page.id) }
+            .distinctUntilChanged()
+            .flowOn(dispatcher)
+
     private fun writer(page: Page): PageWriter =
         writers.computeIfAbsent(page.id) {
-            PageWriter(
-                page.id,
-                PageStore(File(notebooksDirectory, page.notebookId.toString()), page.id, files),
-            )
+            PageWriter(page.id, PageStore(directory(page), page.id, files))
         }
+
+    private fun directory(page: Page) = File(notebooksDirectory, page.notebookId.toString())
 
     /** The only access to the files of a page. */
     private inner class PageWriter(private val pageId: UUID, private val store: PageStore) {
@@ -76,6 +90,7 @@ internal class JournalStrokeRepository(
             scope.launch {
                 for (signal in wakeUp) {
                     while (!mutex.withLock { writePending() }) delay(RETRY_DELAY)
+                    writeCounts.update { it + (pageId to (it[pageId] ?: 0) + 1) }
                 }
             }
         }
