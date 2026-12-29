@@ -1,0 +1,19 @@
+# Gradle / Android Studio
+.gradle/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+.kotlin/
+
+# Editors / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Signing
+*.jks
+*.keystore
