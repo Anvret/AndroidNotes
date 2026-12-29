@@ -164,7 +164,11 @@ class RoomNotebookRepository(
             val page =
                 dao.page(edit.pageId)?.toModel() ?: throw PageActionException(Reason.PAGE_MISSING)
             liveNotebook(page.notebookId)
-            val changed = edit.applyTo(page, now())
+            var changed = edit.applyTo(page, now())
+            if (changed.orderKey != page.orderKey) {
+                val orderKey = orderKeys(page.notebookId).freeKeyFrom(changed.orderKey)
+                changed = changed.copy(orderKey = orderKey)
+            }
             if (changed != page) update(page, changed)
         }
     }

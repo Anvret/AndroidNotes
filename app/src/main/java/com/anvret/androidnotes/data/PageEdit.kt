@@ -52,3 +52,7 @@ internal fun List<FractionalIndex>.keyAfter(key: FractionalIndex?): FractionalIn
 /** Returns a key right before [key], or after all of these keys if it is null. */
 internal fun List<FractionalIndex>.keyBefore(key: FractionalIndex?): FractionalIndex =
     FractionalIndex.between(filter { key == null || it < key }.maxOrNull(), key)
+
+/** Returns [key], or a key right after it if another page took it since. */
+internal fun List<FractionalIndex>.freeKeyFrom(key: FractionalIndex): FractionalIndex =
+    if (key in this) keyAfter(key) else key

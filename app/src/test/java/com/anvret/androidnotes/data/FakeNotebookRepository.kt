@@ -169,7 +169,11 @@ class FakeNotebookRepository : NotebookRepository {
             allPages.value.find { it.id == edit.pageId }
                 ?: throw PageActionException(Reason.PAGE_MISSING)
         liveNotebook(page.notebookId)
-        val changed = edit.applyTo(page, clock + 1)
+        var changed = edit.applyTo(page, clock + 1)
+        if (changed.orderKey != page.orderKey) {
+            val orderKey = orderKeys(page.notebookId).freeKeyFrom(changed.orderKey)
+            changed = changed.copy(orderKey = orderKey)
+        }
         if (changed != page) update(page, changed)
     }
 

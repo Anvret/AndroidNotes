@@ -329,6 +329,24 @@ class PageActionsTest {
     }
 
     @Test
+    fun `undoing a move does not take the key that another page got since`() = runActions {
+        val first = pages().single()
+        val moved = repository.appendPage(notebook.id).after
+        val edit = repository.movePage(moved.id, afterPageId = null)!!
+        // Gets the key that the moved page had.
+        val added = repository.appendPage(notebook.id).after
+        assertEquals(moved.orderKey, added.orderKey)
+
+        repeat(2) {
+            repository.applyPageEdit(edit.reversed())
+            assertEquals(listOf(first.id, added.id, moved.id), pageIds())
+            assertEquals(3, pages().map { it.orderKey }.toSet().size)
+            repository.applyPageEdit(edit)
+            assertEquals(listOf(moved.id, first.id, added.id), pageIds())
+        }
+    }
+
+    @Test
     fun `actions on a missing or deleted page are refused`() = runActions {
         val deletion = repository.deletePage(repository.appendPage(notebook.id).pageId)
         val before = pages()

@@ -49,7 +49,8 @@ export use them directly (PDF points = mm × 72 / 25.4).
   deleted ones included. A page action never writes to the notebook row: that would disturb the last
   write wins of a later sync.
 - A new or moved page takes an `orderKey` that no page of the notebook has, deleted ones included,
-  so that undoing a delete never gives two pages the same key.
+  so that undoing a delete never gives two pages the same key. Undoing a move gives back the old
+  key, or one right after it if another page took it since.
 - Duplicating a page writes its page file first, then its row: the copy is complete or invisible.
   A crash in between leaves a file without a row, in the folder of the notebook, that nothing shows.
 - The Room schema of each version is exported to `app/schemas/` and committed.
