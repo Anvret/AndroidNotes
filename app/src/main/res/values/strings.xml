@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AndroidNotes</string>
-    <string name="start_placeholder">Vos carnets apparaîtront ici</string>
+    <string name="prototype_prediction_on">Prédiction : oui</string>
+    <string name="prototype_prediction_off">Prédiction : non</string>
+    <string name="prototype_tool_pen">Outil : stylo</string>
+    <string name="prototype_tool_highlighter">Outil : surligneur</string>
+    <string name="prototype_mask_on">Masque : oui</string>
+    <string name="prototype_mask_off">Masque : non</string>
+    <string name="prototype_zoom">%1$d %%</string>
+    <string name="prototype_zoom_selected">[%1$d %%]</string>
+    <string name="prototype_generate">Générer 5 × 2 000 traits</string>
+    <string name="prototype_generating">Génération en cours…</string>
+    <string name="prototype_clear">Effacer</string>
+    <string name="prototype_yes">oui</string>
+    <string name="prototype_no">non</string>
+    <string name="prototype_unknown">?</string>
+    <string name="prototype_readout_scroll">Défilement : %1$.1f i/s · pire image %2$.1f ms · images en retard %3$d / %4$d · écran %5$.0f Hz</string>
+    <string name="prototype_readout_dry">Traits : %1$d · couche sèche réenregistrée en %2$.1f ms · passage humide → sec %3$d ms</string>
+    <string name="prototype_readout_device">Tampon avant : %1$s · prédiction système : %2$s · Android API %3$d</string>
 </resources>
