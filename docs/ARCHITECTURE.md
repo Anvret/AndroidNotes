@@ -136,6 +136,8 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   place. When the page list changes, the page being read stays where it is on screen.
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
+- **Long press**: one finger held in place on a page opens the page menu (`LongPressGesture`). Until
+  the next touch, the fingers then do nothing else. Any other pointer cancels it.
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
   pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
   as soon as one pointer is on it.
@@ -175,6 +177,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   pages, the viewport, the selection and the undo history.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
+- Every page action of the notebook screen goes through `NotebookViewModel.editPages`, which receives
+  its `PageEdit`. `EditorSession.showPage` scrolls to a new page once it is in the list.
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
