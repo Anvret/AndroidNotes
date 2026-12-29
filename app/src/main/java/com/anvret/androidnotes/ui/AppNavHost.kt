@@ -59,6 +59,7 @@ fun AppNavHost(container: AppContainer) {
                         NotebookViewModel(
                             notebookId,
                             container.notebookRepository,
+                            container.thumbnailRepository,
                             container.settingsRepository,
                             container.toolbarRepository,
                         )

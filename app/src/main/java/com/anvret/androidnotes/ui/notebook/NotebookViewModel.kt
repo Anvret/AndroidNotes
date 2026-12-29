@@ -4,13 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +27,10 @@ data class NotebookUiState(
     val currentPage: Int = 0,
     /** The pages could not be read. The user can try again. */
     val loadFailed: Boolean = false,
+    /** Null while it is closed. */
+    val pageOverview: PageOverviewUiState? = null,
+    /** A page could not be moved, until [NotebookViewModel.onPageMoveErrorShown]. */
+    val pageMoveFailed: Boolean = false,
     val toolbar: ToolbarUiState = ToolbarUiState(),
 )
 
@@ -41,6 +48,7 @@ data class ToolbarUiState(
 class NotebookViewModel(
     private val notebookId: UUID,
     private val repository: NotebookRepository,
+    private val thumbnailRepository: ThumbnailRepository,
     private val settingsRepository: SettingsRepository,
     private val toolbarRepository: ToolbarRepository,
 ) : ViewModel() {
@@ -50,12 +58,16 @@ class NotebookViewModel(
     private val _uiState = MutableStateFlow(NotebookUiState())
     val uiState: StateFlow<NotebookUiState> = _uiState.asStateFlow()
 
+    /** In the order the user made them. */
+    private val pendingMoves = mutableListOf<PendingMove>()
+
     private var loading: Job? = null
 
     init {
         viewModelScope.launch {
             session.currentPage.collect { index ->
                 _uiState.update { it.copy(currentPage = index + 1) }
+                refreshPageOverview()
             }
         }
         viewModelScope.launch { followSettings() }
@@ -72,12 +84,60 @@ class NotebookViewModel(
                 repository.pages(notebookId).collect { pages ->
                     session.setPages(pages)
                     _uiState.update { it.copy(pageCount = pages.size) }
+                    refreshPageOverview()
                 }
             } catch (_: IOException) {
-                _uiState.update { it.copy(loadFailed = true) }
+                _uiState.update { it.copy(loadFailed = true, pageOverview = null) }
             }
         }
     }
+
+    // Thumbnail view of the pages
+
+    fun openPageOverview() = _uiState.update { it.copy(pageOverview = pageOverview()) }
+
+    fun closePageOverview() = _uiState.update { it.copy(pageOverview = null) }
+
+    /** Goes to a page chosen in the thumbnail view. */
+    fun openPage(id: UUID) {
+        closePageOverview()
+        session.showPage(id)
+    }
+
+    /** The picture of a page, as the bytes of a WebP image. */
+    fun thumbnail(page: Page): Flow<ByteArray> = thumbnailRepository.thumbnail(page)
+
+    /** Moves a page right after another, or to the start. Shown at once, taken back if it fails. */
+    fun movePage(pageId: UUID, afterPageId: UUID?) {
+        val move = PendingMove(pageId, afterPageId)
+        pendingMoves += move
+        refreshPageOverview()
+        viewModelScope.launch {
+            try {
+                // The only place that gets the edit of a move, for the undo history to come.
+                val edit = repository.movePage(pageId, afterPageId)
+                if (edit == null) pendingMoves -= move else move.savedAt = edit.after.updatedAt
+            } catch (_: IOException) {
+                pendingMoves -= move
+                _uiState.update { it.copy(pageMoveFailed = true) }
+            }
+            refreshPageOverview()
+        }
+    }
+
+    fun onPageMoveErrorShown() = _uiState.update { it.copy(pageMoveFailed = false) }
+
+    /** To call when the pages, the page being read or the pending moves change. */
+    private fun refreshPageOverview() {
+        pendingMoves.removeAll { it.isIn(session.pages) }
+        if (_uiState.value.pageOverview != null) openPageOverview()
+    }
+
+    private fun pageOverview() =
+        PageOverviewUiState(
+            pages = pendingMoves.fold(session.pages) { pages, move -> move.applyTo(pages) },
+            currentPageId = session.pages.getOrNull(session.currentPage.value)?.id,
+        )
 
     fun selectTool(tool: Tool) = updateToolbar { it.copy(tool = tool) }
 

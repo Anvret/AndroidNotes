@@ -36,6 +36,13 @@
     <string name="rename_notebook_error">Le carnet n\'a pas pu être renommé. Vérifiez l\'espace disponible.</string>
     <string name="delete_notebook_error">Le carnet n\'a pas pu être mis à la corbeille. Vérifiez l\'espace disponible.</string>
 
+    <!-- Thumbnail view of the pages of a notebook -->
+    <string name="pages_show">Afficher toutes les pages</string>
+    <string name="pages_title">Pages</string>
+    <string name="pages_close">Fermer la vue des pages</string>
+    <string name="pages_page">Page %1$d</string>
+    <string name="pages_move_error">La page n\'a pas pu être déplacée.</string>
+
     <!-- Notebook -->
     <string name="notebook_back">Retour à la bibliothèque</string>
     <!-- The page on screen, then the number of pages. -->

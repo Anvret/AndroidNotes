@@ -1,10 +1,15 @@
 package com.anvret.androidnotes.ui.notebook
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -20,7 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
@@ -55,12 +62,14 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                 PageCanvas(viewModel.session, toolbarPlacement, Modifier.fillMaxSize())
                 PageCounter(
                     uiState = uiState,
+                    onClick = viewModel::openPageOverview,
                     modifier =
                         Modifier.align(Alignment.BottomStart)
                             .padding(dimensionResource(R.dimen.spacing_20)),
                 )
             }
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
+            PageOverview(uiState, viewModel)
         }
     }
 }
@@ -105,8 +114,13 @@ private fun PageCanvas(
     )
 }
 
+/** Says which page is on screen. Also the button that shows the thumbnails of all the pages. */
 @Composable
-private fun PageCounter(uiState: State<NotebookUiState>, modifier: Modifier = Modifier) {
+private fun PageCounter(
+    uiState: State<NotebookUiState>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val currentPage = uiState.value.currentPage
     val pageCount = uiState.value.pageCount
     if (pageCount == 0) return
@@ -114,16 +128,28 @@ private fun PageCounter(uiState: State<NotebookUiState>, modifier: Modifier = Mo
         shape = RoundedCornerShape(dimensionResource(R.dimen.radius_dialog)),
         modifier = modifier,
     ) {
-        Text(
-            text = stringResource(R.string.notebook_page_counter, currentPage, pageCount),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
             modifier =
-                Modifier.padding(
-                    horizontal = dimensionResource(R.dimen.spacing_16),
-                    vertical = dimensionResource(R.dimen.spacing_8),
-                ),
-        )
+                Modifier.clickable(role = Role.Button, onClick = onClick)
+                    .padding(
+                        horizontal = dimensionResource(R.dimen.spacing_16),
+                        vertical = dimensionResource(R.dimen.spacing_12),
+                    ),
+            horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_10)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.notebook_page_counter, currentPage, pageCount),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Icon(
+                painterResource(R.drawable.ic_grid),
+                contentDescription = stringResource(R.string.pages_show),
+                modifier = Modifier.size(dimensionResource(R.dimen.spacing_20)),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
