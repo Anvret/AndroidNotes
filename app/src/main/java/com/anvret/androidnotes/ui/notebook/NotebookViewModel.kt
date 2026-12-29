@@ -3,6 +3,7 @@ package com.anvret.androidnotes.ui.notebook
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
@@ -33,6 +34,8 @@ data class NotebookUiState(
     val currentPage: Int = 0,
     /** The pages could not be read. The user can try again. */
     val loadFailed: Boolean = false,
+    /** The user has swiped once past the last page: the next swipe creates one. */
+    val invitesToCreatePage: Boolean = false,
     val toolbar: ToolbarUiState = ToolbarUiState(),
     /** Null when it is closed. */
     val pageMenu: PageMenuUiState? = null,
@@ -61,6 +64,7 @@ class NotebookViewModel(
     private val toolbarRepository: ToolbarRepository,
     private val toolSettingsRepository: ToolSettingsRepository,
     private val strokeRepository: StrokeRepository,
+    private val openNotebooks: OpenNotebooks,
 ) : ViewModel() {
     /** What the ink canvas works with, without going through [uiState]. */
     val session = EditorSession()
@@ -70,8 +74,10 @@ class NotebookViewModel(
 
     private var loading: Job? = null
     private var inkCheck: Job? = null
+    private var pageCreation: Job? = null
 
     init {
+        openNotebooks.open(notebookId)
         viewModelScope.launch {
             session.currentPage.collect { index ->
                 _uiState.update { it.copy(currentPage = index + 1) }
@@ -87,6 +93,7 @@ class NotebookViewModel(
         loading?.cancel()
         _uiState.update { it.copy(loadFailed = false) }
         loading = viewModelScope.launch {
+            openNotebooks.awaitCleanup(notebookId)
             try {
                 repository.pages(notebookId).collect { pages ->
                     session.setPages(pages)
@@ -225,9 +232,9 @@ class NotebookViewModel(
      * Every page action goes through here, so that the undo history can keep its edit. With
      * [showPage], scrolls to the page of the edit.
      */
-    private fun editPages(showPage: Boolean = false, action: suspend () -> PageEdit?) {
+    private fun editPages(showPage: Boolean = false, action: suspend () -> PageEdit?): Job {
         closePageMenu()
-        viewModelScope.launch {
+        return viewModelScope.launch {
             try {
                 val edit = action() ?: return@launch
                 if (showPage) session.showPage(edit.pageId)
@@ -236,4 +243,22 @@ class NotebookViewModel(
             }
         }
     }
+
+    // New page at the end
+
+    fun showNewPageInvitation(isShown: Boolean) = _uiState.update {
+        it.copy(invitesToCreatePage = isShown)
+    }
+
+    /** Adds a page at the end and shows it. Does nothing while another one is being created. */
+    fun createPage() {
+        if (pageCreation?.isActive == true) return
+        pageCreation = editPages(showPage = true) { repository.appendPage(notebookId) }
+    }
+
+    /**
+     * The user has left the notebook, and its canvas is gone. Not called by a rotation, nor when
+     * the app goes to the background.
+     */
+    override fun onCleared() = openNotebooks.close(notebookId)
 }

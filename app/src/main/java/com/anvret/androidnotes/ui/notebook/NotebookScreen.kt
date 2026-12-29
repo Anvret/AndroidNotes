@@ -3,6 +3,7 @@ package com.anvret.androidnotes.ui.notebook
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,9 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
-import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.InkCanvasView
-import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.pageColors
@@ -57,12 +56,8 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                     }
                 }
             } else {
-                PageCanvas(
-                    session = viewModel.session,
-                    toolbarPlacement = toolbarPlacement,
-                    onPageLongPress = viewModel::openPageMenu,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                PageCanvas(viewModel, toolbarPlacement, Modifier.fillMaxSize())
+                NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
                 PageCounter(
                     uiState = uiState,
                     modifier =
@@ -117,20 +112,39 @@ private fun NotebookToolbar(
 /** The View that draws the pages. Scroll and zoom happen inside it, without recomposition. */
 @Composable
 private fun PageCanvas(
-    session: EditorSession,
+    viewModel: NotebookViewModel,
     toolbarPlacement: ToolbarPlacement,
-    onPageLongPress: (page: Page, xPx: Float, yPx: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
     AndroidView(
-        factory = { context -> InkCanvasView(context, session, toolbarPlacement::covers) },
-        update = {
-            it.setColors(colors)
-            it.onPageLongPress = onPageLongPress
+        factory = { context ->
+            InkCanvasView(context, viewModel.session, toolbarPlacement::covers).apply {
+                onNewPageInvitation = viewModel::showNewPageInvitation
+                onNewPage = viewModel::createPage
+                onPageLongPress = viewModel::openPageMenu
+            }
         },
+        update = { it.setColors(colors) },
         modifier = modifier.clipToBounds(),
     )
+}
+
+/** Fills the background that a first swipe past the last page leaves open. */
+@Composable
+private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifier = Modifier) {
+    val isShown by remember(uiState) { derivedStateOf { uiState.value.invitesToCreatePage } }
+    if (!isShown) return
+    Box(
+        modifier = modifier.height(dimensionResource(R.dimen.new_page_overscroll)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.notebook_new_page_invitation),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
