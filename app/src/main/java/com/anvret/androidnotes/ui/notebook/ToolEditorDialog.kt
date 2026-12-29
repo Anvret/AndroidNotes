@@ -253,7 +253,7 @@ private fun EditorFrame(
                 onClick = {
                     onConfirm()
                     onDismiss()
-                }
+                },
             ) {
                 Text(stringResource(R.string.action_confirm))
             }

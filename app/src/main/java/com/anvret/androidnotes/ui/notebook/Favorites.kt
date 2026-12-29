@@ -78,7 +78,7 @@ internal fun ColorSwatch(color: Int) {
                 dimensionResource(R.dimen.border_width),
                 MaterialTheme.colorScheme.outline,
                 CircleShape,
-            )
+            ),
     )
 }
 

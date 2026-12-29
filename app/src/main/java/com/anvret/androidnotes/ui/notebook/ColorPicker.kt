@@ -80,7 +80,7 @@ private fun ColorWheel(color: HsvColor, onChange: (HsvColor) -> Unit) {
                 val radius = size.width / 2f
                 fun pick(place: Offset) =
                     currentOnChange(
-                        currentColor.pickedAt(place.x - radius, place.y - radius, radius)
+                        currentColor.pickedAt(place.x - radius, place.y - radius, radius),
                     )
                 awaitEachGesture {
                     // Consumed at once, so that the dialog does not scroll instead.
@@ -92,7 +92,7 @@ private fun ColorWheel(color: HsvColor, onChange: (HsvColor) -> Unit) {
                         pick(change.position)
                     }
                 }
-            }
+            },
     ) {
         val radius = size.minDimension / 2
         drawCircle(Brush.sweepGradient(HUES))
