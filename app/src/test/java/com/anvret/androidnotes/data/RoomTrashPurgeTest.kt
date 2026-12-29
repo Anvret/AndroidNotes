@@ -5,8 +5,12 @@ import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -88,6 +92,24 @@ class RoomTrashPurgeTest {
         assertOnlyLeft(kept, recent, expired)
     }
 
+    @Test
+    fun `a notebook deleted after the trash was emptied stays in it`() = runTest {
+        val purge = purge()
+        val slowDisk = CompletableDeferred<Unit>()
+        dao.beforePageIds = { slowDisk.await() }
+        launch { purge.purgeExpired() }
+        runCurrent()
+
+        launch { purge.emptyTrash() }
+        runCurrent()
+        dao.deletedAt[kept] = now
+        slowDisk.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(now, dao.deletedAt[kept])
+        assertOnlyLeft(kept)
+    }
+
     private fun TestScope.purge(): RoomTrashPurge {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val strokes = JournalStrokeRepository(notebooks, dispatcher, files, backgroundScope)
@@ -116,6 +138,7 @@ class RoomTrashPurgeTest {
 
     private inner class FakeTrashDao : TrashDao {
         val deletedAt = LinkedHashMap<UUID, Long?>()
+        var beforePageIds: suspend () -> Unit = {}
 
         override suspend fun startPurge(deletedBefore: Long, now: Long) {
             deletedAt.replaceAll { _, date ->
@@ -125,7 +148,10 @@ class RoomTrashPurgeTest {
 
         override suspend fun notebooksToPurge() = deletedAt.filterValues { it == 0L }.keys.toList()
 
-        override suspend fun pageIds(notebookId: UUID) = listOf(pageOf(notebookId))
+        override suspend fun pageIds(notebookId: UUID): List<UUID> {
+            beforePageIds()
+            return listOf(pageOf(notebookId))
+        }
 
         override suspend fun deleteNotebook(id: UUID) {
             if (deletedAt[id] == 0L) deletedAt.remove(id)

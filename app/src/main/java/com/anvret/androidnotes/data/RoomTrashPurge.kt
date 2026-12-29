@@ -29,8 +29,9 @@ class RoomTrashPurge(
     /** Leaving the trash screen does not stop it. */
     private suspend fun purge(deletedBefore: Long) {
         withContext(NonCancellable + dispatcher) {
+            // Not behind the purge in progress: a notebook deleted during that wait would go too.
+            withIOExceptions { dao.startPurge(deletedBefore, now()) }
             mutex.withLock {
-                withIOExceptions { dao.startPurge(deletedBefore, now()) }
                 var failure: IOException? = null
                 for (id in withIOExceptions { dao.notebooksToPurge() }) {
                     try {
