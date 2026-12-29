@@ -39,7 +39,7 @@ install() {
   local output apk=app/build/outputs/apk/debug/app-debug.apk
   # Trust Gradle's exit code: an APK left by an older build may still be there.
   if ! output=$(./gradlew assembleDebug -q 2>&1); then
-    grep -E "^e:|error:|FAILED|What went wrong" <<<"$output" | head -40 || true
+    awk '/What went wrong/ {n=5} n-- > 0 || /^e:|error:|FAILED/' <<<"$output" | head -40 || true
     echo "Build failed: nothing installed"
     exit 1
   fi
