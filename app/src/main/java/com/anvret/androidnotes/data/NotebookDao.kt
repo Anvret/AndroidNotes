@@ -3,13 +3,19 @@ package com.anvret.androidnotes.data
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
 /** Every update makes `updatedAt` increase, even if the clock went back: the newest one wins. */
 @Dao
 interface NotebookDao {
-    @Query("SELECT * FROM notebook WHERE deletedAt IS NULL ORDER BY updatedAt DESC, id")
+    /** A change to a page, its deletion included, also counts as a change to its notebook. */
+    @Query(
+        "SELECT * FROM notebook WHERE deletedAt IS NULL ORDER BY MAX(updatedAt, COALESCE(" +
+            "(SELECT MAX(page.updatedAt) FROM page WHERE page.notebookId = notebook.id), 0" +
+            ")) DESC, id",
+    )
     fun notebooks(): Flow<List<NotebookEntity>>
 
     @Query(
@@ -39,4 +45,20 @@ interface NotebookDao {
             "WHERE id = :id AND deletedAt IS NOT NULL",
     )
     suspend fun restore(id: UUID, now: Long)
+
+    // The page actions. They read, then write: only RoomNotebookRepository calls them, one action
+    // at a time, and it makes updatedAt increase.
+
+    @Query("SELECT * FROM notebook WHERE id = :id") suspend fun notebook(id: UUID): NotebookEntity?
+
+    @Query("SELECT * FROM page WHERE id = :id") suspend fun page(id: UUID): PageEntity?
+
+    /** The pages of a notebook in order, the deleted ones included. */
+    @Query("SELECT * FROM page WHERE notebookId = :notebookId ORDER BY orderKey, id")
+    suspend fun allPages(notebookId: UUID): List<PageEntity>
+
+    @Insert suspend fun insertPage(page: PageEntity)
+
+    /** Returns the number of rows changed: 0 if the page does not exist. */
+    @Update suspend fun updatePage(page: PageEntity): Int
 }

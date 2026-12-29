@@ -12,8 +12,11 @@ import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.openPreferences
+import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import java.io.File
 
 /** Builds the objects shared by the whole app. The [AndroidNotesApp] owns the only instance. */
 class AppContainer(context: Context) {
@@ -31,6 +34,11 @@ class AppContainer(context: Context) {
 
     val toolbarRepository: ToolbarRepository = DataStoreToolbarRepository(preferences)
 
+    /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
+    val strokeRepository: StrokeRepository =
+        JournalStrokeRepository(File(context.filesDir, "notebooks"))
+
+    /** One instance for the whole app: it runs the page actions one at a time. */
     val notebookRepository: NotebookRepository =
-        RoomNotebookRepository(database.notebookDao(), deviceIdStore)
+        RoomNotebookRepository(database.notebookDao(), deviceIdStore, strokeRepository)
 }

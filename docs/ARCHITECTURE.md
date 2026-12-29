@@ -46,6 +46,14 @@ export use them directly (PDF points = mm × 72 / 25.4).
   DOTTED. Stored as text, never as enum positions.
 - Deleting a notebook marks only the notebook, not its pages, so that restoring it does not bring
   back the pages deleted before.
+- The library orders the notebooks by the newest `updatedAt` among the notebook and all its pages,
+  deleted ones included. A page action never writes to the notebook row: that would disturb the last
+  write wins of a later sync.
+- A new or moved page takes an `orderKey` that no page of the notebook has, deleted ones included,
+  so that undoing a delete never gives two pages the same key. Undoing a move gives back the old
+  key, or one right after it if another page took it since.
+- Duplicating a page writes its page file first, then its row: the copy is complete or invisible.
+  A crash in between leaves a file without a row, in the folder of the notebook, that nothing shows.
 - The Room schema of each version is exported to `app/schemas/` and committed.
 - Page extension (after v1) will add a column; nothing to prepare now.
 - A page **has received ink** when its page file or journal exists. This one rule decides whether
@@ -65,9 +73,10 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | `width` | micrometers |
 | `x`, `y` | micrometers, delta-encoded packed `sint32` |
 | `t` | milliseconds since the stroke started, delta-encoded |
-| `pressure`, `tilt`, `orientation` | optional; saved now for the later pressure tools |
+| `pressure`, `tilt`, `orientation` | optional 32-bit floats, 0 to 1 then radians; saved now for the later pressure tools |
 
-**Journal record**: strokes added + strokes whose `deletedAt` changes, for one edit.
+**Journal record**: `schemaVersion`, strokes added + strokes whose `deletedAt` changes (`id`,
+`updatedAt`, `deletedAt?`), for one edit. Schema: `app/src/main/proto/page.proto`.
 
 - `updatedAt` of a stroke always increases: `max(now, previous + 1)`.
 - Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
@@ -79,6 +88,7 @@ export use them directly (PDF points = mm × 72 / 25.4).
 ```
 files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
+files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing
 cache/export/                       PDFs being shared
 ```
@@ -96,7 +106,7 @@ Engine: ADR 0003 (proposed until the prototype passes).
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
 pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
-                              └→ channel → page writer (IO) → journal
+                              └→ queue → page writer (IO) → journal
 ```
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
@@ -106,7 +116,8 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
 4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
-5. The edit is then sent to the page writer through a channel. The main thread never waits for it.
+5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
+   thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
 
 - **Predicted points** are only displayed, never stored.
 - **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
@@ -132,7 +143,9 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 - An edit on ink = a page + strokes added + strokes deleted. Undo and redo only flip `deletedAt`,
   and are saved in the journal like any edit.
-- Page actions (insert, duplicate, delete, move, background, format) are edits too.
+- Page actions (insert, duplicate, delete, move, background, format) are edits too. Each one returns
+  a `PageEdit`, which `NotebookRepository.applyPageEdit` redoes, or undoes once reversed. The page
+  keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`.
 - One history per open notebook, 200 edits, in memory only: it is cleared when the notebook closes.
 - Undoing an edit on a page that is off screen scrolls to it.
 - A lasso selection moves inside its page; copy / paste takes strokes to another page.
@@ -166,7 +179,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   for the splash screen and changes the `uiMode` configuration that `AppTheme` reads. `MainActivity`
   handles this change itself, so it is not recreated.
 - Repositories report storage failures as `IOException`, SQLite ones included. A ViewModel catches
-  only those, and shows them in its `uiState`.
+  only those, and shows them in its `uiState`. A refused page action (missing page, page with ink)
+  is a `PageActionException`, an `IOException` too, with its reason.
 
 **Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
 Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
