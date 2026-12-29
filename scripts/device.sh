@@ -36,8 +36,13 @@ check() {
 
 install() {
   check
-  ./gradlew assembleDebug -q 2>&1 | grep -E "^e:|error:|FAILED|What went wrong" | head -40 || true
-  local apk=app/build/outputs/apk/debug/app-debug.apk
+  local output apk=app/build/outputs/apk/debug/app-debug.apk
+  # Trust Gradle's exit code: an APK left by an older build may still be there.
+  if ! output=$(./gradlew assembleDebug -q 2>&1); then
+    grep -E "^e:|error:|FAILED|What went wrong" <<<"$output" | head -40 || true
+    echo "Build failed: nothing installed"
+    exit 1
+  fi
   [ -f "$apk" ] || { echo "Build failed: no APK"; exit 1; }
   "$ADB" install -r "$apk" | tail -1
 }
