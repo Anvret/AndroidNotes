@@ -39,19 +39,29 @@ WORK/
 1. Read the header of `MEM/.../issue-<n>/plan.md`. If missing or not `status: validated`, stop:
    "run `/plan-issue <n>` and validate the plan first". If the plan touches UI and its `## Figma` or
    `## UI states` sections are missing or say "not concerned", stop too.
-2. If `WORK/state.md` exists:
-   - `status: done`: say the issue is already done and stop.
+2. If `WORK/state.md` says `status: done`: say the issue is already done and stop.
+3. **Go to the issue's worktree** (AGENTS.md, Roles). No code is ever written in the main checkout,
+   but the skill can be started from it:
+   - Already in the worktree of issue `<n>`: stay. In another issue's worktree: stop and say so.
+   - If the issue has the `in-progress` label and no `WORK/state.md` exists here, another agent
+     owns it: stop, create nothing.
+   - In the main checkout: look for `.claude/worktrees/<n>-*` in `git worktree list`. If missing,
+     create it with `git worktree add .claude/worktrees/<n>-<slug> -b <type>/<n>-<slug> main`
+     (without `-b` if the branch exists). Then enter it with the `EnterWorktree` tool, `path` =
+     that folder (not `name`, which would pick another branch and base).
+   - Check that `git rev-parse --show-toplevel` is the worktree and that the branch is the issue's.
+     Otherwise stop. Never continue in the main checkout.
+   - If `local.properties` is missing there, create it with one line,
+     `sdk.dir=<LOCALAPPDATA with forward slashes>/Android/Sdk`. Never read or overwrite an existing
+     one.
+   - Give every agent the absolute path of the worktree and tell it to work only there.
+4. If `WORK/state.md` exists:
    - `status: paused`: **resume**. Get the user's answers to the blocking questions (ask them if
      they are not in the conversation), store them in `state.md`, check `HEAD` = `last_commit` and a
      clean tree (else ask), then continue at `iteration + 1` with a **new** builder (mode `resume`).
-3. Otherwise, **fresh start**:
-   - Run only in the issue's worktree (AGENTS.md, Roles). In the main checkout, stop and give the
-     user the `git worktree add` command for this issue.
-   - If the issue has the `in-progress` label and no `WORK/state.md` exists here, another agent
-     owns it: stop. Otherwise add `in-progress`.
+5. Otherwise, **fresh start**:
+   - Add the `in-progress` label.
    - `git status --porcelain` must be empty; else stop and list the files. Never stash.
-   - Branch: if not on the issue branch, create it (`<type>/<n>-<short-description>`), locally. If
-     the current branch is neither the default nor the issue branch, ask first.
    - Create `WORK`, empty `registry.md` and `closed.md`, and `state.md`:
      ```
      issue: <n>
