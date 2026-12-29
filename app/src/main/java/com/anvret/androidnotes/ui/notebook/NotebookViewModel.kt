@@ -83,7 +83,9 @@ class NotebookViewModel(
             try {
                 repository.pages(notebookId).collect { pages ->
                     session.setPages(pages)
-                    _uiState.update { it.copy(pageCount = pages.size) }
+                    _uiState.update {
+                        it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
+                    }
                 }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true) }

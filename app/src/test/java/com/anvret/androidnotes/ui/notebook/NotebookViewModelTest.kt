@@ -120,8 +120,9 @@ class NotebookViewModelTest {
     fun `the menu of an empty page allows everything`() {
         viewModel.openPageMenu(pages[2], 30f, 40f)
 
+        val menu = state.pageMenu!!
         val expected = PageMenuUiState(pages[2], 3, 30f, 40f, canChangeFormat = true)
-        assertEquals(expected, state.pageMenu)
+        assertEquals(expected.copy(openingId = menu.openingId), menu)
         viewModel.closePageMenu()
         assertNull(state.pageMenu)
     }
@@ -143,6 +144,19 @@ class NotebookViewModelTest {
         repository.allPages.value = listOf(page)
         viewModel.openPageMenu(page, 0f, 0f)
         assertEquals(false, state.pageMenu?.canDelete)
+    }
+
+    @Test
+    fun `an open menu follows the pages, and closes when its page is gone`() {
+        viewModel.openPageMenu(pages[2], 0f, 0f)
+        repository.allPages.value = pages.drop(1)
+        assertEquals(2, state.pageMenu?.pageNumber)
+
+        repository.allPages.value = listOf(pages[2])
+        assertEquals(false, state.pageMenu?.canDelete)
+
+        repository.allPages.value = pages - pages[2]
+        assertNull(state.pageMenu)
     }
 
     @Test

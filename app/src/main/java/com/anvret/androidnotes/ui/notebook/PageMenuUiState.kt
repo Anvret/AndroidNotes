@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.PageActionException
 import com.anvret.androidnotes.data.PageActionException.Reason
 import com.anvret.androidnotes.model.Page
 import java.io.IOException
+import java.util.UUID
 
 /** The open menu of a page. */
 data class PageMenuUiState(
@@ -17,7 +18,16 @@ data class PageMenuUiState(
     val canChangeFormat: Boolean = false,
     /** False for the only page of a notebook. */
     val canDelete: Boolean = true,
-)
+    /** Changes every time a menu is opened. */
+    val openingId: UUID = UUID.randomUUID(),
+) {
+    /** The menu once the notebook has these [pages], or null if its page is gone. */
+    fun follow(pages: List<Page>): PageMenuUiState? {
+        val index = pages.indexOfFirst { it.id == page.id }
+        if (index < 0) return null
+        return copy(page = pages[index], pageNumber = index + 1, canDelete = pages.size > 1)
+    }
+}
 
 /** Why a page action failed. */
 enum class PageError {
