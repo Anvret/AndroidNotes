@@ -4,6 +4,7 @@
 
     <!-- Shared -->
     <string name="action_cancel">Annuler</string>
+    <string name="action_apply">Appliquer</string>
     <string name="action_retry">Réessayer</string>
     <string name="format_a4">Format A4</string>
     <string name="format_a5">Format A5</string>
@@ -51,6 +52,19 @@
     <string name="tool_highlighter">Surligneur</string>
     <string name="tool_eraser">Gomme</string>
     <string name="tool_lasso">Lasso</string>
+
+    <!-- Page menu -->
+    <string name="page_menu_title">Page %1$d</string>
+    <string name="page_menu_format">Changer de format</string>
+    <string name="page_menu_background">Changer de fond</string>
+    <string name="page_menu_insert_before">Insérer une page avant</string>
+    <string name="page_menu_insert_after">Insérer une page après</string>
+    <string name="page_menu_duplicate">Dupliquer la page</string>
+    <string name="page_menu_delete">Supprimer la page</string>
+    <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
+    <string name="page_error_missing">Cette page n\'existe plus.</string>
+    <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
+    <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
 
     <!-- Settings -->
     <string name="settings_title">Paramètres</string>

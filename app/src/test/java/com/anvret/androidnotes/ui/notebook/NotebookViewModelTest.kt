@@ -3,14 +3,22 @@ package com.anvret.androidnotes.ui.notebook
 import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
+import com.anvret.androidnotes.data.FakeStrokeRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -20,11 +28,15 @@ class NotebookViewModelTest {
     private val notebookId = UUID.randomUUID()
     private val pages = testPages(9, notebookId)
     private val repository =
-        FakeNotebookRepository().apply { allPages.value = pages + testPages(3) }
+        FakeNotebookRepository().apply {
+            allNotebooks.value = listOf(testNotebook(notebookId))
+            allPages.value = pages + testPages(3)
+        }
     private val settings = FakeSettingsRepository()
     private val toolbar = FakeToolbarRepository(ToolbarPosition(0.2f, 0.9f))
+    private val strokes = FakeStrokeRepository(repository.inkedPages)
     private val viewModel by lazy {
-        NotebookViewModel(notebookId, repository, settings, toolbar)
+        NotebookViewModel(notebookId, repository, settings, toolbar, strokes)
     }
     private val loadedToolbar = ToolbarUiState(position = toolbar.saved)
 
@@ -103,4 +115,103 @@ class NotebookViewModelTest {
         viewModel.moveToolbar(ToolbarPosition(1f, 1f))
         assertEquals(ToolbarPosition(1f, 1f), state.toolbar.position)
     }
+
+    @Test
+    fun `the menu of an empty page allows everything`() {
+        viewModel.openPageMenu(pages[2], 30f, 40f)
+
+        val expected = PageMenuUiState(pages[2], 3, 30f, 40f, canChangeFormat = true)
+        assertEquals(expected, state.pageMenu)
+        viewModel.closePageMenu()
+        assertNull(state.pageMenu)
+    }
+
+    @Test
+    fun `the format cannot change once the page has ink, or if that cannot be read`() {
+        repository.inkedPages += pages[2].id
+        viewModel.openPageMenu(pages[2], 0f, 0f)
+        assertEquals(false, state.pageMenu?.canChangeFormat)
+
+        strokes.failure = IOException("broken")
+        viewModel.openPageMenu(pages[3], 0f, 0f)
+        assertEquals(false, state.pageMenu?.canChangeFormat)
+    }
+
+    @Test
+    fun `the only page cannot be deleted`() {
+        val page = testPages(1, notebookId).single()
+        repository.allPages.value = listOf(page)
+        viewModel.openPageMenu(page, 0f, 0f)
+        assertEquals(false, state.pageMenu?.canDelete)
+    }
+
+    @Test
+    fun `inserted and duplicated pages are shown`() {
+        val session = viewModel.session
+        session.viewport.resize(2400, 1600, 10.0)
+
+        viewModel.openPageMenu(pages[4], 0f, 0f)
+        viewModel.insertPageAfter(pages[4].id)
+        assertNull(state.pageMenu)
+        assertEquals(10, state.pageCount)
+        assertEquals(6, state.currentPage)
+        assertFalse(session.pages[5] in pages)
+
+        viewModel.insertPageBefore(pages[0].id)
+        assertEquals(1, state.currentPage)
+        assertEquals(pages[0], session.pages[1])
+
+        viewModel.setPageBackground(pages[8].id, PageBackground.DOTTED)
+        viewModel.duplicatePage(pages[8].id)
+        assertEquals(12, state.pageCount)
+        assertEquals(12, state.currentPage)
+        assertEquals(PageBackground.DOTTED, session.pages[11].background)
+    }
+
+    @Test
+    fun `the other page actions change the page`() {
+        val id = pages[1].id
+        viewModel.setPageFormat(id, PageFormat.A5, PageOrientation.LANDSCAPE)
+        viewModel.setPageBackground(id, PageBackground.GRID)
+
+        val changed = viewModel.session.pages[1]
+        assertEquals(PageFormat.A5, changed.format)
+        assertEquals(PageOrientation.LANDSCAPE, changed.orientation)
+        assertEquals(PageBackground.GRID, changed.background)
+
+        viewModel.deletePage(id)
+        assertTrue(viewModel.session.pages.none { it.id == id })
+        assertNull(state.pageError)
+    }
+
+    @Test
+    fun `a refused or failed page action is shown once`() {
+        repository.inkedPages += pages[0].id
+        viewModel.setPageFormat(pages[0].id, PageFormat.A5, PageOrientation.PORTRAIT)
+        assertEquals(PageError.HAS_INK, state.pageError)
+
+        viewModel.onPageErrorShown()
+        assertNull(state.pageError)
+
+        viewModel.deletePage(UUID.randomUUID())
+        assertEquals(PageError.MISSING, state.pageError)
+
+        repository.failure = IOException("disk full")
+        viewModel.duplicatePage(pages[0].id)
+        assertEquals(PageError.STORAGE, state.pageError)
+        assertEquals(pages, viewModel.session.pages)
+    }
 }
+
+private fun testNotebook(id: UUID) =
+    Notebook(
+        id = id,
+        title = "Maths",
+        defaultFormat = PageFormat.A4,
+        defaultOrientation = PageOrientation.PORTRAIT,
+        defaultBackground = PageBackground.LINED,
+        createdAt = 0,
+        updatedAt = 0,
+        deletedAt = null,
+        deviceId = UUID.randomUUID(),
+    )
