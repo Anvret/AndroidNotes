@@ -1,0 +1,107 @@
+package com.anvret.androidnotes.model
+
+/** One stylus sample. The optional values are null when the stylus did not report them. */
+data class InputPoint(
+    /** In micrometers from the left of the page. */
+    val x: Int,
+    /** In micrometers from the top of the page. */
+    val y: Int,
+    /** In milliseconds since the stroke started. */
+    val t: Int,
+    /** From 0 to 1. */
+    val pressure: Float? = null,
+    /** In radians: 0 is perpendicular to the screen, π/2 is flat on it. */
+    val tilt: Float? = null,
+    /** In radians: the direction in which the stylus leans. */
+    val orientation: Float? = null,
+)
+
+/**
+ * The input points of a stroke, immutable. They are kept in one primitive array per value, because
+ * a page can hold thousands of strokes: read them with [x], [y] and [t] in loops, since [get]
+ * allocates an [InputPoint].
+ *
+ * The constructor copies the arrays, which must all have the same size.
+ */
+class StrokePoints(
+    x: IntArray,
+    y: IntArray,
+    t: IntArray,
+    pressure: FloatArray? = null,
+    tilt: FloatArray? = null,
+    orientation: FloatArray? = null,
+) {
+    private val xs = x.copyOf()
+    private val ys = y.copyOf()
+    private val ts = t.copyOf()
+    private val pressures = pressure?.copyOf()
+    private val tilts = tilt?.copyOf()
+    private val orientations = orientation?.copyOf()
+
+    init {
+        require(
+            ys.size == size &&
+                ts.size == size &&
+                (pressures == null || pressures.size == size) &&
+                (tilts == null || tilts.size == size) &&
+                (orientations == null || orientations.size == size)
+        ) {
+            "The values of a stroke must have the same size"
+        }
+    }
+
+    val size: Int
+        get() = xs.size
+
+    val hasPressure: Boolean
+        get() = pressures != null
+
+    val hasTilt: Boolean
+        get() = tilts != null
+
+    val hasOrientation: Boolean
+        get() = orientations != null
+
+    /** In micrometers from the left of the page. */
+    fun x(index: Int): Int = xs[index]
+
+    /** In micrometers from the top of the page. */
+    fun y(index: Int): Int = ys[index]
+
+    /** In milliseconds since the stroke started. */
+    fun t(index: Int): Int = ts[index]
+
+    /** Fails unless [hasPressure]. */
+    fun pressure(index: Int): Float = checkNotNull(pressures) { "No pressure" }[index]
+
+    /** Fails unless [hasTilt]. */
+    fun tilt(index: Int): Float = checkNotNull(tilts) { "No tilt" }[index]
+
+    /** Fails unless [hasOrientation]. */
+    fun orientation(index: Int): Float = checkNotNull(orientations) { "No orientation" }[index]
+
+    operator fun get(index: Int): InputPoint =
+        InputPoint(
+            x = xs[index],
+            y = ys[index],
+            t = ts[index],
+            pressure = pressures?.get(index),
+            tilt = tilts?.get(index),
+            orientation = orientations?.get(index),
+        )
+
+    override fun equals(other: Any?): Boolean =
+        this === other ||
+            (other is StrokePoints &&
+                xs.contentEquals(other.xs) &&
+                ys.contentEquals(other.ys) &&
+                ts.contentEquals(other.ts) &&
+                pressures.contentEquals(other.pressures) &&
+                tilts.contentEquals(other.tilts) &&
+                orientations.contentEquals(other.orientations))
+
+    override fun hashCode(): Int =
+        31 * (31 * xs.contentHashCode() + ys.contentHashCode()) + ts.contentHashCode()
+
+    override fun toString(): String = "StrokePoints(size=$size)"
+}
