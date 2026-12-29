@@ -497,8 +497,10 @@ private class FakeNotebookDao : NotebookDao by emptyDao() {
         return 1
     }
 
-    private fun Collection<PageEntity>.inOrder(notebookId: UUID): List<PageEntity> =
-        filter { it.notebookId == notebookId }.sortedWith(PAGE_ORDER)
+    private fun Collection<PageEntity>.inOrder(notebookId: UUID): List<PageEntity> = filter {
+        it.notebookId == notebookId
+    }
+        .sortedWith(PAGE_ORDER)
 }
 
 private fun emptyDao(): NotebookDao =
