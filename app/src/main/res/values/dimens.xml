@@ -46,6 +46,8 @@
     <dimen name="page_shadow_radius">6dp</dimen>
     <dimen name="page_shadow_offset">2dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
+    <!-- Background left open past the last page by a first swipe. -->
+    <dimen name="new_page_overscroll">40dp</dimen>
 
     <!-- Toolbar of the notebook. -->
     <dimen name="toolbar_height">56dp</dimen>

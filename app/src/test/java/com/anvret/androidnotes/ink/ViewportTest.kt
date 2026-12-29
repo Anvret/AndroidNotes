@@ -109,6 +109,22 @@ class ViewportTest {
     }
 
     @Test
+    fun `the pages can be pulled past their end, and zoomed there`() {
+        viewport.scrollBy(0f, 1e6f)
+        val top = viewport.pageTopPx(8)
+        val yMm = (700f - top) / viewport.pixelsPerMm
+
+        viewport.overscrollPx = 40f
+        assertEquals(top - 40f, viewport.pageTopPx(8), 0.01f)
+        assertEquals(0f, viewport.roomBelowPx, 0.01f)
+        assertEquals(8, viewport.pageAt(1200f, 1600f - 80f - 41f))
+        assertEquals(PageLayout.NO_PAGE, viewport.pageAt(1200f, 1600f - 80f - 39f))
+
+        viewport.zoomBy(2f, 1200f, 660f)
+        assertEquals(yMm, (660f - viewport.pageTopPx(8)) / viewport.pixelsPerMm, 0.01)
+    }
+
+    @Test
     fun `losing pages brings the screen back over those left`() {
         viewport.scrollBy(0f, 1e6f)
         viewport.layout = PageLayout(listOf(PageSize(210f, 297f)))

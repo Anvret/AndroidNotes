@@ -17,6 +17,9 @@ class Viewport {
     private var centerXMm = 0.0
     private var topMm = 0.0
 
+    /** How far the pages are pulled up past their end, see [NewPageSwipe]. Kept by every zoom. */
+    var overscrollPx = 0f
+
     var layout = PageLayout(emptyList())
         set(value) {
             field = value
@@ -72,7 +75,7 @@ class Viewport {
         val yMm = yMmAt(focusYPx)
         zoom = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
         centerXMm = xMm - (focusXPx - widthPx / 2.0) / pixelsPerMm
-        topMm = yMm - focusYPx / pixelsPerMm
+        topMm = yMm - (focusYPx + overscrollPx) / pixelsPerMm
         settle()
     }
 
@@ -92,14 +95,15 @@ class Viewport {
     fun pageLeftPx(index: Int): Float =
         (widthPx / 2.0 + (layout.leftMm(index) - centerXMm) * pixelsPerMm).toFloat()
 
-    fun pageTopPx(index: Int): Float = ((layout.topMm(index) - topMm) * pixelsPerMm).toFloat()
+    fun pageTopPx(index: Int): Float =
+        ((layout.topMm(index) - topMm) * pixelsPerMm - overscrollPx).toFloat()
 
     /** The page under a point of the view, or [PageLayout.NO_PAGE]. */
     fun pageAt(xPx: Float, yPx: Float): Int = layout.pageAt(xMmAt(xPx), yMmAt(yPx))
 
     private fun xMmAt(xPx: Float) = centerXMm + (xPx - widthPx / 2.0) / pixelsPerMm
 
-    private fun yMmAt(yPx: Float) = topMm + yPx / pixelsPerMm
+    private fun yMmAt(yPx: Float) = topMm + (yPx + overscrollPx) / pixelsPerMm
 
     private val maxCenterXMm: Double
         get() = ((layout.widthMm - widthPx / pixelsPerMm) / 2).coerceAtLeast(0.0)
