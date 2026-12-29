@@ -34,11 +34,9 @@ class AppThemeTest {
         assertEquals(colorSchemeFor(dark = true).background, windowBackground("values-night"))
     }
 
-    @Test
-    fun `text is readable on its background in light mode`() = assertReadable(dark = false)
+    @Test fun `text is readable on its background in light mode`() = assertReadable(dark = false)
 
-    @Test
-    fun `text is readable on its background in dark mode`() = assertReadable(dark = true)
+    @Test fun `text is readable on its background in dark mode`() = assertReadable(dark = true)
 
     private fun windowBackground(folder: String): Color {
         val xml = File("src/main/res/$folder/themes.xml").readText()
