@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,8 +67,18 @@ private enum class PageMenuStep {
 internal fun PageMenu(uiState: State<NotebookUiState>, viewModel: NotebookViewModel) {
     val openMenu by remember(uiState) { derivedStateOf { uiState.value.pageMenu } }
     val menu = openMenu ?: return
+    // What is saved for a menu must not come back in another one, after the app was killed.
+    key(menu.openingId) { OpenPageMenu(menu, viewModel) }
+}
+
+@Composable
+private fun OpenPageMenu(menu: PageMenuUiState, viewModel: NotebookViewModel) {
     val page = menu.page
     var step by rememberSaveable { mutableStateOf(PageMenuStep.ENTRIES) }
+    // The menu stays on screen until the next frame: a second tap must not act again.
+    val ifOpen = { action: () -> Unit ->
+        if (viewModel.uiState.value.pageMenu != null) action()
+    }
 
     when (step) {
         PageMenuStep.ENTRIES ->
@@ -87,10 +98,10 @@ internal fun PageMenu(uiState: State<NotebookUiState>, viewModel: NotebookViewMo
                         menu = menu,
                         onFormat = { step = PageMenuStep.FORMAT },
                         onBackground = { step = PageMenuStep.BACKGROUND },
-                        onInsertBefore = { viewModel.insertPageBefore(page.id) },
-                        onInsertAfter = { viewModel.insertPageAfter(page.id) },
-                        onDuplicate = { viewModel.duplicatePage(page.id) },
-                        onDelete = { viewModel.deletePage(page.id) },
+                        onInsertBefore = { ifOpen { viewModel.insertPageBefore(page.id) } },
+                        onInsertAfter = { ifOpen { viewModel.insertPageAfter(page.id) } },
+                        onDuplicate = { ifOpen { viewModel.duplicatePage(page.id) } },
+                        onDelete = { ifOpen { viewModel.deletePage(page.id) } },
                     )
                 }
             }
@@ -99,7 +110,7 @@ internal fun PageMenu(uiState: State<NotebookUiState>, viewModel: NotebookViewMo
                 page = page,
                 onDismiss = viewModel::closePageMenu,
                 onApply = { format, orientation ->
-                    viewModel.setPageFormat(page.id, format, orientation)
+                    ifOpen { viewModel.setPageFormat(page.id, format, orientation) }
                 },
             )
         PageMenuStep.BACKGROUND ->
@@ -107,7 +118,7 @@ internal fun PageMenu(uiState: State<NotebookUiState>, viewModel: NotebookViewMo
                 BackgroundPicker(
                     selected = page.background,
                     pageSize = page.size,
-                    onSelect = { viewModel.setPageBackground(page.id, it) },
+                    onSelect = { ifOpen { viewModel.setPageBackground(page.id, it) } },
                 )
             }
     }
