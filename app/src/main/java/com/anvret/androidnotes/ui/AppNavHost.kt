@@ -10,6 +10,8 @@ import com.anvret.androidnotes.AppContainer
 import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
+import com.anvret.androidnotes.ui.trash.TrashScreen
+import com.anvret.androidnotes.ui.trash.TrashViewModel
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -17,6 +19,8 @@ import kotlinx.serialization.Serializable
 
 /** [notebookId] is the text of a UUID: routes only carry simple types. */
 @Serializable data class NotebookRoute(val notebookId: String)
+
+@Serializable data object TrashRoute
 
 /** The screens of the app. The only place that knows both the routes and the [container]. */
 @Composable
@@ -26,15 +30,34 @@ fun AppNavHost(container: AppContainer) {
     val backToLibrary: () -> Unit = {
         navController.popBackStack<LibraryRoute>(inclusive = false)
     }
+    val openSection: (LibrarySection) -> Unit = { section ->
+        when (section) {
+            LibrarySection.DOCUMENTS -> backToLibrary()
+            LibrarySection.TRASH -> navController.navigate(TrashRoute) { launchSingleTop = true }
+        }
+    }
 
     NavHost(navController, startDestination = LibraryRoute) {
         composable<LibraryRoute> {
-            LibraryScreen(
-                viewModel = viewModel { LibraryViewModel(container.notebookRepository) },
-                onOpenNotebook = { id ->
-                    navController.navigate(NotebookRoute(id.toString())) { launchSingleTop = true }
-                },
-            )
+            SidebarLayout(selected = LibrarySection.DOCUMENTS, onSelect = openSection) {
+                LibraryScreen(
+                    viewModel = viewModel { LibraryViewModel(container.notebookRepository) },
+                    onOpenNotebook = { id ->
+                        navController.navigate(NotebookRoute(id.toString())) {
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+        }
+        composable<TrashRoute> {
+            SidebarLayout(selected = LibrarySection.TRASH, onSelect = openSection) {
+                TrashScreen(
+                    viewModel {
+                        TrashViewModel(container.notebookRepository, container.trashPurge)
+                    },
+                )
+            }
         }
         composable<NotebookRoute> { entry ->
             NotebookScreen(
