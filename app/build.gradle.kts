@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.ktfmt)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room)
+    alias(libs.plugins.wire)
 }
 
 android {
@@ -33,6 +34,8 @@ ktfmt { kotlinLangStyle() }
 
 room { schemaDirectory("$projectDir/schemas") }
 
+wire { kotlin {} }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -49,6 +52,7 @@ dependencies {
     // Draws the previews in Android Studio.
     debugImplementation(libs.androidx.compose.ui.tooling)
 
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
@@ -58,4 +62,5 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
+    implementation(libs.kotlinx.coroutines.android)
 }
