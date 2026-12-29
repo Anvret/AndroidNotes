@@ -43,6 +43,9 @@ export use them directly (PDF points = mm × 72 / 25.4).
 
 - `format`: A4, A5, LETTER. `orientation`: PORTRAIT, LANDSCAPE. `background`: BLANK, LINED, GRID,
   DOTTED. Stored as text, never as enum positions.
+- Deleting a notebook marks only the notebook, not its pages, so that restoring it does not bring
+  back the pages deleted before.
+- The Room schema of each version is exported to `app/schemas/` and committed.
 - Page extension (after v1) will add a column; nothing to prepare now.
 - A page **has received ink** when its page file or journal exists. This one rule decides whether
   the format can still change and whether an empty last page is removed. There is no flag to keep
