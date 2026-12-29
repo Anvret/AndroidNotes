@@ -62,5 +62,4 @@ dependencies {
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
-    implementation(libs.kotlinx.coroutines.android)
 }
