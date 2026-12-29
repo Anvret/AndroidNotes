@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Seen before Compose draws: same color as the Material 3 light background. -->
+    <style name="Theme.AndroidNotes" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFEF7FF</item>
+    </style>
+</resources>
