@@ -60,6 +60,12 @@ class Viewport {
         settle()
     }
 
+    /** Brings the top of a page, with the gap above it, to the top of the screen if it can. */
+    fun scrollToPage(index: Int) {
+        topMm = layout.topMm(index) - PAGE_GAP_MM
+        settle()
+    }
+
     /** Multiplies the zoom. The point of the page under the focus stays there, if it can. */
     fun zoomBy(factor: Float, focusXPx: Float, focusYPx: Float) {
         val xMm = xMmAt(focusXPx)
