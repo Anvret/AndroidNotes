@@ -2,10 +2,17 @@ package com.anvret.androidnotes.ui.library
 
 import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
+import com.anvret.androidnotes.data.FakeThumbnailRepository
+import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,7 +24,7 @@ class LibraryViewModelTest {
     @get:Rule val mainDispatcher = MainDispatcherRule()
 
     private val repository = FakeNotebookRepository()
-    private val viewModel by lazy { LibraryViewModel(repository) }
+    private val viewModel by lazy { LibraryViewModel(repository, FakeThumbnailRepository()) }
 
     private val state
         get() = viewModel.uiState.value
@@ -108,6 +115,36 @@ class LibraryViewModelTest {
 
         assertFalse(state.loadFailed)
         assertEquals(emptyList<String>(), titles)
+    }
+
+    @Test
+    fun `the thumbnail of a notebook is always its first page`() = runTest {
+        val notebookId = UUID.randomUUID()
+        val pages = testPages(3, notebookId)
+        repository.allPages.value = pages.drop(1) + testPages(1)
+        val shown = mutableListOf<String?>()
+        backgroundScope.launch {
+            viewModel.thumbnail(notebookId).collect { shown += it?.decodeToString() }
+        }
+        runCurrent()
+
+        // Inserted before, then deleted with the next one, then none is left.
+        repository.allPages.value = pages
+        runCurrent()
+        repository.allPages.value = pages.take(2).map { it.copy(deletedAt = 1) } + pages[2]
+        runCurrent()
+        repository.allPages.value = emptyList()
+        runCurrent()
+
+        val expected = listOf(pages[1], pages[0], pages[2]).map { it.id.toString() } + null
+        assertEquals(expected, shown)
+    }
+
+    @Test
+    fun `a notebook whose pages cannot be read has no thumbnail`() = runTest {
+        repository.failure = IOException("unreadable")
+
+        assertNull(viewModel.thumbnail(UUID.randomUUID()).first())
     }
 
     private fun create(title: String) =

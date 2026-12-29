@@ -8,6 +8,7 @@ import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.ui.theme.AppTheme
 import java.util.UUID
+import kotlinx.coroutines.flow.emptyFlow
 
 @PreviewLightDark
 @Composable
@@ -32,6 +33,7 @@ private fun LibraryPreview(notebooks: List<Notebook>) {
     AppTheme {
         LibraryContent(
             uiState = LibraryUiState(notebooks),
+            thumbnail = { emptyFlow() },
             onNew = {},
             onRetry = {},
             onErrorShown = {},

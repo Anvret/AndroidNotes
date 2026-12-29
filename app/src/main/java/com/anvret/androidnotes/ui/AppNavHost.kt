@@ -31,7 +31,10 @@ fun AppNavHost(container: AppContainer) {
     NavHost(navController, startDestination = LibraryRoute) {
         composable<LibraryRoute> {
             LibraryScreen(
-                viewModel = viewModel { LibraryViewModel(container.notebookRepository) },
+                viewModel =
+                    viewModel {
+                        LibraryViewModel(container.notebookRepository, container.thumbnailRepository)
+                    },
                 onOpenNotebook = { id ->
                     navController.navigate(NotebookRoute(id.toString())) { launchSingleTop = true }
                 },
