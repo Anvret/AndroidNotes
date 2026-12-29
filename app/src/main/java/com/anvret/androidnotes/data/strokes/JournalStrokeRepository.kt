@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -55,6 +56,12 @@ internal class JournalStrokeRepository(
         scope.launch { writer(page).compact() }
     }
 
+    override suspend fun hasInk(page: Page): Boolean =
+        withContext(dispatcher) { writer(page).hasInk() }
+
+    override suspend fun saveNewPage(page: Page, strokes: List<Stroke>) =
+        withContext(dispatcher) { writer(page).create(strokes) }
+
     private fun writer(page: Page): PageWriter =
         writers.computeIfAbsent(page.id) {
             PageWriter(
@@ -90,6 +97,10 @@ internal class JournalStrokeRepository(
         suspend fun compact() {
             mutex.withLock { if (writePending()) compactStore() }
         }
+
+        suspend fun hasInk(): Boolean = mutex.withLock { pending.isNotEmpty() || store.hasInk() }
+
+        suspend fun create(strokes: List<Stroke>) = mutex.withLock { store.create(strokes) }
 
         /** Returns false if the pending edits could not be written. */
         private fun writePending(): Boolean {
