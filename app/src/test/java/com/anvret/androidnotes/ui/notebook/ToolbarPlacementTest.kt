@@ -50,8 +50,16 @@ class ToolbarPlacementTest {
         assertEquals(IntOffset(980, 20), placement.place(bounds.copy(barWidth = 1000), right))
         // The same place again, whatever makes the layout run.
         assertEquals(IntOffset(980, 20), placement.place(bounds.copy(barWidth = 1000), right))
-        assertEquals(IntOffset(1220, 20), placement.place(bounds, right))
-        assertEquals(IntOffset(1220, 20), placement.place(bounds.copy(barWidth = 500), right))
+    }
+
+    @Test
+    fun `a bar that moved to fit stays under the finger when it shrinks`() {
+        val right = ToolbarPosition(1f, 0f)
+        placement.place(bounds, right)
+        placement.place(bounds.copy(barWidth = 1000), right)
+
+        assertEquals(IntOffset(980, 20), placement.place(bounds, right))
+        assertTrue(placement.covers(1000f, 50f))
     }
 
     @Test

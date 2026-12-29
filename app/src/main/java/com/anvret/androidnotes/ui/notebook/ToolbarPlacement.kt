@@ -27,7 +27,8 @@ class ToolbarPlacement {
 
     /**
      * Where the bar was when its size changed. It keeps its left edge there as far as it fits, so
-     * that the tools stay under the finger when the favorites come and go.
+     * that the tools stay under the finger when the favorites come and go. A bar that had to move
+     * to fit does not go back when it shrinks: the second tap of a double tap would miss it.
      */
     private var anchor: Offset? = null
 
@@ -35,7 +36,7 @@ class ToolbarPlacement {
     fun place(bounds: ToolbarBounds, saved: ToolbarPosition): IntOffset {
         val previous = this.bounds
         if (previous != null && previous != bounds) {
-            anchor = if (previous.hasSameArea(bounds)) anchor ?: offset else null
+            anchor = if (previous.hasSameArea(bounds)) offset else null
         }
         this.bounds = bounds
         offset = (dragged ?: anchor)?.let(bounds::clamp) ?: bounds.offsetOf(dropped ?: saved)
