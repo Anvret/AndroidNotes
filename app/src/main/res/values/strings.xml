@@ -40,6 +40,8 @@
     <string name="notebook_back">Retour à la bibliothèque</string>
     <!-- The page on screen, then the number of pages. -->
     <string name="notebook_page_counter">%1$d sur %2$d</string>
+    <string name="notebook_new_page_invitation">Glissez encore pour créer une page</string>
+    <string name="create_page_error">La page n\'a pas pu être créée. Vérifiez l\'espace disponible.</string>
     <string name="notebook_load_error">Impossible de lire ce carnet</string>
 
     <!-- Toolbar of the notebook -->

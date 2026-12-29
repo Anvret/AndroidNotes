@@ -3,6 +3,7 @@ package com.anvret.androidnotes.ui.notebook
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.ink.EditorSession
@@ -24,6 +25,10 @@ data class NotebookUiState(
     val currentPage: Int = 0,
     /** The pages could not be read. The user can try again. */
     val loadFailed: Boolean = false,
+    /** The user has swiped once past the last page: the next swipe creates one. */
+    val invitesToCreatePage: Boolean = false,
+    /** A new page could not be saved, until [NotebookViewModel.onCreatePageErrorShown]. */
+    val createPageFailed: Boolean = false,
     val toolbar: ToolbarUiState = ToolbarUiState(),
 )
 
@@ -43,6 +48,7 @@ class NotebookViewModel(
     private val repository: NotebookRepository,
     private val settingsRepository: SettingsRepository,
     private val toolbarRepository: ToolbarRepository,
+    private val openNotebooks: OpenNotebooks,
 ) : ViewModel() {
     /** What the ink canvas works with, without going through [uiState]. */
     val session = EditorSession()
@@ -51,8 +57,10 @@ class NotebookViewModel(
     val uiState: StateFlow<NotebookUiState> = _uiState.asStateFlow()
 
     private var loading: Job? = null
+    private var pageCreation: Job? = null
 
     init {
+        openNotebooks.open(notebookId)
         viewModelScope.launch {
             session.currentPage.collect { index ->
                 _uiState.update { it.copy(currentPage = index + 1) }
@@ -68,6 +76,7 @@ class NotebookViewModel(
         loading?.cancel()
         _uiState.update { it.copy(loadFailed = false) }
         loading = viewModelScope.launch {
+            openNotebooks.awaitCleanup(notebookId)
             try {
                 repository.pages(notebookId).collect { pages ->
                     session.setPages(pages)
@@ -117,4 +126,31 @@ class NotebookViewModel(
             }
         updateToolbar { it.copy(position = position) }
     }
+
+    // New page at the end
+
+    fun showNewPageInvitation(isShown: Boolean) = _uiState.update {
+        it.copy(invitesToCreatePage = isShown)
+    }
+
+    /** Adds a page at the end and shows it. Does nothing while another one is being created. */
+    fun createPage() {
+        if (pageCreation?.isActive == true) return
+        pageCreation = viewModelScope.launch {
+            try {
+                val edit = repository.appendPage(notebookId)
+                session.showPage(edit.pageId)
+            } catch (_: IOException) {
+                _uiState.update { it.copy(createPageFailed = true) }
+            }
+        }
+    }
+
+    fun onCreatePageErrorShown() = _uiState.update { it.copy(createPageFailed = false) }
+
+    /**
+     * The user has left the notebook, and its canvas is gone. Not called by a rotation, nor when
+     * the app goes to the background.
+     */
+    override fun onCleared() = openNotebooks.close(notebookId)
 }

@@ -1,0 +1,176 @@
+package com.anvret.androidnotes.ui.notebook
+
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.anvret.androidnotes.MainDispatcherRule
+import com.anvret.androidnotes.data.FakeNotebookRepository
+import com.anvret.androidnotes.data.FakeSettingsRepository
+import com.anvret.androidnotes.data.FakeToolbarRepository
+import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/** The page created at the end of a notebook, and its removal when the notebook is left. */
+class NewPageTest {
+    @get:Rule val mainDispatcher = MainDispatcherRule()
+
+    private val storage = FakeNotebookRepository()
+
+    /** While set, the page actions wait for it. */
+    private var gate: CompletableDeferred<Unit>? = null
+    private val repository =
+        object : NotebookRepository by storage {
+            override suspend fun appendPage(notebookId: UUID): PageEdit {
+                gate?.await()
+                return storage.appendPage(notebookId)
+            }
+
+            override suspend fun deleteEmptyLastPage(notebookId: UUID): PageEdit? {
+                gate?.await()
+                return storage.deleteEmptyLastPage(notebookId)
+            }
+        }
+    private val openNotebooks = OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined))
+    private val notebookId = runBlocking {
+        val notebook =
+            storage.createNotebook(
+                title = "Notes",
+                defaultFormat = PageFormat.A5,
+                defaultOrientation = PageOrientation.LANDSCAPE,
+                defaultBackground = PageBackground.GRID,
+            )
+        notebook.id
+    }
+
+    private val livePages: List<Page>
+        get() = storage.allPages.value.filter { it.deletedAt == null }
+
+    @Test
+    fun `a new page has the defaults of the notebook and is shown`() {
+        val viewModel = open(ViewModelStore())
+        viewModel.createPage()
+
+        val page = livePages.last()
+        assertEquals(2, livePages.size)
+        assertEquals(PageFormat.A5, page.format)
+        assertEquals(PageOrientation.LANDSCAPE, page.orientation)
+        assertEquals(PageBackground.GRID, page.background)
+        assertEquals(2, viewModel.uiState.value.currentPage)
+    }
+
+    @Test
+    fun `a second page is not created before the first one`() {
+        val viewModel = open(ViewModelStore())
+        val writing = CompletableDeferred<Unit>().also { gate = it }
+        viewModel.createPage()
+        viewModel.createPage()
+        writing.complete(Unit)
+        assertEquals(2, livePages.size)
+
+        viewModel.createPage()
+        assertEquals(3, livePages.size)
+    }
+
+    @Test
+    fun `a page that cannot be created is reported once`() {
+        val viewModel = open(ViewModelStore())
+        storage.failure = IOException("full")
+        viewModel.createPage()
+        assertTrue(viewModel.uiState.value.createPageFailed)
+
+        viewModel.onCreatePageErrorShown()
+        assertFalse(viewModel.uiState.value.createPageFailed)
+        assertEquals(1, livePages.size)
+    }
+
+    @Test
+    fun `leaving removes the last page if it is empty`() {
+        val screen = ViewModelStore()
+        open(screen).createPage()
+        assertEquals(2, livePages.size)
+
+        screen.clear()
+        assertEquals(1, livePages.size)
+    }
+
+    @Test
+    fun `leaving keeps the last page if it has ink`() {
+        val screen = ViewModelStore()
+        open(screen).createPage()
+        storage.inkedPages += livePages.last().id
+
+        screen.clear()
+        assertEquals(2, livePages.size)
+    }
+
+    @Test
+    fun `a page that cannot be removed stays without a crash`() {
+        val screen = ViewModelStore()
+        open(screen).createPage()
+        storage.failure = IOException("broken")
+
+        screen.clear()
+        assertEquals(2, livePages.size)
+    }
+
+    @Test
+    fun `a notebook opened again before its old screen is gone keeps its page`() {
+        val oldScreen = ViewModelStore()
+        open(oldScreen).createPage()
+        val newScreen = ViewModelStore()
+        open(newScreen)
+
+        oldScreen.clear()
+        assertEquals(2, livePages.size)
+
+        newScreen.clear()
+        assertEquals(1, livePages.size)
+    }
+
+    @Test
+    fun `a notebook opened again waits for the page to be removed`() {
+        val oldScreen = ViewModelStore()
+        open(oldScreen).createPage()
+        val deleting = CompletableDeferred<Unit>().also { gate = it }
+        oldScreen.clear()
+
+        val viewModel = open(ViewModelStore())
+        assertEquals(0, viewModel.uiState.value.pageCount)
+
+        deleting.complete(Unit)
+        assertEquals(1, viewModel.uiState.value.pageCount)
+    }
+
+    /** Clearing [screen] is what Android does when the user leaves the notebook. */
+    private fun open(screen: ViewModelStore): NotebookViewModel {
+        val factory = viewModelFactory {
+            initializer {
+                NotebookViewModel(
+                    notebookId,
+                    repository,
+                    FakeSettingsRepository(),
+                    FakeToolbarRepository(),
+                    openNotebooks,
+                )
+            }
+        }
+        return ViewModelProvider(screen, factory)[NotebookViewModel::class.java]
+    }
+}

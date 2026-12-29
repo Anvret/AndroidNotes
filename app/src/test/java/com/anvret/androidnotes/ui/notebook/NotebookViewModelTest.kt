@@ -4,12 +4,15 @@ import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
+import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -23,8 +26,9 @@ class NotebookViewModelTest {
         FakeNotebookRepository().apply { allPages.value = pages + testPages(3) }
     private val settings = FakeSettingsRepository()
     private val toolbar = FakeToolbarRepository(ToolbarPosition(0.2f, 0.9f))
+    private val openNotebooks = OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined))
     private val viewModel by lazy {
-        NotebookViewModel(notebookId, repository, settings, toolbar)
+        NotebookViewModel(notebookId, repository, settings, toolbar, openNotebooks)
     }
     private val loadedToolbar = ToolbarUiState(position = toolbar.saved)
 
