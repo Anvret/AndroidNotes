@@ -26,10 +26,11 @@ class AppContainer(context: Context) {
 
     val deviceIdStore = DeviceIdStore(preferences)
 
-    val notebookRepository: NotebookRepository =
-        RoomNotebookRepository(database.notebookDao(), deviceIdStore)
-
     /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
     val strokeRepository: StrokeRepository =
         JournalStrokeRepository(File(context.filesDir, "notebooks"))
+
+    /** One instance for the whole app: it runs the page actions one at a time. */
+    val notebookRepository: NotebookRepository =
+        RoomNotebookRepository(database.notebookDao(), deviceIdStore, strokeRepository)
 }
