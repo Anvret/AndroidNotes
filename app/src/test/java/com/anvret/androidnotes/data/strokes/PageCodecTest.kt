@@ -78,6 +78,21 @@ class PageCodecTest {
         }
     }
 
+    @Test
+    fun `a damaged byte never crashes the reading of a page file`() {
+        val valid = sample("page.pb")
+
+        for (position in valid.indices) {
+            for (value in Byte.MIN_VALUE..Byte.MAX_VALUE) {
+                val damaged = valid.copyOf().also { it[position] = value.toByte() }
+                // The page file has no checksum: some changes still give a valid page.
+                try {
+                    decodePageFile(damaged, PAGE.id)
+                } catch (_: PageReadOnlyException) {}
+            }
+        }
+    }
+
     private fun sample(name: String): ByteArray =
         checkNotNull(javaClass.getResourceAsStream("/page-v1/$name")).use { it.readBytes() }
 
