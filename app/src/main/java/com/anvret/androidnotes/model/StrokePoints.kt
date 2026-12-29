@@ -44,7 +44,7 @@ class StrokePoints(
                 ts.size == size &&
                 (pressures == null || pressures.size == size) &&
                 (tilts == null || tilts.size == size) &&
-                (orientations == null || orientations.size == size)
+                (orientations == null || orientations.size == size),
         ) {
             "The values of a stroke must have the same size"
         }

@@ -42,7 +42,7 @@ value class FractionalIndex(val value: String) : Comparable<FractionalIndex> {
                     before != null -> keyAfter(before.value, after?.value)
                     after != null -> keyBefore(after.value)
                     else -> "a0"
-                }
+                },
             )
         }
     }
