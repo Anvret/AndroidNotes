@@ -51,6 +51,34 @@ class EditorSessionTest {
     }
 
     @Test
+    fun `the page being read stays in place when pages change around it`() {
+        scrollTo(page = 50)
+        val top = session.viewport.pageTopPx(50)
+        val pages = session.pages
+
+        session.setPages(testPages(2) + pages)
+        assertEquals(52, session.currentPage.value)
+        assertEquals(top, session.viewport.pageTopPx(52), 0.01f)
+        assertEquals(50..54, session.loadedPages)
+
+        session.setPages(pages.drop(10))
+        assertEquals(40, session.currentPage.value)
+        assertEquals(top, session.viewport.pageTopPx(40), 0.01f)
+    }
+
+    @Test
+    fun `the next page takes the place of the deleted one`() {
+        scrollTo(page = 50)
+        val top = session.viewport.pageTopPx(50)
+        val next = session.pages[51]
+
+        session.setPages(session.pages - session.pages[50])
+
+        assertEquals(next, session.pages[session.currentPage.value])
+        assertEquals(top, session.viewport.pageTopPx(50), 0.01f)
+    }
+
+    @Test
     fun `a notebook without pages loads nothing`() {
         session.setPages(emptyList())
         assertTrue(session.loadedPages.isEmpty())

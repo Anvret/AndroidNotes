@@ -40,6 +40,12 @@ class Viewport {
     var currentPage = PageLayout.NO_PAGE
         private set
 
+    /** Changes the pages. The page [oldIndex], now at [newIndex], stays in place on screen. */
+    fun changeLayout(newLayout: PageLayout, oldIndex: Int, newIndex: Int) {
+        topMm += newLayout.topMm(newIndex) - layout.topMm(oldIndex)
+        layout = newLayout
+    }
+
     fun resize(widthPx: Int, heightPx: Int, realScale: Double) {
         this.widthPx = widthPx
         this.heightPx = heightPx

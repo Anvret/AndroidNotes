@@ -31,9 +31,15 @@ class EditorSession {
     /** Called after [pages] changed. Set by the view while it is on screen. */
     var onPagesChanged: (() -> Unit)? = null
 
+    /** The page being read stays in place when others are added, removed or moved around it. */
     fun setPages(pages: List<Page>) {
+        val oldIndex = viewport.currentPage
+        val readId = this.pages.getOrNull(oldIndex)?.id
+        val newIndex = pages.indexOfFirst { it.id == readId }
+        val layout = PageLayout(pages.map { it.size })
         this.pages = pages
-        viewport.layout = PageLayout(pages.map { it.size })
+        if (newIndex >= 0) viewport.changeLayout(layout, oldIndex, newIndex)
+        else viewport.layout = layout
         onViewportChanged()
         onPagesChanged?.invoke()
     }
