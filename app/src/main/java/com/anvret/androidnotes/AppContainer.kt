@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.anvret.androidnotes.data.DataStoreSettingsRepository
+import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.openPreferences
 
 /** Builds the objects shared by the whole app. The [AndroidNotesApp] owns the only instance. */
@@ -26,6 +28,8 @@ class AppContainer(context: Context) {
     val deviceIdStore = DeviceIdStore(preferences)
 
     val settingsRepository: SettingsRepository = DataStoreSettingsRepository(preferences)
+
+    val toolbarRepository: ToolbarRepository = DataStoreToolbarRepository(preferences)
 
     val notebookRepository: NotebookRepository =
         RoomNotebookRepository(database.notebookDao(), deviceIdStore)
