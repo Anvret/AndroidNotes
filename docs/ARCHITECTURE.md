@@ -10,9 +10,9 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Term | Meaning | Not |
 | --- | --- | --- |
 | Library | The home screen listing the notebooks. | Home, Dashboard |
-| Notebook | An ordered set of pages, with a title and a cover. | Note, Document, File |
-| Page | One sheet of a notebook: a background plus its strokes. One file on disk (ADR 0001). | Sheet, Canvas |
-| Background | What is under the ink: a paper template (blank, lined, grid) or a PDF page. | Template, Layer |
+| Notebook | An ordered set of pages, with a title. Its thumbnail is its first page. | Note, Document, File |
+| Page | One sheet of a notebook: a background plus its strokes. One page file on disk (ADR 0001), plus its journal (ADR 0002). | Sheet, Canvas |
+| Background | What is under the ink: a paper template (blank, lined, grid, dotted). After v1, also a PDF page. | Template, Layer |
 | Stroke | One pen-down to pen-up line, immutable once finished (ADR 0001). | Line, Path, Drawing |
 | Input point | One stylus sample: position, pressure, tilt, time. A stroke is a list of them. | Point, Sample |
 | Wet stroke | The stroke being drawn, rendered in the front buffer. | Live stroke |
@@ -20,24 +20,156 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Tool | What the stylus does: pen, highlighter, eraser, lasso. | Brush, Mode |
 | Brush | A tool's settings: color, size, family. | Style |
 | Asset | An imported file (PDF, image), stored under its SHA-256 hash. | Attachment |
+| Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
+| Edit | One undoable user action. | Command, Operation |
+| Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
+| Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
 
 ## Data model
-See `docs/adr/0001-sync-ready-data-format.md`. Entities and file layout: not written yet.
+
+Rules: ADR 0001. Saving: ADR 0002.
+
+**Units.** Page units are **millimeters**, origin at the top left of the page. The ruler and the
+export use them directly (PDF points = mm × 72 / 25.4).
+
+**Room** holds the metadata. Every entity also has `id` (UUID), `createdAt`, `updatedAt`,
+`deletedAt?` and `deviceId`.
+
+| Entity | Fields |
+| --- | --- |
+| Notebook | `title`, `defaultFormat`, `defaultOrientation`, `defaultBackground` |
+| Page | `notebookId`, `orderKey`, `format`, `orientation`, `background` |
+
+- `format`: A4, A5, LETTER. `orientation`: PORTRAIT, LANDSCAPE. `background`: BLANK, LINED, GRID,
+  DOTTED. Stored as text, never as enum positions.
+- Page extension (after v1) will add a column; nothing to prepare now.
+- A page **has received ink** when its page file or journal exists. This one rule decides whether
+  the format can still change and whether an empty last page is removed. There is no flag to keep
+  in step.
+
+**Page file** (`PageFile` protobuf): `schemaVersion`, `pageId`, `strokes`. A stroke has:
+
+| Field | Encoding |
+| --- | --- |
+| `id`, `deviceId` | UUID, 16 bytes |
+| `createdAt`, `updatedAt`, `deletedAt?` | epoch milliseconds |
+| `orderKey` | fractional index |
+| `tool` | PEN or HIGHLIGHTER |
+| `brushVersion` | version of the brush look, so old strokes keep theirs |
+| `color` | ARGB, the real color (never the dark mode one) |
+| `width` | micrometers |
+| `x`, `y` | micrometers, delta-encoded packed `sint32` |
+| `t` | milliseconds since the stroke started, delta-encoded |
+| `pressure`, `tilt`, `orientation` | optional; saved now for the later pressure tools |
+
+**Journal record**: strokes added + strokes whose `deletedAt` changes, for one edit.
+
+- `updatedAt` of a stroke always increases: `max(now, previous + 1)`.
+- Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
+- Fractional indexes are base-62 ASCII strings compared byte by byte.
+- `deviceId` is a UUID created at first launch.
+
+**Files**, in the app's internal storage:
+
+```
+files/notebooks/<notebookId>/<pageId>.pb
+files/notebooks/<notebookId>/<pageId>.journal
+cache/thumbnails/<pageId>.webp      rebuilt when missing
+cache/export/                       PDFs being shared
+```
+
+- **Settings** (DataStore Preferences): everything in the Settings section of `mvp.md`, plus the
+  favorites, the toolbar position and `deviceId`.
+- **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
+  Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
+- **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
 
 ## Ink pipeline
-Not written yet: touch input → motion prediction → front-buffered rendering → committed stroke →
-save.
+
+Engine: ADR 0003 (proposed until the prototype passes).
+
+```
+stylus event → InProgressStrokesView + prediction → wet stroke on screen
+pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
+                              └→ channel → page writer (IO) → journal
+```
+
+1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
+   covering the viewport.
+2. Pen down picks the page under the tip. The stroke belongs to that page until pen up, and is
+   clipped to its edges.
+3. Input is converted to page units by the matrix given to `startStroke`. The screen never
+   influences what is stored.
+4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
+5. The edit is then sent to the page writer through a channel. The main thread never waits for it.
+
+- **Predicted points** are only displayed, never stored.
+- **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
+  recorded again only when its content changes. Scroll and zoom only change the transform.
+- **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
+- **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
+  backgrounds. The export does not use it.
+- **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
+  these pages only.
+- A cancelled stylus event (`ACTION_CANCEL`, `FLAG_CANCELED`) cancels the stroke: nothing is saved.
+- App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
+
+## Undo and redo
+
+- An edit on ink = a page + strokes added + strokes deleted. Undo and redo only flip `deletedAt`,
+  and are saved in the journal like any edit.
+- Page actions (insert, duplicate, delete, move, background, format) are edits too.
+- One history per open notebook, 200 edits, in memory only: it is cleared when the notebook closes.
+- Undoing an edit on a page that is off screen scrolls to it.
+- A lasso selection moves inside its page; copy / paste takes strokes to another page.
 
 ## Modules and layers
-Not written yet.
+
+One Gradle module, `:app`; boundaries are packages. Package and application ID:
+`com.anvret.androidnotes`. `minSdk` 34: the app has a single target device.
+
+| Package | Contains | May use |
+| --- | --- | --- |
+| `model` | Notebook, Page, stroke data, page formats, fractional index. Pure Kotlin. | nothing |
+| `data` | Room, page files and journal, settings, repositories (interface + implementation) | `model` |
+| `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
+| `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
+| `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
+
+- `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the loaded
+  pages, the selection and the undo history.
+- `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
+  (active tool, undo available, errors), never strokes.
+- `AppContainer`, created by the `Application`, builds the repositories and passes them to the
+  ViewModels.
+
+**Libraries**: Compose + Material 3, Navigation Compose, Lifecycle, Coroutines, Room, DataStore
+Preferences, Wire (protobuf), `androidx.ink`, `androidx.input:input-motionprediction`. Anything else
+needs the owner's OK.
+
+**PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
+`FileProvider`. No library.
 
 ## Screens and navigation
-Not written yet (see the Figma file linked in AGENTS.md).
+
+Library (start) → Notebook, Trash, Settings. Navigation Compose with typed routes; only the notebook
+ID is passed. The page thumbnails are a view inside Notebook, not a destination. Layout: Figma file
+linked in `AGENTS.md`.
+
+## Long-term goal
+
+The Figma mockups show where the app is going, beyond v1. Do not build any of it in v1, but do not
+block it either:
+
+| Later feature | How it fits |
+| --- | --- |
+| Tabs (several open notebooks) | One `EditorSession` per open notebook. Never make it a singleton. |
+| Folders, favorites, covers, bookmarks, outline | New Room columns or tables, with a migration. |
+| Text, images, shapes, sticky notes | New element types next to `strokes` in the page file and journal, with the same rules (UUID, `orderKey`, `deletedAt`) and a new `schemaVersion`. |
+| Imported PDFs, images, audio | Assets stored under their hash (ADR 0001). |
 
 ## Not decided yet
-- Ink engine details: `androidx.ink` renderer vs. a custom OpenGL renderer behind the front buffer.
-- PDF import: `PdfRenderer` vs. PDFium.
-- Gradle module split.
-- Undo/redo model.
-- Export and backup format.
+
+- Ink engine confirmation: the prototype of ADR 0003.
+- After v1: PDF import (`PdfRenderer` or PDFium), backup format.

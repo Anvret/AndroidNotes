@@ -18,9 +18,11 @@ Android version is a laggy web app). Solo personal project, sideloaded with adb,
 
 - `docs/ARCHITECTURE.md`: modules, layers, data model, ink pipeline. Source of truth for the
   architecture. Read the sections your task touches before coding.
+- `docs/mvp.md`: what v1 contains. Anything not listed there is out of v1.
 - `docs/adr/`: one file per decision (context, choice, why). Never go against an ADR without asking.
 - Figma mockups: https://www.figma.com/design/66T5c0qlaUj3wyLyQNoDyI/AndroidNotes. Read the frames
-  of a screen before coding it.
+  of a screen before coding it. They show the **long-term goal, not v1**: build
+  only what `docs/mvp.md` lists, and where the two differ, `docs/mvp.md` wins.
 - Issues: GitHub Issues of `Anvret/AndroidNotes` (`gh issue view <N>`). Each issue has a
   `Week <N>` milestone.
 
@@ -69,7 +71,8 @@ Name the session after its role (`/rename architecture`, `/rename build-3`) so o
 - **The data format follows ADR 0001**: UUIDs, immutable strokes, soft delete, timestamps, page
   units, fractional ordering, one protobuf file per page with a `schemaVersion`. A format change
   comes with a migration.
-- **Never lose ink**: a stroke the user finished survives the app being killed right after.
+- **Never lose ink**: a finished stroke is on disk within a second (`docs/mvp.md`), and a crash
+  never damages what is already saved (`docs/adr/0002-page-journal.md`).
 
 ## Architecture rules
 
