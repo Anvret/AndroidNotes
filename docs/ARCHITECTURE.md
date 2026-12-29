@@ -201,6 +201,10 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   left again. Opening a notebook waits for this removal.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
+- The thumbnail view of the pages (`PageOverview`) is a panel over the notebook, open while
+  `uiState.pageOverview` is not null: only then does `uiState` carry the page list. During a drag
+  the new order lives in `PageDragState`; the drop makes one call to `NotebookViewModel.movePage`,
+  which shows the move at once (`PendingMove`) until the repository gives it back or refuses it.
 - The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
   for the splash screen and changes the `uiMode` configuration that `AppTheme` reads. `MainActivity`
   handles this change itself, so it is not recreated.
