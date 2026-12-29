@@ -61,9 +61,10 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | `width` | micrometers |
 | `x`, `y` | micrometers, delta-encoded packed `sint32` |
 | `t` | milliseconds since the stroke started, delta-encoded |
-| `pressure`, `tilt`, `orientation` | optional; saved now for the later pressure tools |
+| `pressure`, `tilt`, `orientation` | optional 32-bit floats, 0 to 1 then radians; saved now for the later pressure tools |
 
-**Journal record**: strokes added + strokes whose `deletedAt` changes, for one edit.
+**Journal record**: `schemaVersion`, strokes added + strokes whose `deletedAt` changes (`id`,
+`updatedAt`, `deletedAt?`), for one edit. Schema: `app/src/main/proto/page.proto`.
 
 - `updatedAt` of a stroke always increases: `max(now, previous + 1)`.
 - Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
@@ -75,6 +76,7 @@ export use them directly (PDF points = mm × 72 / 25.4).
 ```
 files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
+files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing
 cache/export/                       PDFs being shared
 ```
@@ -92,7 +94,7 @@ Engine: ADR 0003 (proposed until the prototype passes).
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
 pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
-                              └→ channel → page writer (IO) → journal
+                              └→ queue → page writer (IO) → journal
 ```
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
@@ -102,7 +104,8 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
 4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
-5. The edit is then sent to the page writer through a channel. The main thread never waits for it.
+5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
+   thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
 
 - **Predicted points** are only displayed, never stored.
 - **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
