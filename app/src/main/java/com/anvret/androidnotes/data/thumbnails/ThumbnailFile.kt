@@ -8,7 +8,8 @@ private const val FOOTER_SIZE = 2 * Int.SIZE_BYTES
 
 /**
  * The content of a thumbnail file: the WebP image, then [source], the text saying what it was drawn
- * from. Image viewers ignore what follows the image. Both are in one file so that they always match.
+ * from. Image viewers ignore what follows the image. Both are in one file so that they always
+ * match.
  */
 internal fun encodeThumbnail(picture: ByteArray, source: String): ByteArray {
     val sourceBytes = source.encodeToByteArray()

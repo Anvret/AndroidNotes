@@ -69,8 +69,8 @@ class LibraryViewModel(
     }
 
     /**
-     * The picture of the first page of a notebook, as the bytes of a WebP image, or null if there is
-     * none. It is not in [uiState], so that the list never waits for it.
+     * The picture of the first page of a notebook, as the bytes of a WebP image, or null if there
+     * is none. It is not in [uiState], so that the list never waits for it.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun thumbnail(notebookId: UUID): Flow<ByteArray?> =

@@ -91,7 +91,10 @@ class FileThumbnailRepositoryTest {
         strokes.save(PAGE, add(1))
         runCurrent()
         val deleted = stroke(1).withDeletedAt(2_000, now = 2_000)
-        strokes.save(PAGE, StrokeEdit(listOf(stroke(2), stroke(3)), listOf(DeletionChange(deleted))))
+        strokes.save(
+            PAGE,
+            StrokeEdit(listOf(stroke(2), stroke(3)), listOf(DeletionChange(deleted))),
+        )
         runCurrent()
         strokes.save(PAGE.copy(id = UUID(1, 1)), add(1))
         runCurrent()
