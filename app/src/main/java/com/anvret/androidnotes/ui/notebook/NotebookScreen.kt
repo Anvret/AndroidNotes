@@ -14,7 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -75,6 +78,7 @@ private fun NotebookToolbar(
     onBack: () -> Unit,
 ) {
     val toolbar by remember(uiState) { derivedStateOf { uiState.value.toolbar } }
+    var editor by rememberSaveable { mutableStateOf<ToolEditor?>(null) }
     FloatingToolbar(
         uiState = toolbar,
         placement = placement,
@@ -87,9 +91,21 @@ private fun NotebookToolbar(
                 onSelectTool = viewModel::selectTool,
                 // The ruler itself does not exist yet.
                 onRuler = {},
+                onChangeSettings = viewModel::changeToolSettings,
+                onEdit = { editor = it },
             ),
         onMoved = viewModel::moveToolbar,
     )
+    val shownEditor = editor
+    // Without a position, the settings are not loaded yet.
+    if (shownEditor != null && toolbar.position != null) {
+        ToolEditorDialog(
+            editor = shownEditor,
+            settings = toolbar.toolSettings,
+            onChange = viewModel::changeToolSettings,
+            onDismiss = { editor = null },
+        )
+    }
 }
 
 /** The View that draws the pages. Scroll and zoom happen inside it, without recomposition. */
