@@ -18,9 +18,12 @@ private fun journalFileIn(directory: File, pageId: UUID) = File(directory, "$pag
 /**
  * A text that changes with the files of a page, without reading them. An append makes the journal
  * longer and a compaction removes it, so this does not rely on the time alone.
+ *
+ * The journal is looked at first: a compaction replaces the page file, then deletes the journal. In
+ * the other order, the old page file without its journal would look like the previous compaction.
  */
 internal fun inkVersion(directory: File, pageId: UUID): String =
-    listOf(pageFileIn(directory, pageId), journalFileIn(directory, pageId)).joinToString(" ") {
+    listOf(journalFileIn(directory, pageId), pageFileIn(directory, pageId)).joinToString(" ") {
         "${it.lastModified()}:${it.length()}"
     }
 
