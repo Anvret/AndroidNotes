@@ -141,6 +141,9 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 - **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
   leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
   lifted. A fling, a pinch or a zoom never does.
+- **Double tap** of two fingers undoes, of three fingers redoes (`FingerDoubleTaps`). The fingers of
+  a tap are down together, stay in place and lift within the system double tap time. The stylus, a
+  scroll, a pinch or a finger on the toolbar cancels it.
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
   pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
   as soon as one pointer is on it.
@@ -154,13 +157,20 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 ## Undo and redo
 
-- An edit on ink = a page + strokes added + strokes deleted. Undo and redo only flip `deletedAt`,
-  and are saved in the journal like any edit.
+- An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted. Undo and redo
+  only flip `deletedAt`, and are saved in the journal like any edit.
 - Page actions (insert, duplicate, delete, move, background, format) are edits too. Each one returns
   a `PageEdit`, which `NotebookRepository.applyPageEdit` redoes, or undoes once reversed. The page
   keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`.
 - One history per open notebook, 200 edits, in memory only: it is cleared when the notebook closes.
-- Undoing an edit on a page that is off screen scrolls to it.
+- `EditHistory` (`EditorSession.history`) runs edits, undos and redos one at a time, in the order they
+  were asked: `perform` for a user action, `undo` and `redo` with the function that saves. One that
+  fails leaves the history as it was, so it always matches the disk. An edit on ink is recorded with
+  `perform` once the pen is up and the stroke is given to `StrokeRepository.save`, never before.
+- Undoing an edit on a page that is off screen scrolls to it (`EditorSession.revealPage`, which waits
+  for the page list that contains the change). If the undo removes the page, the next one takes its
+  place on screen.
+- A page created then filled with ink is only soft-deleted by an undo: redo brings its ink back.
 - A lasso selection moves inside its page; copy / paste takes strokes to another page.
 
 ## Modules and layers
@@ -180,8 +190,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   pages, the viewport, the selection and the undo history.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
-- Every page action of the notebook screen goes through `NotebookViewModel.editPages`, which receives
-  its `PageEdit`. `EditorSession.showPage` scrolls to a new page once it is in the list.
+- Every page action of the notebook screen goes through `NotebookViewModel.editPages`, or `movePage`
+  for a move, which run it in the undo history. `EditorSession.showPage` scrolls to a new page once
+  it is in the list.
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
