@@ -81,10 +81,13 @@ export use them directly (PDF points = mm × 72 / 25.4).
 files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
-cache/thumbnails/<pageId>.webp      rebuilt when missing
+cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
 cache/export/                       PDFs being shared
 ```
 
+- **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
+  and one at a time. After the image, the file holds what it was drawn from (background, format,
+  `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
 - **Settings** (DataStore Preferences): everything in the Settings section of `mvp.md`, plus the
   favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
@@ -115,6 +118,8 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 - **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
   recorded again only when its content changes. Scroll and zoom only change the transform.
   The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
+- **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths
+  until ADR 0003 is accepted.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
   size, from the density the screen reports. It is kept by the session, so a rotation keeps the
   place. When the page list changes, the page being read stays where it is on screen.
@@ -145,7 +150,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | Package | Contains | May use |
 | --- | --- | --- |
 | `model` | Notebook, Page, stroke data, page formats, fractional index. Pure Kotlin. | nothing |
-| `data` | Room, page files and journal, settings, repositories (interface + implementation) | `model` |
+| `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
