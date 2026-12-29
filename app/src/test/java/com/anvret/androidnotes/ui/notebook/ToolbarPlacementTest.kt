@@ -43,6 +43,32 @@ class ToolbarPlacementTest {
     }
 
     @Test
+    fun `a bar that grows keeps its left edge, or as close as the window allows`() {
+        val right = ToolbarPosition(1f, 0f)
+        assertEquals(IntOffset(1220, 20), placement.place(bounds, right))
+
+        assertEquals(IntOffset(980, 20), placement.place(bounds.copy(barWidth = 1000), right))
+        // The same place again, whatever makes the layout run.
+        assertEquals(IntOffset(980, 20), placement.place(bounds.copy(barWidth = 1000), right))
+        assertEquals(IntOffset(1220, 20), placement.place(bounds, right))
+        assertEquals(IntOffset(1220, 20), placement.place(bounds.copy(barWidth = 500), right))
+    }
+
+    @Test
+    fun `a bar that changed its size can be dropped elsewhere, then follows a rotation`() {
+        place()
+        val narrow = bounds.copy(barWidth = 560)
+        placement.place(narrow, saved)
+        placement.startDrag()
+        placement.dragBy(Offset(700f, 0f))
+        placement.drop(100f, 100f)
+
+        assertEquals(IntOffset(720, 420), placement.place(narrow, saved))
+        val rotated = narrow.copy(areaWidth = 940, areaHeight = 2000)
+        assertEquals(IntOffset(190, 950), placement.place(rotated, saved))
+    }
+
+    @Test
     fun `a drop without a drag saves nothing`() {
         place()
         assertNull(placement.drop(100f, 100f))
