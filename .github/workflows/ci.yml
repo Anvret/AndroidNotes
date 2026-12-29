@@ -23,6 +23,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Check formatting
+        run: ./gradlew ktfmtCheck
+
       - name: Build and unit tests
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
