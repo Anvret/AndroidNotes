@@ -86,11 +86,13 @@ class InkCanvasView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onPagesChanged = ::invalidate
+        session.onPageShown = { scroller.forceFinished(true) }
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
+        session.onPageShown = null
         scroller.forceFinished(true)
         releasePages()
         super.onDetachedFromWindow()
