@@ -77,7 +77,7 @@ internal fun PageOverview(uiState: State<NotebookUiState>, viewModel: NotebookVi
                         indication = null,
                         onClickLabel = stringResource(R.string.pages_close),
                         onClick = viewModel::closePageOverview,
-                    )
+                    ),
             )
             PagePanel(shown, viewModel)
         }
