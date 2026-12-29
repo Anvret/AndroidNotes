@@ -5,6 +5,8 @@ coreKtx = "1.20.0"
 activityCompose = "1.13.1"
 lifecycle = "2.11.1"
 composeBom = "2026.12.00"
+ink = "1.0.0"
+inputMotionprediction = "1.0.1"
 junit = "4.13.2"
 ktfmt = "0.29.0"
 
@@ -16,6 +18,11 @@ androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-ru
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-ink-authoring = { module = "androidx.ink:ink-authoring", version.ref = "ink" }
+androidx-ink-brush = { module = "androidx.ink:ink-brush", version.ref = "ink" }
+androidx-ink-rendering = { module = "androidx.ink:ink-rendering", version.ref = "ink" }
+androidx-ink-strokes = { module = "androidx.ink:ink-strokes", version.ref = "ink" }
+androidx-input-motionprediction = { module = "androidx.input:input-motionprediction", version.ref = "inputMotionprediction" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
