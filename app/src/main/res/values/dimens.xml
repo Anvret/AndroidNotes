@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spacings of the Figma mockups, where 1 px is 1 dp. -->
+    <dimen name="spacing_4">4dp</dimen>
+    <dimen name="spacing_6">6dp</dimen>
+    <dimen name="spacing_8">8dp</dimen>
+    <dimen name="spacing_10">10dp</dimen>
+    <dimen name="spacing_12">12dp</dimen>
+    <dimen name="spacing_14">14dp</dimen>
+    <dimen name="spacing_16">16dp</dimen>
+    <dimen name="spacing_20">20dp</dimen>
+    <dimen name="spacing_24">24dp</dimen>
+    <dimen name="spacing_28">28dp</dimen>
+    <dimen name="spacing_32">32dp</dimen>
+    <dimen name="spacing_40">40dp</dimen>
+
+    <!-- Corner radii of the mockups. -->
+    <!-- Bound edge of a notebook cover. Its other edge uses radius_item. -->
+    <dimen name="radius_cover_spine">2dp</dimen>
+    <!-- Page thumbnail. -->
+    <dimen name="radius_page">3dp</dimen>
+    <!-- Sidebar item, tool button, tab, text field. -->
+    <dimen name="radius_item">10dp</dimen>
+    <dimen name="radius_menu">14dp</dimen>
+    <!-- Floating toolbar. -->
+    <dimen name="radius_panel">16dp</dimen>
+    <!-- Dialog, chip. -->
+    <dimen name="radius_dialog">20dp</dimen>
+    <dimen name="radius_button">24dp</dimen>
+</resources>
