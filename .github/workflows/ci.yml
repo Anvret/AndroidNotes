@@ -16,29 +16,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Skipped until the Gradle project exists.
-      - id: project
-        run: echo "exists=$([ -f gradlew ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - if: steps.project.outputs.exists == 'true'
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - if: steps.project.outputs.exists == 'true'
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Check formatting
-        if: steps.project.outputs.exists == 'true'
         run: ./gradlew ktfmtCheck
 
       - name: Build and unit tests
-        if: steps.project.outputs.exists == 'true'
         run: ./gradlew assembleDebug testDebugUnitTest --stacktrace
 
       - name: Upload test reports on failure
-        if: failure() && steps.project.outputs.exists == 'true'
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
