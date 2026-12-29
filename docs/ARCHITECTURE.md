@@ -117,6 +117,9 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   place.
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
+- **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
+  pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
+  as soon as one pointer is on it.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it.
@@ -155,6 +158,10 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
 - `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
+- `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
+  in each direction), so that it is valid in any window. It is saved when a drag ends.
+- The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
+  screen reads its own part of `uiState`: neither recomposes the canvas.
 - The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
   for the splash screen and changes the `uiMode` configuration that `AppTheme` reads. `MainActivity`
   handles this change itself, so it is not recreated.
