@@ -128,6 +128,9 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   place. When the page list changes, the page being read stays where it is on screen.
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
+- **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
+  leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
+  lifted. A fling, a pinch or a zoom never does.
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
   pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
   as soon as one pointer is on it.
@@ -173,6 +176,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
 - `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
   in each direction), so that it is valid in any window. It is saved when a drag ends.
+- `OpenNotebooks` removes the empty last page of a notebook when its `NotebookViewModel` is cleared,
+  in a scope of the application. If the app is killed first, the page stays until the notebook is
+  left again. Opening a notebook waits for this removal.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
 - The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
