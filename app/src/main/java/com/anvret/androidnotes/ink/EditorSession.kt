@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.ToolSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +15,9 @@ private const val LOADED_AROUND = 2
  */
 class EditorSession {
     val viewport = Viewport()
+
+    /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
+    var toolSettings = ToolSettings()
 
     var pages: List<Page> = emptyList()
         private set
