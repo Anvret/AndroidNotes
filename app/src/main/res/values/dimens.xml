@@ -42,6 +42,12 @@
     <!-- Between two lines or dots of a paper preview. Not to scale, to stay readable. -->
     <dimen name="paper_preview_line_spacing">10dp</dimen>
     <dimen name="paper_preview_dot_radius">1dp</dimen>
+    <!-- Notebook: the shadow of a page, and the one of what floats over the pages. -->
+    <dimen name="page_shadow_radius">6dp</dimen>
+    <dimen name="page_shadow_offset">2dp</dimen>
+    <dimen name="floating_elevation">4dp</dimen>
+
+    <!-- Shared. -->
     <dimen name="border_width">1dp</dimen>
     <dimen name="border_width_selected">2dp</dimen>
 </resources>
