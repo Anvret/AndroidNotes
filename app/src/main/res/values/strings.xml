@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AndroidNotes</string>
+
+    <!-- Shared -->
+    <string name="action_cancel">Annuler</string>
+    <string name="action_confirm">Valider</string>
+    <string name="action_apply">Appliquer</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="format_a4">Format A4</string>
+    <string name="format_a5">Format A5</string>
+    <string name="format_letter">Format Lettre US</string>
+    <string name="orientation_portrait">Portrait</string>
+    <string name="orientation_landscape">Paysage</string>
+    <string name="background_blank">Vierge</string>
+    <string name="background_lined">Ligné</string>
+    <string name="background_grid">Quadrillé</string>
+    <string name="background_dotted">Pointillé</string>
+
+    <!-- Library -->
+    <string name="library_title">Documents</string>
+    <string name="library_new">Nouveau</string>
+    <string name="library_empty_title">Aucun carnet</string>
+    <string name="library_empty_message">Touchez « Nouveau » pour créer votre premier carnet.</string>
+    <string name="library_load_error">Impossible de lire vos carnets</string>
+    <!-- Pattern of java.time.DateTimeFormatter. -->
+    <string name="notebook_date_pattern">d MMM yyyy \'à\' HH:mm</string>
+    <string name="notebook_options">Options du carnet</string>
+    <string name="notebook_rename">Renommer</string>
+    <string name="notebook_delete">Mettre à la corbeille</string>
+    <string name="notebook_untitled">Carnet sans titre</string>
+    <string name="create_notebook_title">Nouveau carnet</string>
+    <string name="create_notebook_background">Fond de page</string>
+    <string name="create_notebook_confirm">Créer</string>
+    <string name="rename_notebook_title">Renommer le carnet</string>
+    <string name="notebook_name">Nom</string>
+    <string name="create_notebook_error">Le carnet n\'a pas pu être créé. Vérifiez l\'espace disponible.</string>
+    <string name="rename_notebook_error">Le carnet n\'a pas pu être renommé. Vérifiez l\'espace disponible.</string>
+    <string name="delete_notebook_error">Le carnet n\'a pas pu être mis à la corbeille. Vérifiez l\'espace disponible.</string>
+
+    <!-- Sidebar. The first item is library_title. -->
+    <string name="trash_title">Corbeille</string>
+
+    <!-- Trash -->
+    <string name="trash_empty_title">La corbeille est vide</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%d jour restant</item>
+        <item quantity="other">%d jours restants</item>
+    </plurals>
+    <string name="trash_restore">Restaurer</string>
+    <string name="trash_empty">Vider la corbeille</string>
+    <string name="trash_empty_confirm_title">Vider la corbeille ?</string>
+    <string name="trash_empty_confirm_message">Tous les carnets de la corbeille seront supprimés définitivement. Cette action est irréversible.</string>
+    <string name="trash_empty_confirm">Supprimer définitivement</string>
+    <string name="trash_restore_error">Le carnet n\'a pas pu être restauré. Vérifiez l\'espace disponible.</string>
+    <string name="trash_empty_error">La corbeille n\'a pas pu être vidée entièrement. Toute suppression commencée reprendra au prochain démarrage.</string>
+
+    <!-- Thumbnail view of the pages of a notebook -->
+    <string name="pages_show">Afficher toutes les pages</string>
+    <string name="pages_title">Pages</string>
+    <string name="pages_close">Fermer la vue des pages</string>
+    <string name="pages_page">Page %1$d</string>
+
+    <!-- Notebook -->
+    <string name="notebook_back">Retour à la bibliothèque</string>
+    <!-- The page on screen, then the number of pages. -->
+    <string name="notebook_page_counter">%1$d sur %2$d</string>
+    <string name="notebook_new_page_invitation">Glissez encore pour créer une page</string>
+    <string name="notebook_load_error">Impossible de lire ce carnet</string>
+
+    <!-- Toolbar of the notebook -->
+    <string name="toolbar_move">Déplacer la barre d\'outils</string>
+    <string name="toolbar_undo">Annuler</string>
+    <string name="toolbar_redo">Rétablir</string>
+    <string name="toolbar_ruler">Règle</string>
+    <string name="tool_pen">Stylo</string>
+    <string name="tool_highlighter">Surligneur</string>
+    <string name="tool_eraser">Gomme</string>
+    <string name="tool_lasso">Lasso</string>
+    <!-- In millimeters. -->
+    <string name="toolbar_favorite_width">Épaisseur %1$.2f mm</string>
+    <!-- Its place in the toolbar, from 1. -->
+    <string name="toolbar_favorite_color">Couleur favorite %1$d</string>
+
+    <!-- Options of the tools -->
+    <string name="favorite_color_title">Couleur favorite</string>
+    <string name="favorite_width_title">Épaisseur favorite</string>
+    <string name="color_wheel">Roue des couleurs</string>
+    <string name="color_lightness">Luminosité</string>
+    <string name="option_width">Épaisseur</string>
+    <string name="option_eraser_size">Taille</string>
+    <string name="option_millimeters">%1$.2f mm</string>
+    <string name="option_highlighter_only">Surligneur seulement</string>
+    <string name="lasso_touched">Traits touchés par le lasso</string>
+    <string name="lasso_enclosed">Traits entièrement entourés</string>
+
+    <!-- Page menu -->
+    <string name="page_menu_title">Page %1$d</string>
+    <string name="page_menu_format">Changer de format</string>
+    <string name="page_menu_background">Changer de fond</string>
+    <string name="page_menu_insert_before">Insérer une page avant</string>
+    <string name="page_menu_insert_after">Insérer une page après</string>
+    <string name="page_menu_duplicate">Dupliquer la page</string>
+    <string name="page_menu_delete">Supprimer la page</string>
+    <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
+    <string name="page_error_missing">Cette page n\'existe plus.</string>
+    <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
+    <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_appearance">Apparence</string>
+    <string name="settings_theme">Thème</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="theme_system">Comme le système</string>
+    <string name="settings_toolbar">Barre d\'outils</string>
+    <string name="settings_favorite_count">Nombre de couleurs et d\'épaisseurs favorites</string>
+    <string name="settings_ruler_button">Afficher le bouton de la règle</string>
+    <string name="settings_stylus">Stylet</string>
+    <string name="settings_stylus_buttons">Boutons du stylet</string>
+    <string name="stylus_button_hold">Maintenir</string>
+    <string name="stylus_button_press">Appuyer</string>
+    <string name="settings_scribble">Gribouiller pour effacer</string>
+    <string name="settings_new_notebooks">Nouveaux carnets</string>
+    <string name="settings_default_format">Format par défaut</string>
+    <string name="settings_default_background">Fond de page par défaut</string>
+    <string name="settings_load_error">Impossible de lire les paramètres</string>
+    <string name="settings_save_error">Le paramètre n\'a pas pu être enregistré. Vérifiez l\'espace disponible.</string>
+</resources>

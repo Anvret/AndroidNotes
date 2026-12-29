@@ -1,0 +1,69 @@
+package com.anvret.androidnotes.data
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+/** Every update makes `updatedAt` increase, even if the clock went back: the newest one wins. */
+@Dao
+interface NotebookDao {
+    /** A change to a page, its deletion included, also counts as a change to its notebook. */
+    @Query(
+        "SELECT * FROM notebook WHERE deletedAt IS NULL ORDER BY MAX(updatedAt, COALESCE(" +
+            "(SELECT MAX(page.updatedAt) FROM page WHERE page.notebookId = notebook.id), 0" +
+            ")) DESC, id",
+    )
+    fun notebooks(): Flow<List<NotebookEntity>>
+
+    /** Without those whose purge has started, see [TrashDao]. */
+    @Query("SELECT * FROM notebook WHERE deletedAt > 0 ORDER BY deletedAt DESC, id")
+    fun trashedNotebooks(): Flow<List<NotebookEntity>>
+
+    @Query(
+        "SELECT * FROM page WHERE notebookId = :notebookId AND deletedAt IS NULL " +
+            "ORDER BY orderKey, id",
+    )
+    fun pages(notebookId: UUID): Flow<List<PageEntity>>
+
+    /** Inserts both in one transaction. */
+    @Insert suspend fun insert(notebook: NotebookEntity, firstPage: PageEntity)
+
+    @Query(
+        "UPDATE notebook SET title = :title, updatedAt = MAX(:now, updatedAt + 1) " +
+            "WHERE id = :id AND deletedAt IS NULL",
+    )
+    suspend fun rename(id: UUID, title: String, now: Long)
+
+    /** A notebook already in the trash keeps its date, and so its 30 days. */
+    @Query(
+        "UPDATE notebook SET deletedAt = :now, updatedAt = MAX(:now, updatedAt + 1) " +
+            "WHERE id = :id AND deletedAt IS NULL",
+    )
+    suspend fun delete(id: UUID, now: Long)
+
+    /** Does nothing once the purge has started: some files may be gone. */
+    @Query(
+        "UPDATE notebook SET deletedAt = NULL, updatedAt = MAX(:now, updatedAt + 1) " +
+            "WHERE id = :id AND deletedAt > 0",
+    )
+    suspend fun restore(id: UUID, now: Long)
+
+    // The page actions. They read, then write: only RoomNotebookRepository calls them, one action
+    // at a time, and it makes updatedAt increase.
+
+    @Query("SELECT * FROM notebook WHERE id = :id") suspend fun notebook(id: UUID): NotebookEntity?
+
+    @Query("SELECT * FROM page WHERE id = :id") suspend fun page(id: UUID): PageEntity?
+
+    /** The pages of a notebook in order, the deleted ones included. */
+    @Query("SELECT * FROM page WHERE notebookId = :notebookId ORDER BY orderKey, id")
+    suspend fun allPages(notebookId: UUID): List<PageEntity>
+
+    @Insert suspend fun insertPage(page: PageEntity)
+
+    /** Returns the number of rows changed: 0 if the page does not exist. */
+    @Update suspend fun updatePage(page: PageEntity): Int
+}

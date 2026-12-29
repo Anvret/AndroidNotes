@@ -1,0 +1,336 @@
+package com.anvret.androidnotes.data
+
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteFullException
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Tests the repository and its DAO on the SQLite of the device. */
+@RunWith(AndroidJUnit4::class)
+class RoomNotebookRepositoryTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val database = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
+    private val dao = database.notebookDao()
+    private val trashDao = database.trashDao()
+
+    private val scope = CoroutineScope(Dispatchers.IO + Job())
+    private val preferencesFile = File(context.cacheDir, "${UUID.randomUUID()}.preferences_pb")
+    private val deviceIdStore = DeviceIdStore(openPreferences(scope) { preferencesFile })
+
+    private var now = 1_000L
+    private val notebooksDirectory = File(context.cacheDir, "${UUID.randomUUID()}")
+    private val strokeRepository = JournalStrokeRepository(notebooksDirectory)
+    private val repository =
+        RoomNotebookRepository(dao, deviceIdStore, strokeRepository, now = { now })
+
+    @After
+    fun tearDown() {
+        database.close()
+        scope.cancel()
+        preferencesFile.delete()
+        notebooksDirectory.deleteRecursively()
+    }
+
+    @Test
+    fun aNewNotebookHasOnePageInItsDefaults() = runTest {
+        val notebook =
+            repository.createNotebook(
+                "Maths",
+                PageFormat.A5,
+                PageOrientation.LANDSCAPE,
+                PageBackground.GRID,
+            )
+
+        assertEquals(listOf(notebook), notebooks())
+        val page = repository.pages(notebook.id).first().single()
+        assertEquals(PageFormat.A5, page.format)
+        assertEquals(PageOrientation.LANDSCAPE, page.orientation)
+        assertEquals(PageBackground.GRID, page.background)
+        assertEquals(deviceIdStore.get(), page.deviceId)
+    }
+
+    @Test
+    fun enumsAndIdsAreStoredAsText() = runTest {
+        val notebook = create("Maths")
+
+        database
+            .query(
+                "SELECT id, defaultFormat, defaultOrientation, defaultBackground FROM notebook",
+                null,
+            )
+            .use {
+                it.moveToFirst()
+                val row = List(it.columnCount) { column -> it.getString(column) }
+                assertEquals(listOf(notebook.id.toString(), "A4", "PORTRAIT", "LINED"), row)
+            }
+    }
+
+    @Test
+    fun aRenamedNotebookComesFirst() = runTest {
+        val old = create("Old")
+        now = 2_000
+        val recent = create("Recent")
+        assertEquals(listOf(recent, old), notebooks())
+
+        now = 3_000
+        repository.renameNotebook(old.id, "Renamed")
+
+        assertEquals(listOf(old.copy(title = "Renamed", updatedAt = 3_000), recent), notebooks())
+    }
+
+    @Test
+    fun updatedAtIncreasesWhenTheClockGoesBack() = runTest {
+        val notebook = create("Maths")
+
+        now = 500
+        repository.renameNotebook(notebook.id, "Physics")
+
+        assertEquals(1_001L, notebooks().single().updatedAt)
+    }
+
+    @Test
+    fun aDeletedNotebookIsHiddenUntilRestored() = runTest {
+        val notebook = create("Maths")
+        val pages = repository.pages(notebook.id).first()
+
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+        assertTrue(notebooks().isEmpty())
+        val trashed = notebook.copy(updatedAt = 2_000, deletedAt = 2_000)
+        assertEquals(listOf(trashed), repository.trashedNotebooks.first())
+
+        now = 3_000
+        repository.restoreNotebook(notebook.id)
+        assertEquals(listOf(notebook.copy(updatedAt = 3_000)), notebooks())
+        assertEquals(pages, repository.pages(notebook.id).first())
+        assertTrue(repository.trashedNotebooks.first().isEmpty())
+    }
+
+    @Test
+    fun theLastDeletedNotebookIsFirstInTheTrash() = runTest {
+        val first = create("First")
+        val second = create("Second")
+        now = 2_000
+        repository.deleteNotebook(second.id)
+        now = 3_000
+        repository.deleteNotebook(first.id)
+
+        val ids = repository.trashedNotebooks.first().map { it.id }
+
+        assertEquals(listOf(first.id, second.id), ids)
+    }
+
+    @Test
+    fun aNotebookWhosePurgeHasStartedCannotBeRestored() = runTest {
+        val notebook = create("Maths")
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+
+        trashDao.startPurge(deletedBefore = 2_001, now = 3_000)
+        repository.restoreNotebook(notebook.id)
+
+        assertTrue(notebooks().isEmpty())
+        assertTrue(repository.trashedNotebooks.first().isEmpty())
+        assertEquals(listOf(notebook.id), trashDao.notebooksToPurge())
+    }
+
+    @Test
+    fun thePurgeOnlyStartsForNotebooksDeletedBeforeTheDate() = runTest {
+        create("Kept")
+        val old = create("Old")
+        val recent = create("Recent")
+        now = 2_000
+        repository.deleteNotebook(old.id)
+        now = 3_000
+        repository.deleteNotebook(recent.id)
+
+        trashDao.startPurge(deletedBefore = 3_000, now = 4_000)
+
+        assertEquals(listOf(old.id), trashDao.notebooksToPurge())
+        assertEquals(listOf(recent.id), repository.trashedNotebooks.first().map { it.id })
+    }
+
+    @Test
+    fun aPurgedNotebookTakesItsPagesWithItUnlessItIsNotToPurge() = runTest {
+        val kept = create("Kept")
+        val purged = create("Purged")
+        insertPage(purged, "a1", deletedAt = 1_500)
+        assertEquals(2, trashDao.pageIds(purged.id).size)
+        now = 2_000
+        repository.deleteNotebook(purged.id)
+        trashDao.startPurge(deletedBefore = 2_001, now = 3_000)
+
+        trashDao.deleteNotebook(purged.id)
+        trashDao.deleteNotebook(kept.id)
+
+        assertTrue(trashDao.notebooksToPurge().isEmpty())
+        assertTrue(trashDao.pageIds(purged.id).isEmpty())
+        assertEquals(listOf(kept), notebooks())
+    }
+
+    @Test
+    fun deletingTwiceKeepsTheFirstDate() = runTest {
+        val notebook = create("Maths")
+
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+        now = 3_000
+        repository.deleteNotebook(notebook.id)
+
+        database.query("SELECT deletedAt FROM notebook", null).use {
+            it.moveToFirst()
+            assertEquals(2_000L, it.getLong(0))
+        }
+    }
+
+    @Test
+    fun pagesAreOrderedByTheBytesOfTheirKeyWithoutTheDeletedOnes() = runTest {
+        // Upper case sorts before lower case.
+        val notebook = create("Maths")
+        listOf("aa", "a0V", "Zz", "aA").forEach { insertPage(notebook, it, deletedAt = null) }
+        insertPage(notebook, "a1", deletedAt = 2_000)
+
+        val keys = repository.pages(notebook.id).first().map { it.orderKey.value }
+
+        assertEquals(listOf("Zz", "a0", "a0V", "aA", "aa"), keys)
+    }
+
+    @Test
+    fun pagesOfAnotherNotebookAreNotListed() = runTest {
+        val first = create("First")
+        val second = create("Second")
+
+        val page = repository.pages(first.id).first().single()
+
+        assertEquals(first.id, page.notebookId)
+        assertNull(repository.pages(second.id).first().find { it.id == page.id })
+    }
+
+    @Test
+    fun aNotebookWithAChangedPageComesFirstAndKeepsItsRow() = runTest {
+        val old = create("Old")
+        now = 2_000
+        val recent = create("Recent")
+
+        now = 3_000
+        val edit = repository.appendPage(old.id)
+        assertEquals(listOf(old, recent), notebooks())
+
+        now = 4_000
+        repository.appendPage(recent.id)
+        assertEquals(listOf(recent, old), notebooks())
+
+        now = 5_000
+        repository.deletePage(edit.pageId)
+        assertEquals(listOf(old, recent), notebooks())
+    }
+
+    @Test
+    fun aPageRowIsInsertedUpdatedAndFoundOnceDeleted() = runTest {
+        val notebook = create("Maths")
+        val first = repository.pages(notebook.id).first().single()
+
+        val added = repository.insertPageAfter(first.id).after
+        val moved = repository.movePage(added.id, afterPageId = null)!!.after
+        assertEquals(listOf(moved, first), repository.pages(notebook.id).first())
+
+        val deletion = repository.deletePage(added.id)
+        assertEquals(listOf(first), repository.pages(notebook.id).first())
+        assertEquals(
+            listOf(added.id, first.id),
+            dao.allPages(notebook.id).map { it.id },
+        )
+
+        repository.applyPageEdit(deletion.reversed())
+        assertEquals(
+            listOf(moved.copy(updatedAt = deletion.after.updatedAt + 1), first),
+            repository.pages(notebook.id).first(),
+        )
+    }
+
+    @Test
+    fun updatingAMissingPageChangesNoRow() = runTest {
+        val page = dao.allPages(create("Maths").id).single()
+
+        assertEquals(0, dao.updatePage(page.copy(id = UUID.randomUUID())))
+        assertNull(dao.page(UUID.randomUUID()))
+        assertNull(dao.notebook(UUID.randomUUID()))
+    }
+
+    @Test
+    fun aNotebookWhosePageCannotBeInsertedIsNotCreated() = runTest {
+        val existing = create("Maths")
+        val notebook = existing.toEntity().copy(id = UUID.randomUUID())
+        val orphan = dao.pages(existing.id).first().single().copy(id = UUID.randomUUID())
+
+        val result = runCatching {
+            // The page points to a notebook that does not exist, so its insertion fails.
+            dao.insert(notebook, orphan.copy(notebookId = UUID.randomUUID()))
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(listOf(existing), notebooks())
+    }
+
+    @Test
+    fun databaseFailuresAreIOExceptions() = runTest {
+        val brokenDao =
+            object : NotebookDao by dao {
+                override fun notebooks() =
+                    flow<List<NotebookEntity>> { throw SQLiteDiskIOException() }
+
+                override suspend fun rename(id: UUID, title: String, now: Long) =
+                    throw SQLiteFullException()
+            }
+        val broken = RoomNotebookRepository(brokenDao, deviceIdStore, strokeRepository)
+
+        val read = runCatching { broken.notebooks.first() }
+        val write = runCatching { broken.renameNotebook(UUID.randomUUID(), "Maths") }
+
+        assertTrue(read.exceptionOrNull() is IOException)
+        assertTrue(write.exceptionOrNull() is IOException)
+    }
+
+    private fun runTest(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }
+
+    private suspend fun notebooks(): List<Notebook> = repository.notebooks.first()
+
+    private suspend fun create(title: String): Notebook =
+        repository.createNotebook(
+            title,
+            PageFormat.A4,
+            PageOrientation.PORTRAIT,
+            PageBackground.LINED,
+        )
+
+    /** Copies the first page of [notebook]. */
+    private suspend fun insertPage(notebook: Notebook, orderKey: String, deletedAt: Long?) {
+        val first = dao.allPages(notebook.id).single { it.orderKey == "a0" }
+        dao.insertPage(
+            first.copy(id = UUID.randomUUID(), orderKey = orderKey, deletedAt = deletedAt),
+        )
+    }
+}

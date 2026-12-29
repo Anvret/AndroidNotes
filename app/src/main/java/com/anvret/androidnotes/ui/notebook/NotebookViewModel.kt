@@ -1,0 +1,373 @@
+package com.anvret.androidnotes.ui.notebook
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.anvret.androidnotes.data.Edit
+import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.data.ToolSettingsRepository
+import com.anvret.androidnotes.data.ToolbarRepository
+import com.anvret.androidnotes.ink.EditHistory
+import com.anvret.androidnotes.ink.EditorSession
+import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.ToolSettings
+import com.anvret.androidnotes.model.ToolbarPosition
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class NotebookUiState(
+    /** 0 until the pages are loaded. */
+    val pageCount: Int = 0,
+    /** The page being read, from 1. 0 if there is none. */
+    val currentPage: Int = 0,
+    /** The pages could not be read. The user can try again. */
+    val loadFailed: Boolean = false,
+    /** The user has swiped once past the last page: the next swipe creates one. */
+    val invitesToCreatePage: Boolean = false,
+    /** Null while it is closed. */
+    val pageOverview: PageOverviewUiState? = null,
+    val toolbar: ToolbarUiState = ToolbarUiState(),
+    /** Null when it is closed. */
+    val pageMenu: PageMenuUiState? = null,
+    /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
+    val pageError: PageError? = null,
+)
+
+/** Apart from the rest, so that the toolbar does not recompose when a scroll changes the page. */
+data class ToolbarUiState(
+    /** What the stylus does. */
+    val tool: Tool = Tool.PEN,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
+    val showRulerButton: Boolean = false,
+    /** How many favorite colors, and how many favorite widths, are shown. */
+    val favoriteCount: Int = AppSettings().favoriteCount,
+    val toolSettings: ToolSettings = ToolSettings(),
+    /** Null until it is loaded. */
+    val position: ToolbarPosition? = null,
+)
+
+class NotebookViewModel(
+    private val notebookId: UUID,
+    private val repository: NotebookRepository,
+    private val thumbnailRepository: ThumbnailRepository,
+    private val settingsRepository: SettingsRepository,
+    private val toolbarRepository: ToolbarRepository,
+    private val toolSettingsRepository: ToolSettingsRepository,
+    private val strokeRepository: StrokeRepository,
+    private val openNotebooks: OpenNotebooks,
+) : ViewModel() {
+    /** What the ink canvas works with, without going through [uiState]. */
+    val session = EditorSession()
+
+    private val _uiState = MutableStateFlow(NotebookUiState())
+    val uiState: StateFlow<NotebookUiState> = _uiState.asStateFlow()
+
+    /** In the order the user made them. */
+    private val pendingMoves = mutableListOf<PendingMove>()
+
+    private var loading: Job? = null
+    private var inkCheck: Job? = null
+    private var pageCreation: Job? = null
+
+    init {
+        openNotebooks.open(notebookId)
+        viewModelScope.launch {
+            session.currentPage.collect { index ->
+                _uiState.update { it.copy(currentPage = index + 1) }
+                refreshPageOverview()
+            }
+        }
+        viewModelScope.launch {
+            session.history.state.collect { history ->
+                updateToolbar { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
+            }
+        }
+        viewModelScope.launch { followSettings() }
+        viewModelScope.launch { loadToolbar() }
+        load()
+    }
+
+    /** Reads the pages and follows their changes. Called again to retry after a failure. */
+    fun load() {
+        loading?.cancel()
+        _uiState.update { it.copy(loadFailed = false) }
+        loading = viewModelScope.launch {
+            openNotebooks.awaitCleanup(notebookId)
+            try {
+                repository.pages(notebookId).collect { pages ->
+                    session.setPages(pages)
+                    _uiState.update {
+                        it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
+                    }
+                    refreshPageOverview()
+                }
+            } catch (_: IOException) {
+                _uiState.update { it.copy(loadFailed = true, pageOverview = null) }
+            }
+        }
+    }
+
+    // Thumbnail view of the pages
+
+    fun openPageOverview() = _uiState.update { it.copy(pageOverview = pageOverview()) }
+
+    fun closePageOverview() = _uiState.update { it.copy(pageOverview = null) }
+
+    /** Goes to a page chosen in the thumbnail view. */
+    fun openPage(id: UUID) {
+        closePageOverview()
+        session.showPage(id)
+    }
+
+    /** The picture of a page, as the bytes of a WebP image. */
+    fun thumbnail(page: Page): Flow<ByteArray> = thumbnailRepository.thumbnail(page)
+
+    /** Moves a page right after another, or to the start. Shown at once, taken back if it fails. */
+    fun movePage(pageId: UUID, afterPageId: UUID?) {
+        val move = PendingMove(pageId, afterPageId)
+        pendingMoves += move
+        refreshPageOverview()
+        viewModelScope.launch {
+            try {
+                val edit = session.history.perform { repository.movePage(pageId, afterPageId) }
+                if (edit == null) pendingMoves -= move else move.savedAt = edit.after.updatedAt
+            } catch (e: IOException) {
+                pendingMoves -= move
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+            }
+            refreshPageOverview()
+        }
+    }
+
+    /** To call when the pages, the page being read or the pending moves change. */
+    private fun refreshPageOverview() {
+        pendingMoves.removeAll { it.isIn(session.pages) }
+        if (_uiState.value.pageOverview != null) openPageOverview()
+    }
+
+    private fun pageOverview() =
+        PageOverviewUiState(
+            pages = pendingMoves.fold(session.pages) { pages, move -> move.applyTo(pages) },
+            currentPageId = session.pages.getOrNull(session.currentPage.value)?.id,
+        )
+
+    fun selectTool(tool: Tool) = updateToolbar { it.copy(tool = tool) }
+
+    /** Remembers where the user dropped the toolbar. */
+    fun moveToolbar(position: ToolbarPosition) {
+        updateToolbar { it.copy(position = position) }
+        viewModelScope.launch {
+            try {
+                toolbarRepository.savePosition(position)
+            } catch (_: IOException) {
+                // Not worth a message: the bar stays there until the notebook is closed.
+            }
+        }
+    }
+
+    /** Changes the favorites or the options of the tools. */
+    fun changeToolSettings(transform: (ToolSettings) -> ToolSettings) {
+        showToolSettings(transform(session.toolSettings))
+        viewModelScope.launch {
+            try {
+                // On what is saved: if it could not be read, the defaults must not replace it.
+                toolSettingsRepository.update(transform)
+            } catch (_: IOException) {
+                // Not worth a message: the change stays until the notebook is closed.
+            }
+        }
+    }
+
+    private fun showToolSettings(toolSettings: ToolSettings) {
+        session.toolSettings = toolSettings
+        updateToolbar { it.copy(toolSettings = toolSettings) }
+    }
+
+    private fun updateToolbar(transform: (ToolbarUiState) -> ToolbarUiState) = _uiState.update {
+        it.copy(toolbar = transform(it.toolbar))
+    }
+
+    private suspend fun followSettings() {
+        try {
+            settingsRepository.settings.collect { settings ->
+                updateToolbar {
+                    it.copy(
+                        showRulerButton = settings.showRulerButton,
+                        favoriteCount = settings.favoriteCount,
+                    )
+                }
+            }
+        } catch (_: IOException) {
+            // The toolbar keeps what it shows: a notebook can be used without the settings.
+        }
+    }
+
+    /** The position comes last, because it shows the toolbar. */
+    private suspend fun loadToolbar() {
+        try {
+            showToolSettings(toolSettingsRepository.toolSettings())
+        } catch (_: IOException) {
+            // The tools keep their defaults.
+        }
+        val position =
+            try {
+                toolbarRepository.position()
+            } catch (_: IOException) {
+                // The toolbar is the only way back: it is shown whatever happens.
+                ToolbarPosition.DEFAULT
+            }
+        updateToolbar { it.copy(position = position) }
+    }
+
+    // Page menu
+
+    /** Opens the menu of [page], pressed at this place of the canvas. */
+    fun openPageMenu(page: Page, xPx: Float, yPx: Float) {
+        val pages = session.pages
+        val menu =
+            PageMenuUiState(
+                page = page,
+                pageNumber = pages.indexOfFirst { it.id == page.id } + 1,
+                xPx = xPx,
+                yPx = yPx,
+                canDelete = pages.size > 1,
+            )
+        _uiState.update { it.copy(pageMenu = menu) }
+        inkCheck?.cancel()
+        inkCheck = viewModelScope.launch {
+            val isEmpty =
+                try {
+                    !strokeRepository.hasInk(page)
+                } catch (_: IOException) {
+                    // Unknown: the format stays as it is.
+                    false
+                }
+            _uiState.update { it.copy(pageMenu = it.pageMenu?.copy(canChangeFormat = isEmpty)) }
+        }
+    }
+
+    fun closePageMenu() {
+        inkCheck?.cancel()
+        _uiState.update { it.copy(pageMenu = null) }
+    }
+
+    fun setPageFormat(pageId: UUID, format: PageFormat, orientation: PageOrientation) = editPages {
+        repository.setPageFormat(pageId, format, orientation)
+    }
+
+    fun setPageBackground(pageId: UUID, background: PageBackground) = editPages {
+        repository.setPageBackground(pageId, background)
+    }
+
+    fun insertPageBefore(pageId: UUID) =
+        editPages(showPage = true) { repository.insertPageBefore(pageId) }
+
+    fun insertPageAfter(pageId: UUID) =
+        editPages(showPage = true) { repository.insertPageAfter(pageId) }
+
+    fun duplicatePage(pageId: UUID) =
+        editPages(showPage = true) { repository.duplicatePage(pageId) }
+
+    /** Never deletes the only page, even if the menu was opened before another one was deleted. */
+    fun deletePage(pageId: UUID) = editPages {
+        val isOnlyPage = repository.pages(notebookId).first().singleOrNull()?.id == pageId
+        if (isOnlyPage) null else repository.deletePage(pageId)
+    }
+
+    fun onPageErrorShown() = _uiState.update { it.copy(pageError = null) }
+
+    /**
+     * Every page action goes through here, except [movePage]. The undo history keeps its edit. With
+     * [showPage], scrolls to the page of the edit.
+     */
+    private fun editPages(showPage: Boolean = false, action: suspend () -> PageEdit?): Job {
+        closePageMenu()
+        return viewModelScope.launch {
+            try {
+                val edit = session.history.perform(action) ?: return@launch
+                if (showPage) session.showPage(edit.pageId)
+            } catch (e: IOException) {
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+            }
+        }
+    }
+
+    // Undo and redo
+
+    /** Undoes the last edit, or the one still being saved. Does nothing if there is none. */
+    fun undo() {
+        changeHistory { undo { applyEdit(it) } }
+    }
+
+    fun redo() {
+        changeHistory { redo { applyEdit(it) } }
+    }
+
+    private fun changeHistory(change: suspend EditHistory.() -> Unit) {
+        // What it shows may not be true any more.
+        closePageMenu()
+        viewModelScope.launch {
+            try {
+                session.history.change()
+            } catch (e: IOException) {
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+            }
+        }
+    }
+
+    /** Does an edit of the history again, and shows its page. */
+    private suspend fun applyEdit(edit: Edit) {
+        when (edit) {
+            is PageEdit -> {
+                // Before a page goes away: the next one then takes its place on screen.
+                if (edit.after.deletedAt != null) session.revealPage(edit.pageId)
+                val page = repository.applyPageEdit(edit)
+                if (page.deletedAt == null) session.revealPage(page.id, page.updatedAt)
+            }
+            is InkEdit -> {
+                val content = strokeRepository.load(edit.page)
+                if (content.readOnly != null) throw IOException("The page is read-only")
+                val change = edit.toStrokeEdit(content.strokes, System.currentTimeMillis())
+                strokeRepository.save(edit.page, change)
+                session.revealPage(edit.pageId)
+            }
+        }
+    }
+
+    // New page at the end
+
+    fun showNewPageInvitation(isShown: Boolean) = _uiState.update {
+        it.copy(invitesToCreatePage = isShown)
+    }
+
+    /** Adds a page at the end and shows it. Does nothing while another one is being created. */
+    fun createPage() {
+        if (pageCreation?.isActive == true) return
+        pageCreation = editPages(showPage = true) { repository.appendPage(notebookId) }
+    }
+
+    /**
+     * The user has left the notebook, and its canvas is gone. Not called by a rotation, nor when
+     * the app goes to the background.
+     */
+    override fun onCleared() = openNotebooks.close(notebookId)
+}

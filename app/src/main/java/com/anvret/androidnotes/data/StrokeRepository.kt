@@ -1,0 +1,93 @@
+package com.anvret.androidnotes.data
+
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.Stroke
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/** The strokes of the pages, saved as described in ADR 0002. */
+interface StrokeRepository {
+    /**
+     * The IDs of the pages with edits that could not be written, for example because the disk is
+     * full. These edits are kept in memory and retried until they are saved.
+     */
+    val unsavedPages: StateFlow<Set<UUID>>
+
+    /** Reads the strokes of [page], including the edits that are not on disk yet. */
+    suspend fun load(page: Page): PageStrokes
+
+    /**
+     * Saves [edit] completely or not at all, in the order of the calls. Returns at once: the edit
+     * is written in the background, and [unsavedPages] tells when that fails.
+     */
+    fun save(page: Page, edit: StrokeEdit)
+
+    /**
+     * Merges the journal of [page] into its page file, in the background. To call when the page is
+     * unloaded or the app goes to the background. A failure loses nothing: the journal is kept.
+     */
+    fun compact(page: Page)
+
+    /**
+     * Tells whether [page] has received ink, including the edits that are not on disk yet. Strokes
+     * deleted since count too.
+     *
+     * @throws java.io.IOException if its files cannot be read
+     */
+    suspend fun hasInk(page: Page): Boolean
+
+    /**
+     * Writes all the [strokes] of [page], which has never received ink. Unlike [save], returns when
+     * they are on disk, and does not retry.
+     *
+     * @throws java.io.IOException if it fails. The page must then not be used.
+     */
+    suspend fun saveNewPage(page: Page, strokes: List<Stroke>)
+
+    /**
+     * A text that changes each time the ink of [page] changes on disk: the current one, then every
+     * new one. It stays the same after a restart, but a compaction can also change it.
+     */
+    fun inkVersions(page: Page): Flow<String>
+
+    /**
+     * Deletes the files of a notebook for good, and drops its edits that are not on disk yet: from
+     * now on, nothing is written for this notebook. Only for the purge of the trash. After a
+     * failure, it can be called again.
+     */
+    suspend fun deleteNotebook(notebookId: UUID)
+}
+
+/** One undoable user action on the ink of a page. */
+data class StrokeEdit(
+    val added: List<Stroke> = emptyList(),
+    val deletionChanges: List<DeletionChange> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = added.isEmpty() && deletionChanges.isEmpty()
+}
+
+/** The new tombstone of a stroke that is already saved; a null [deletedAt] restores it. */
+data class DeletionChange(val strokeId: UUID, val deletedAt: Long?, val updatedAt: Long) {
+    /** Takes the state of [stroke], as returned by [Stroke.withDeletedAt]. */
+    constructor(stroke: Stroke) : this(stroke.id, stroke.deletedAt, stroke.updatedAt)
+}
+
+/** What a page contains on disk. */
+data class PageStrokes(
+    /** In drawing order, deleted strokes included, because undo can restore them. */
+    val strokes: List<Stroke>,
+    /**
+     * Why the page must not be edited, or null when it can be. The [strokes] of a read-only page
+     * are only those that could be read.
+     */
+    val readOnly: ReadOnlyReason? = null,
+)
+
+enum class ReadOnlyReason {
+    /** A file of the page is damaged. */
+    UNREADABLE,
+    /** A file of the page was written by a newer version of the app. */
+    NEWER_VERSION,
+}

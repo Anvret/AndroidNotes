@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spacings of the Figma mockups, where 1 px is 1 dp. -->
+    <dimen name="spacing_4">4dp</dimen>
+    <dimen name="spacing_6">6dp</dimen>
+    <dimen name="spacing_8">8dp</dimen>
+    <dimen name="spacing_10">10dp</dimen>
+    <dimen name="spacing_12">12dp</dimen>
+    <dimen name="spacing_14">14dp</dimen>
+    <dimen name="spacing_16">16dp</dimen>
+    <dimen name="spacing_20">20dp</dimen>
+    <dimen name="spacing_24">24dp</dimen>
+    <dimen name="spacing_28">28dp</dimen>
+    <dimen name="spacing_32">32dp</dimen>
+    <dimen name="spacing_40">40dp</dimen>
+
+    <!-- Corner radii of the mockups. -->
+    <!-- Bound edge of a notebook cover. Its other edge uses radius_item. -->
+    <dimen name="radius_cover_spine">2dp</dimen>
+    <!-- Page thumbnail. -->
+    <dimen name="radius_page">3dp</dimen>
+    <!-- Sidebar item, tool button, tab, text field. -->
+    <dimen name="radius_item">10dp</dimen>
+    <dimen name="radius_menu">14dp</dimen>
+    <!-- Floating toolbar. -->
+    <dimen name="radius_panel">16dp</dimen>
+    <!-- Dialog, chip. -->
+    <dimen name="radius_dialog">20dp</dimen>
+    <dimen name="radius_button">24dp</dimen>
+
+    <!-- Library. -->
+    <dimen name="notebook_card_width">190dp</dimen>
+    <dimen name="cover_width">164dp</dimen>
+    <dimen name="cover_height">212dp</dimen>
+    <dimen name="cover_band_width">8dp</dimen>
+
+    <!-- Sidebar of the library and the trash. -->
+    <dimen name="sidebar_width">260dp</dimen>
+    <dimen name="sidebar_top">96dp</dimen>
+
+    <!-- Trash. -->
+    <dimen name="empty_illustration_size">120dp</dimen>
+    <dimen name="empty_illustration_icon_size">56dp</dimen>
+
+    <!-- New notebook dialog. -->
+    <dimen name="create_dialog_width">660dp</dimen>
+    <dimen name="title_field_width">280dp</dimen>
+    <dimen name="paper_preview_width">100dp</dimen>
+    <dimen name="paper_preview_height">130dp</dimen>
+    <!-- Between two lines or dots of a paper preview. Not to scale, to stay readable. -->
+    <dimen name="paper_preview_line_spacing">10dp</dimen>
+    <dimen name="paper_preview_dot_radius">1dp</dimen>
+    <!-- Notebook: the shadow of a page, and the one of what floats over the pages. -->
+    <dimen name="page_shadow_radius">6dp</dimen>
+    <dimen name="page_shadow_offset">2dp</dimen>
+    <dimen name="floating_elevation">4dp</dimen>
+    <!-- Background left open past the last page by a first swipe. -->
+    <dimen name="new_page_overscroll">40dp</dimen>
+
+    <!-- Toolbar of the notebook. -->
+    <dimen name="toolbar_height">56dp</dimen>
+    <dimen name="toolbar_separator_height">30dp</dimen>
+    <dimen name="toolbar_grip_width">28dp</dimen>
+    <dimen name="toolbar_grip_mark_width">4dp</dimen>
+    <dimen name="toolbar_grip_mark_height">20dp</dimen>
+    <dimen name="tool_button_width">48dp</dimen>
+    <dimen name="tool_button_height">44dp</dimen>
+    <!-- Between the two taps of a double tap. Less than between two favorites. -->
+    <dimen name="double_tap_slop">20dp</dimen>
+    <dimen name="color_swatch_size">40dp</dimen>
+    <dimen name="color_swatch_disc">28dp</dimen>
+    <dimen name="width_mark_length">28dp</dimen>
+    <dimen name="eraser_mark_stroke">2.5dp</dimen>
+
+    <!-- Options of the tools. -->
+    <dimen name="option_row_height">48dp</dimen>
+    <dimen name="color_wheel_size">240dp</dimen>
+    <dimen name="color_marker_radius">10dp</dimen>
+
+    <!-- Page menu. -->
+    <dimen name="page_menu_width">382dp</dimen>
+
+    <!-- Thumbnail view of the pages. -->
+    <dimen name="page_panel_width">360dp</dimen>
+    <dimen name="page_panel_header_height">72dp</dimen>
+    <dimen name="page_cell_height">184dp</dimen>
+    <!-- Near an edge, a dragged thumbnail scrolls the view. The speed is per second. -->
+    <dimen name="page_scroll_zone">72dp</dimen>
+    <dimen name="page_scroll_speed">1200dp</dimen>
+
+    <!-- Shared. -->
+    <dimen name="no_elevation">0dp</dimen>
+    <dimen name="border_width">1dp</dimen>
+    <dimen name="border_width_selected">2dp</dimen>
+
+    <!-- Settings. -->
+    <dimen name="settings_width">720dp</dimen>
+    <dimen name="settings_row_height">64dp</dimen>
+</resources>

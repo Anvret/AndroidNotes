@@ -1,0 +1,218 @@
+package com.anvret.androidnotes.ui.notebook
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.anvret.androidnotes.R
+import com.anvret.androidnotes.ink.InkCanvasView
+import com.anvret.androidnotes.ui.CenteredMessage
+import com.anvret.androidnotes.ui.theme.AppTheme
+import com.anvret.androidnotes.ui.theme.pageColors
+
+/**
+ * An open notebook: its pages, and what floats over them. The state is read only by what shows it:
+ * the canvas must not recompose with the toolbar or the counter.
+ */
+@Composable
+fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
+    val uiState = viewModel.uiState.collectAsStateWithLifecycle()
+    val loadFailed by remember { derivedStateOf { uiState.value.loadFailed } }
+    val toolbarPlacement = remember { ToolbarPlacement() }
+
+    Scaffold(
+        containerColor = AppTheme.colors.canvas,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        snackbarHost = { PageErrorHost(uiState, viewModel::onPageErrorShown) },
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize().padding(innerPadding)) {
+            if (loadFailed) {
+                CenteredMessage(stringResource(R.string.notebook_load_error)) {
+                    OutlinedButton(onClick = viewModel::load) {
+                        Text(stringResource(R.string.action_retry))
+                    }
+                }
+            } else {
+                PageCanvas(viewModel, toolbarPlacement, Modifier.fillMaxSize())
+                NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
+                PageCounter(
+                    uiState = uiState,
+                    onClick = viewModel::openPageOverview,
+                    modifier =
+                        Modifier.align(Alignment.BottomStart)
+                            .padding(dimensionResource(R.dimen.spacing_20)),
+                )
+            }
+            NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
+            PageMenu(uiState, viewModel)
+            PageOverview(uiState, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun NotebookToolbar(
+    uiState: State<NotebookUiState>,
+    placement: ToolbarPlacement,
+    viewModel: NotebookViewModel,
+    onBack: () -> Unit,
+) {
+    val toolbar by remember(uiState) { derivedStateOf { uiState.value.toolbar } }
+    var editor by rememberSaveable { mutableStateOf<ToolEditor?>(null) }
+    FloatingToolbar(
+        uiState = toolbar,
+        placement = placement,
+        actions =
+            ToolbarActions(
+                onBack = onBack,
+                onUndo = viewModel::undo,
+                onRedo = viewModel::redo,
+                onSelectTool = viewModel::selectTool,
+                // The ruler itself does not exist yet.
+                onRuler = {},
+                onChangeSettings = viewModel::changeToolSettings,
+                onEdit = { editor = it },
+            ),
+        onMoved = viewModel::moveToolbar,
+    )
+    val shownEditor = editor
+    // Without a position, the settings are not loaded yet.
+    if (shownEditor != null && toolbar.position != null) {
+        ToolEditorDialog(
+            editor = shownEditor,
+            settings = toolbar.toolSettings,
+            onChange = viewModel::changeToolSettings,
+            onDismiss = { editor = null },
+        )
+    }
+}
+
+/** The View that draws the pages. Scroll and zoom happen inside it, without recomposition. */
+@Composable
+private fun PageCanvas(
+    viewModel: NotebookViewModel,
+    toolbarPlacement: ToolbarPlacement,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AppTheme.colors.pageColors
+    AndroidView(
+        factory = { context ->
+            InkCanvasView(context, viewModel.session, toolbarPlacement::covers).apply {
+                onNewPageInvitation = viewModel::showNewPageInvitation
+                onNewPage = viewModel::createPage
+                onPageLongPress = viewModel::openPageMenu
+                onUndo = viewModel::undo
+                onRedo = viewModel::redo
+            }
+        },
+        update = { it.setColors(colors) },
+        modifier = modifier.clipToBounds(),
+    )
+}
+
+/** Fills the background that a first swipe past the last page leaves open. */
+@Composable
+private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifier = Modifier) {
+    val isShown by remember(uiState) { derivedStateOf { uiState.value.invitesToCreatePage } }
+    if (!isShown) return
+    Box(
+        modifier = modifier.height(dimensionResource(R.dimen.new_page_overscroll)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.notebook_new_page_invitation),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Says which page is on screen. Also the button that shows the thumbnails of all the pages. */
+@Composable
+private fun PageCounter(
+    uiState: State<NotebookUiState>,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentPage = uiState.value.currentPage
+    val pageCount = uiState.value.pageCount
+    if (pageCount == 0) return
+    FloatingPanel(
+        shape = RoundedCornerShape(dimensionResource(R.dimen.radius_dialog)),
+        modifier = modifier,
+    ) {
+        Row(
+            modifier =
+                Modifier.clickable(role = Role.Button, onClick = onClick)
+                    .padding(
+                        horizontal = dimensionResource(R.dimen.spacing_16),
+                        vertical = dimensionResource(R.dimen.spacing_12),
+                    ),
+            horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_10)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.notebook_page_counter, currentPage, pageCount),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Icon(
+                painterResource(R.drawable.ic_grid),
+                contentDescription = stringResource(R.string.pages_show),
+                modifier = Modifier.size(dimensionResource(R.dimen.spacing_20)),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+/** The look of everything that floats over the pages. */
+@Composable
+internal fun FloatingPanel(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shadowElevation = dimensionResource(R.dimen.floating_elevation),
+        border =
+            BorderStroke(
+                dimensionResource(R.dimen.border_width),
+                MaterialTheme.colorScheme.outline,
+            ),
+        content = content,
+    )
+}
