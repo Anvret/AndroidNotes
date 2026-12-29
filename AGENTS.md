@@ -1,0 +1,101 @@
+# AGENTS.md
+
+Durable rules for any AI agent (and human) working in this repository. Read this before acting.
+
+## The app
+
+**AndroidNotes** is a native Android handwriting notes app, in the spirit of GoodNotes (whose
+Android version is a laggy web app). Solo personal project, sideloaded with adb, no Play Store.
+
+- Target device: Lenovo Idea Tab (MediaTek, 90 Hz screen, Lenovo Tab Pen stylus).
+- Kotlin, Jetpack Compose, Material 3.
+- **Top priority: minimal ink latency.** Ink uses `androidx.graphics` front-buffered rendering,
+  `androidx.ink` and `androidx.input` motion prediction.
+- **V1 is 100% local**: no account, no server, no network. A Google Drive sync comes after v1, so
+  the data format must already allow it (see `docs/adr/0001-sync-ready-data-format.md`).
+
+## Docs (read on demand, not all at once)
+
+- `docs/ARCHITECTURE.md`: modules, layers, data model, ink pipeline. Source of truth for the
+  architecture. Read the sections your task touches before coding.
+- `docs/adr/`: one file per decision (context, choice, why). Never go against an ADR without asking.
+- Figma mockups: https://www.figma.com/design/66T5c0qlaUj3wyLyQNoDyI/AndroidNotes. Read the frames
+  of a screen before coding it.
+- Issues: GitHub Issues of `Anvret/AndroidNotes` (`gh issue view <N>`). Each issue has a
+  `Week <N>` milestone.
+
+## Rules for agents
+
+1. **Do not make design or technical decisions on your own.** If what you need is not in `docs/`
+   or the issue, or they are ambiguous, stop and ask. A decision you had to make anyway goes in the
+   issue's decision log (see your local instructions) so the next session does not undo it.
+2. **One issue = one branch = one bounded change.** Stay inside the issue's scope; write ideas for
+   other work down instead of doing them.
+3. **If the architecture changes**, update `docs/ARCHITECTURE.md` (and add an ADR for a lasting
+   decision) in the same branch as the code.
+
+## Rules that must never be broken
+
+- **Nothing slows the ink path.** On the stroke path (touch event → prediction → front buffer):
+  no allocation per event, no I/O, no lock, no Compose recomposition, no work on the main thread
+  that can wait. Saving happens off the main thread, after the stroke ends.
+- **No network code in v1**: no Google Drive, no analytics, no crash reporter, no INTERNET
+  permission.
+- **The data format follows ADR 0001**: UUIDs, immutable strokes, soft delete, timestamps, page
+  units, fractional ordering, one protobuf file per page with a `schemaVersion`. A format change
+  comes with a migration.
+- **Never lose ink**: a stroke the user finished survives the app being killed right after.
+
+## Architecture rules
+
+- **MVVM.** A screen (Compose) talks only to its ViewModel; a ViewModel depends on repository
+  interfaces, never on Room, files or another ViewModel.
+- **UI state**: one `uiState: StateFlow<…UiState>` per ViewModel, collected with
+  `collectAsStateWithLifecycle()`. User actions are method calls.
+- **The ink canvas is a View, not a composable** (front-buffered rendering needs a SurfaceView),
+  hosted in Compose with `AndroidView`. It stays out of the recomposition path.
+- **Coroutines**: repositories expose `suspend` functions and `Flow`; ViewModels use
+  `viewModelScope`; disk work runs on `Dispatchers.IO`.
+- **Dependency injection by constructor**, with production defaults. No DI framework.
+- User-facing text goes in `strings.xml`, dimensions in `dimens.xml`.
+- Do not edit generated code.
+
+## Commands
+
+Always filter Gradle output, never read it raw:
+
+- Build: `./gradlew assembleDebug -q 2>&1 | grep -E "^e:|error:|FAILED|What went wrong" | head -40`
+- Unit tests: `./gradlew testDebugUnitTest -q 2>&1 | grep -E "FAILED|Test.*>|What went wrong" | head -40`
+- Install on the tablet: `"$LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe" install -r app/build/outputs/apk/debug/app-debug.apk`
+
+## Definition of done
+
+- The change meets the acceptance criteria of its issue.
+- New logic comes with tests; it builds and the unit tests pass.
+- For ink changes: checked on the tablet (latency is judged on the real device, not the emulator).
+- `docs/ARCHITECTURE.md` still matches the code.
+
+## Tests
+
+- Unit tests in `app/src/test`, instrumented and Compose tests in `app/src/androidTest`; mirror
+  the source package, name the file `<Thing>Test.kt`.
+- Each test checks one behaviour no other test covers. Test failure cases (corrupted file, missing
+  page, full disk), not only the main path. A bug fix comes with a regression test.
+- ViewModel tests use fakes (`Fake<Name>Repository`) implementing the repository interface, not mocks.
+- Serialization and migrations of the data format are always tested (round trip + old versions).
+
+## How to work
+
+- Branch names: `<type>/<issue>-<short-description>`, e.g. `feat/3-ink-canvas`.
+- Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `build:`, `chore:`),
+  imperative subject under 52 characters, unique in the history.
+- Stage only the files you changed; never `git add .` or `git add -A`.
+- Everything written is in English: code, comments, docs, issues, commits, PRs.
+
+## Never do, ask first
+
+- **Never** commit `local.properties`, keystores or secrets. **Never** push without the owner's
+  direct OK.
+- **Never** disable tests or lint, or use `--no-verify`, to get green.
+- **Ask first** before adding or upgrading a dependency, changing the data format, or adding a
+  permission to the manifest.
