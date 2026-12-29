@@ -82,8 +82,8 @@ cache/thumbnails/<pageId>.webp      rebuilt when missing
 cache/export/                       PDFs being shared
 ```
 
-- **Settings** (DataStore Preferences): everything in the Settings section of `mvp.md`, plus the
-  favorites, the toolbar position and `deviceId`.
+- **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
+  Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
 - **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
@@ -134,7 +134,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 | Package | Contains | May use |
 | --- | --- | --- |
-| `model` | Notebook, Page, stroke data, page formats, fractional index. Pure Kotlin. | nothing |
+| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
@@ -147,6 +147,10 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
+- `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
+- The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
+  for the splash screen and changes the `uiMode` configuration that `AppTheme` reads. `MainActivity`
+  handles this change itself, so it is not recreated.
 - Repositories report storage failures as `IOException`, SQLite ones included. A ViewModel catches
   only those, and shows them in its `uiState`.
 
