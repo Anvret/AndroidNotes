@@ -115,7 +115,7 @@ class InkCanvasView(
         val scale = viewport.pixelsPerMm.toFloat()
         for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
             val nodes = pageNodes[index - shownRange.first]
-            val size = nodes.page.size
+            val size = nodes.size
             canvas.save()
             canvas.translate(viewport.pageLeftPx(index), viewport.pageTopPx(index))
             canvas.drawRect(0f, 0f, size.widthMm * scale, size.heightMm * scale, shadowPaint)
@@ -197,9 +197,14 @@ class InkCanvasView(
                 // The tracker sees with it that the finger stopped before it was lifted.
                 velocityTracker.addMovement(event)
                 val canceled = event.flags and MotionEvent.FLAG_CANCELED != 0
-                if (gesture.isMoving && !canceled) fling(event.getPointerId(event.actionIndex))
+                // With the stylus still down, the pages must not slide under it.
+                val isLast = event.actionMasked == MotionEvent.ACTION_UP
+                if (isLast && !canceled && gesture.canFling(event.eventTime)) {
+                    fling(event.getPointerId(event.actionIndex))
+                }
             }
             fingerCount == 1 && !lifted -> gesture.start(centerX, centerY)
+            lifted -> gesture.liftFinger(centerX, centerY, span, event.eventTime)
             else -> gesture.changeFingers(centerX, centerY, span)
         }
         // The speed is the one since the last change: the end of a pinch must not fling.

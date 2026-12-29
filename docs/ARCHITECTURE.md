@@ -114,7 +114,7 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
   size, from the density the screen reports. It is kept by the session, so a rotation keeps the
-  place.
+  place. When the page list changes, the page being read stays where it is on screen.
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a

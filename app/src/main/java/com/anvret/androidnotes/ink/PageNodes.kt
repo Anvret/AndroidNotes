@@ -10,14 +10,17 @@ import kotlin.math.ceil
  * scroll and zoom draw it again with another transform, without recording it.
  */
 class PageNodes(val page: Page) {
+    /** Kept because [Page.size] allocates, and this is read for every frame. */
+    val size = page.size
+
     private val nodes =
         Array(PageLayer.entries.size) { index ->
             RenderNode(PageLayer.entries[index].name).apply {
                 setPosition(
                     0,
                     0,
-                    ceil(page.size.widthMm).toInt(),
-                    ceil(page.size.heightMm).toInt(),
+                    ceil(size.widthMm).toInt(),
+                    ceil(size.heightMm).toInt(),
                 )
             }
         }

@@ -44,6 +44,27 @@ class PanZoomGestureTest {
     }
 
     @Test
+    fun `the end of a pinch does not fling, a scroll after it does`() {
+        gesture.changeFingers(300f, 100f, 100f)
+        gesture.move(300f, 100f, 180f)
+        gesture.liftFinger(200f, 100f, 0f, timeMs = 1_000)
+
+        assertFalse(gesture.canFling(timeMs = 1_030))
+        assertTrue(gesture.canFling(timeMs = 1_300))
+    }
+
+    @Test
+    fun `a quick scroll right after a pinch flings`() {
+        gesture.liftFinger(200f, 100f, 0f, timeMs = 1_000)
+        gesture.start(100f, 100f)
+        assertFalse(gesture.canFling(timeMs = 1_050))
+
+        gesture.move(100f, 200f, 0f)
+
+        assertTrue(gesture.canFling(timeMs = 1_050))
+    }
+
+    @Test
     fun `a new touch is a tap again until it moves`() {
         gesture.move(100f, 200f, 0f)
         assertTrue(gesture.isMoving)
