@@ -51,7 +51,14 @@ fun AppNavHost(container: AppContainer) {
             val notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId)
             NotebookScreen(
                 viewModel =
-                    viewModel { NotebookViewModel(notebookId, container.notebookRepository) },
+                    viewModel {
+                        NotebookViewModel(
+                            notebookId,
+                            container.notebookRepository,
+                            container.settingsRepository,
+                            container.toolbarRepository,
+                        )
+                    },
                 onBack = backToLibrary,
             )
         }
