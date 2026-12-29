@@ -3,6 +3,9 @@ package com.anvret.androidnotes.ink
 import kotlin.math.abs
 import kotlin.math.hypot
 
+/** The fingers of a pinch rarely leave the screen together: the last one lifts within this time. */
+private const val PINCH_END_MS = 100L
+
 /**
  * Turns the fingers on the screen into scroll and zoom steps. The fingers are summed up by their
  * center and their span, the mean distance to that center. Nothing here allocates.
@@ -25,12 +28,23 @@ class PanZoomGesture(private val touchSlopPx: Float) {
     private var lastX = 0f
     private var lastY = 0f
     private var lastSpan = 0f
+    private var liftedAtMs = 0L
 
     /** A first finger touches the screen. */
     fun start(centerX: Float, centerY: Float) {
         isMoving = false
+        liftedAtMs = 0L
         changeFingers(centerX, centerY, span = 0f)
     }
+
+    /** A finger was lifted at [timeMs], others are still on the screen. */
+    fun liftFinger(centerX: Float, centerY: Float, span: Float, timeMs: Long) {
+        liftedAtMs = timeMs
+        changeFingers(centerX, centerY, span)
+    }
+
+    /** True if the last finger, lifted at [timeMs], ends a scroll and not a pinch. */
+    fun canFling(timeMs: Long): Boolean = isMoving && timeMs - liftedAtMs > PINCH_END_MS
 
     /** A finger was added or removed: the center jumps, but the pages must not. */
     fun changeFingers(centerX: Float, centerY: Float, span: Float) {
