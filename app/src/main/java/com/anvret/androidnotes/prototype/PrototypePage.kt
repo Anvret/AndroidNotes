@@ -35,7 +35,7 @@ enum class PrototypeTool(val brush: Brush) {
             0xFF1C1B1F.toInt(),
             size = 0.5f,
             epsilon = EPSILON_MM,
-        )
+        ),
     ),
     HIGHLIGHTER(
         Brush.createWithColorIntArgb(
@@ -43,7 +43,7 @@ enum class PrototypeTool(val brush: Brush) {
             0x80FFD600.toInt(),
             size = 5f,
             epsilon = EPSILON_MM,
-        )
+        ),
     ),
 }
 

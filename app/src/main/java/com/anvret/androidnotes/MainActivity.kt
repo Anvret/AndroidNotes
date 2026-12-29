@@ -41,8 +41,9 @@ import com.anvret.androidnotes.ui.theme.AppTheme
 class MainActivity : ComponentActivity() {
     private lateinit var inkView: InkPrototypeView
 
-    private val frameListener =
-        Window.OnFrameMetricsAvailableListener { _, metrics, _ -> inkView.onFrameMetrics(metrics) }
+    private val frameListener = Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+        inkView.onFrameMetrics(metrics)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,14 +110,14 @@ private fun PrototypePanel(inkView: InkPrototypeView) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 PanelButton(
                     if (prediction) R.string.prototype_prediction_on
-                    else R.string.prototype_prediction_off
+                    else R.string.prototype_prediction_off,
                 ) {
                     prediction = !prediction
                     inkView.usePrediction = prediction
                 }
                 PanelButton(
                     if (tool == PrototypeTool.PEN) R.string.prototype_tool_pen
-                    else R.string.prototype_tool_highlighter
+                    else R.string.prototype_tool_highlighter,
                 ) {
                     tool =
                         if (tool == PrototypeTool.PEN) PrototypeTool.HIGHLIGHTER
@@ -124,7 +125,7 @@ private fun PrototypePanel(inkView: InkPrototypeView) {
                     inkView.tool = tool
                 }
                 PanelButton(
-                    if (mask) R.string.prototype_mask_on else R.string.prototype_mask_off
+                    if (mask) R.string.prototype_mask_on else R.string.prototype_mask_off,
                 ) {
                     mask = !mask
                     inkView.useMask = mask
@@ -135,14 +136,14 @@ private fun PrototypePanel(inkView: InkPrototypeView) {
                         onClick = {
                             zoom = percent / 100f
                             inkView.zoom = zoom
-                        }
+                        },
                     ) {
                         Text(
                             stringResource(
                                 if (selected) R.string.prototype_zoom_selected
                                 else R.string.prototype_zoom,
                                 percent,
-                            )
+                            ),
                         )
                     }
                 }

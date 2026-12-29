@@ -31,8 +31,7 @@ private const val READOUT_PERIOD_NANOS = 500_000_000L
  * Throwaway canvas for the checks of ADR 0003: dry strokes are drawn by this view, wet strokes by
  * the [InProgressStrokesView] exactly on top of it. The stylus draws, a finger scrolls.
  */
-class InkPrototypeView(context: Context) :
-    FrameLayout(context), InProgressStrokesFinishedListener {
+class InkPrototypeView(context: Context) : FrameLayout(context), InProgressStrokesFinishedListener {
 
     var usePrediction = true
     var tool = PrototypeTool.PEN
@@ -443,7 +442,7 @@ class InkPrototypeView(context: Context) :
                 true -> R.string.prototype_yes
                 false -> R.string.prototype_no
                 null -> R.string.prototype_unknown
-            }
+            },
         )
 
     private companion object {
