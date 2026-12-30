@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import android.graphics.Matrix
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -13,16 +14,14 @@ import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import com.anvret.androidnotes.model.StrokeTool
 
-/** Ink gives finished strokes back within 500 ms. Beyond that, the fingers do not wait for it. */
-private const val HAND_OVER_LIMIT_MS = 1_000L
-
 /**
  * Turns the events of the stylus into strokes: wet ones on screen, drawn by ink in the front
  * buffer, then finished ones in the [EditorSession].
  *
  * The real points are recorded here ([StrokeRecorder]), and ink is given those, never the events.
  * So a stroke is saved when the pen is up, without waiting for ink to hand it over. Nothing on the
- * way of a move event allocates, except inside the libraries.
+ * way of a move event allocates, except inside the libraries. What happens to a stroke is decided
+ * in [StrokeWriter]; here are the events, the points and ink.
  *
  * The [parent] shows the wet strokes over everything it draws. Main thread only.
  */
@@ -30,24 +29,21 @@ class StylusWriter(
     private val parent: ViewGroup,
     private val session: EditorSession,
     private val dryLayer: DryLayer,
-) : InProgressStrokesFinishedListener {
-    private class Writing(
-        val id: InProgressStrokeId,
-        val pointerId: Int,
-        val target: NotebookInk.Target,
-        val tool: StrokeTool,
-        val color: Int,
-        val width: Int,
-    )
-
+) : InProgressStrokesFinishedListener, WetLayer<InProgressStrokeId> {
     private var wetView: InProgressStrokesView? = null
     private var predictor = MotionEventPredictor.newInstance(parent)
     private val recorder = StrokeRecorder()
 
-    /** The stroke being drawn. */
-    private var writing: Writing? = null
-    private val waiting = WaitingStrokes<InProgressStrokeId>(session.ink)
-    private var lastFinishMs = 0L
+    private val strokes = StrokeWriter(session.ink, this)
+
+    /** Asked too early when the palm was there first: Android then only takes it from a move. */
+    private var needsUnbufferedDispatch = false
+    private val replaceIfStuck = Runnable {
+        if (strokes.isStuck(SystemClock.uptimeMillis())) {
+            close()
+            open()
+        }
+    }
 
     // Used again for every event.
     private val realInputs = MutableStrokeInputBatch()
@@ -66,12 +62,8 @@ class StylusWriter(
     /** Called when the stylus lands on a page that is read-only. */
     var onReadOnlyPage: (() -> Unit)? = null
 
-    /**
-     * Whether wet strokes are on screen at [timeMs]. They do not follow the pages, which therefore
-     * must stay in place.
-     */
-    fun holdsPages(timeMs: Long): Boolean =
-        writing != null || (!waiting.isEmpty && timeMs - lastFinishMs < HAND_OVER_LIMIT_MS)
+    /** See [StrokeWriter.holdsPages]. */
+    fun holdsPages(timeMs: Long): Boolean = strokes.holdsPages(timeMs)
 
     /** Shows the wet layer. Does nothing if it is already there. */
     fun open() {
@@ -85,17 +77,23 @@ class StylusWriter(
     }
 
     /**
-     * Removes the wet layer, because its surface goes away or changes. The unfinished stroke is
-     * dropped, the finished ones become dry. Ink 1.0.0 may never hand over the strokes it had when
-     * its surface went away, nor those that follow: [open] starts again with a new view.
+     * The surface of the wet layer goes away or changes. Ink 1.0.0 may never hand over the strokes
+     * it had then, nor those that follow, so [open] must start again with a new view. If it had
+     * nothing to do the view is kept: each new one leaves a thread behind.
      */
+    fun onSurfaceLost() {
+        if (strokes.needsNewWetLayer(SystemClock.uptimeMillis())) close()
+    }
+
+    /** Removes the wet layer. The unfinished stroke is dropped, the finished ones become dry. */
     fun close() {
         val view = wetView ?: return
-        cancel()
         wetView = null
+        parent.removeCallbacks(replaceIfStuck)
         view.clearFinishedStrokesListeners()
         parent.removeView(view)
-        waiting.handOverAll()
+        if (strokes.writingKey != null) forgetPrediction()
+        strokes.onWetLayerGone()
     }
 
     /**
@@ -107,19 +105,20 @@ class StylusWriter(
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // The end of the last stroke never came.
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) cancel()
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelStroke(event)
                 val isStylus = event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS
-                if (isStylus && !isIgnored && writing == null) start(event, index)
+                if (strokes.canStart(isStylus, isIgnored)) start(event, index)
             }
             MotionEvent.ACTION_MOVE -> extend(event)
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_POINTER_UP -> {
-                if (event.getPointerId(index) != writing?.pointerId) return
+                if (event.getPointerId(index) != strokes.writingPointerId) return
                 predictor.record(event)
                 // The system took the stylus for something else.
-                if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancel() else finish(event)
+                if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancelStroke(event)
+                else finish(event)
             }
-            MotionEvent.ACTION_CANCEL -> cancel()
+            MotionEvent.ACTION_CANCEL -> cancelStroke(event)
         }
     }
 
@@ -137,6 +136,7 @@ class StylusWriter(
             return
         }
         parent.requestUnbufferedDispatch(event)
+        needsUnbufferedDispatch = event.actionMasked != MotionEvent.ACTION_DOWN
         predictor.record(event)
 
         val left = viewport.pageLeftPx(pageIndex)
@@ -154,68 +154,85 @@ class StylusWriter(
                 brush(tool, settings.color, settings.width),
                 pageToView,
             )
-        writing =
-            Writing(id, event.getPointerId(index), target, tool, settings.color, settings.width)
+        strokes.start(
+            id,
+            event.getPointerId(index),
+            target,
+            tool,
+            settings.color,
+            settings.width,
+        )
     }
 
     private fun extend(event: MotionEvent) {
-        val writing = writing ?: return
-        val index = event.findPointerIndex(writing.pointerId)
+        val strokeId = strokes.writingKey ?: return
+        val pointerId = strokes.writingPointerId ?: return
+        val index = event.findPointerIndex(pointerId)
         if (index < 0) return
+        if (needsUnbufferedDispatch) {
+            needsUnbufferedDispatch = false
+            parent.requestUnbufferedDispatch(event)
+        }
         predictor.record(event)
         val first = recorder.size
         recordHistory(event, index)
         record(event, index)
         fillRealInputs(first)
-        predict(writing.pointerId)
-        wetView?.addToStroke(realInputs, writing.id, predictedInputs)
+        predict(pointerId)
+        wetView?.addToStroke(realInputs, strokeId, predictedInputs)
     }
 
     private fun finish(event: MotionEvent) {
-        val writing = writing ?: return
-        this.writing = null
         val index = event.actionIndex
         val first = recorder.size
         recordHistory(event, index)
         fillRealInputs(first)
         record(event, index)
-        // Saved first: whatever ink does next, the stroke is safe.
-        val stroke =
-            session.ink.addWetStroke(
-                writing.target,
-                writing.tool,
-                writing.color,
-                writing.width,
-                recorder.toPoints(),
-            )
+        val stroke = strokes.finish(recorder.toPoints(), event.eventTime)
         if (stroke == null) {
-            wetView?.cancelStroke(writing.id)
             onReadOnlyPage?.invoke()
             return
         }
-        waiting.add(writing.id, stroke.stroke.id)
-        lastFinishMs = event.eventTime
-        val last = recorder.size - 1
-        predictedInputs.clear()
-        wetView?.addToStroke(realInputs, writing.id, predictedInputs)
-        wetView?.finishStroke(
-            inkInput(recorder.x(last), recorder.y(last), recorder.t(last)),
-            writing.id,
-        )
         dryLayer.warmUp(stroke)
+        watchHandOver()
     }
 
-    private fun cancel() {
-        val writing = writing ?: return
-        this.writing = null
-        wetView?.cancelStroke(writing.id)
-        // It did not see the end of the stroke, and would mix this pointer with the next ones.
+    /** No stroke is being drawn any more: from now on, ink has no reason to wait. */
+    private fun watchHandOver() {
+        parent.removeCallbacks(replaceIfStuck)
+        parent.postDelayed(replaceIfStuck, HAND_OVER_LIMIT_MS)
+    }
+
+    /** The end of the stroke. The points before the last one are in [realInputs]. */
+    override fun finish(key: InProgressStrokeId) {
+        val last = recorder.size - 1
+        predictedInputs.clear()
+        wetView?.addToStroke(realInputs, key, predictedInputs)
+        wetView?.finishStroke(
+            inkInput(recorder.x(last), recorder.y(last), recorder.t(last)),
+            key,
+        )
+    }
+
+    private fun cancelStroke(event: MotionEvent) {
+        if (strokes.writingKey == null) return
+        strokes.cancel(event.eventTime)
+        forgetPrediction()
+        watchHandOver()
+    }
+
+    override fun cancel(key: InProgressStrokeId) {
+        wetView?.cancelStroke(key)
+    }
+
+    /** It did not see the end of the stroke, and would mix this pointer with the next ones. */
+    private fun forgetPrediction() {
         predictor = MotionEventPredictor.newInstance(parent)
     }
 
     /** The strokes join the dry layer and leave the wet one in the same frame. */
     override fun onStrokesFinished(strokes: Map<InProgressStrokeId, Stroke>) {
-        waiting.handOver(strokes.keys)
+        this.strokes.handOver(strokes.keys, SystemClock.uptimeMillis())
         parent.invalidate()
         wetView?.removeFinishedStrokes(strokes.keys)
     }

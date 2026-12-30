@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.AttachedSurfaceControl
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -55,6 +56,12 @@ class InkCanvasView(
 
     // Stylus.
     private val stylus = StylusWriter(this, session, dryLayer)
+
+    /** Turning the tablet by 180 degrees changes the surface, but neither the size nor the view. */
+    private val onSurfaceTurned = AttachedSurfaceControl.OnBufferTransformHintChangedListener {
+        onSurfaceChanged()
+    }
+    private var surfaceControl: AttachedSurfaceControl? = null
 
     /** Called when the stylus lands on a page that cannot be written on. */
     var onReadOnlyPage: (() -> Unit)? by stylus::onReadOnlyPage
@@ -131,12 +138,17 @@ class InkCanvasView(
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
         stylus.open()
+        surfaceControl = rootSurfaceControl?.also {
+            it.addOnBufferTransformHintChangedListener(onSurfaceTurned)
+        }
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
         session.onPageShown = null
+        surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
+        surfaceControl = null
         stylus.close()
         session.ink.onInkChanged = null
         scroller.forceFinished(true)
@@ -151,7 +163,7 @@ class InkCanvasView(
     /** The surface of the wet strokes goes away with the window, and comes back with it. */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) stylus.open() else stylus.close()
+        if (visibility == VISIBLE) stylus.open() else stylus.onSurfaceLost()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -159,13 +171,15 @@ class InkCanvasView(
         viewport.resize(w, h, resources.displayMetrics.xdpi / MM_PER_INCH)
         resetNewPageSwipe()
         onViewportChanged()
-        // The surface of the wet strokes changes too. Not now: views cannot be added in a layout.
-        if (oldw != 0 && oldh != 0) post(::restartStylus)
+        if (oldw != 0 && oldh != 0) onSurfaceChanged()
     }
 
-    private fun restartStylus() {
-        stylus.close()
-        if (isAttachedToWindow && windowVisibility == VISIBLE) stylus.open()
+    /** The surface of the wet strokes changes too. Later: views cannot be added in a layout. */
+    private fun onSurfaceChanged() {
+        post {
+            stylus.onSurfaceLost()
+            if (isAttachedToWindow && windowVisibility == VISIBLE) stylus.open()
+        }
     }
 
     // Drawing

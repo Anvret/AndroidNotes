@@ -171,8 +171,10 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
   these pages only. The journal of a page is merged when the page is unloaded, and those of the
   loaded pages when the app goes to the background.
-- **Read-only pages**: checked at pen down (`NotebookInk.target`). The stylus writes neither on them
-  nor on a page that is still being read, because nothing says yet that it can be written.
+- **Read-only pages**: checked at pen down (`NotebookInk.target`). A page still being read accepts
+  strokes, but keeps them as drafts: they get their order key and are saved when the read ends, or
+  are refused with a message if the page is read-only. An undo waits for them, and `OpenNotebooks`
+  saves them first when the notebook is left before the read ends.
 - **Order**: a new stroke gets a key after the last one of its page, deleted strokes included.
 - A cancelled stylus event (`ACTION_CANCEL`, `FLAG_CANCELED`) cancels the stroke: nothing is saved.
 - **Tile updates**: a tile is out of date when a stroke that touches it is added, deleted or
@@ -185,9 +187,13 @@ hand-over    → the stroke is not wet any more → dry stroke
   background therefore need nothing special. Deleted or undone while wet, it never becomes dry; ink
   cannot take it back, so it stays visible until the hand-over. `WaitingStrokes` matches the IDs of
   ink with ours.
-- **The wet view is replaced**, never kept, when its surface goes away or changes size (rotation,
-  background): ink 1.0.0 may never hand over the strokes it had then, nor the next ones. The
-  finished strokes become dry at once, the unfinished one is dropped.
+- **The wet view is replaced** when its surface goes away or changes (rotation, 180 degrees included,
+  background) while a stroke is being drawn, waits, or was handed over less than 1 s ago: ink 1.0.0
+  may then never hand over again. The finished strokes become dry at once, the unfinished one is
+  dropped. The same happens if strokes still wait 1 s after pen up. Otherwise the view is kept,
+  because ink never stops the thread of an old one. `StrokeWriter` decides this, without Android.
+- **Direct drawing**: at most 64 strokes per frame are drawn over the tiles by the main thread, the
+  topmost ones; the others wait for their tiles. The workers run at a lower priority.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
 
 ## Undo and redo
