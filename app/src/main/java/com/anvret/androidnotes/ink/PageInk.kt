@@ -58,8 +58,14 @@ private constructor(
     /**
      * The page after [edit]. Applying an edit twice changes nothing: like in the files, the newest
      * version of a stroke wins. The added strokes that are in [wetIds] are wet.
+     *
+     * @param shapes those already computed for the added strokes, by stroke ID
      */
-    fun with(edit: StrokeEdit, wetIds: Set<UUID> = emptySet()): PageInk {
+    fun with(
+        edit: StrokeEdit,
+        wetIds: Set<UUID> = emptySet(),
+        shapes: Map<UUID, StrokeShape> = emptyMap(),
+    ): PageInk {
         val changesById = edit.deletionChanges.associateBy { it.strokeId }
         val addedById = edit.added.associateByTo(LinkedHashMap()) { it.id }
         val result = ArrayList<PageStroke>(strokes.size + edit.added.size)
@@ -72,7 +78,10 @@ private constructor(
             }
             result += if (stroke === current.stroke) current else current.with(stroke = stroke)
         }
-        val added = addedById.values.map { PageStroke(it, isWet = it.id in wetIds) }
+        val added =
+            addedById.values.map {
+                PageStroke(it, isWet = it.id in wetIds, shapes[it.id] ?: StrokeShape(it))
+            }
         val toggled = result.filterIndexed { i, new -> new.isShown != strokes[i].isShown }
         for (stroke in added) {
             val place = result.binarySearch(stroke, PageStroke.DRAWING_ORDER)

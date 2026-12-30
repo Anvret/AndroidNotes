@@ -6,8 +6,7 @@ import com.anvret.androidnotes.model.Stroke
 private const val BOUNDS_MARGIN_MM = 0.5f
 
 /** A stroke of a loaded page. Immutable, so any thread can read it. */
-class PageStroke
-private constructor(
+class PageStroke(
     val stroke: Stroke,
     /** Finished, but still drawn by the wet layer: the dry layer must not draw it yet. */
     val isWet: Boolean,

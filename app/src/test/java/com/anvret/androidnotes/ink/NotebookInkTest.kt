@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.data.FakeStrokeRepository
 import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
@@ -11,9 +12,12 @@ import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.IOException
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -22,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -202,6 +207,68 @@ class NotebookInkTest {
     }
 
     @Test
+    fun `an undo between two drafts can unload their page`() {
+        val main = MainLikeDispatcher()
+        val scope = CoroutineScope(main)
+        val ink = inkOn(storage, scope)
+        val gate = holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        main.runAll()
+        val target = checkNotNull(ink.target(pages[3]))
+        val drafts =
+            List(3) {
+                val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)
+                // All but the last one are undone.
+                if (it < 2) {
+                    scope.launch {
+                        history.undo { edit ->
+                            ink.apply(edit as InkEdit)
+                            // The undo shows another page.
+                            ink.keepLoaded(pages.take(1))
+                        }
+                    }
+                }
+                draft?.stroke?.id
+            }
+        main.runAll()
+        gate.complete(Unit)
+        main.runAll()
+
+        val saved = saved(pages[3])
+        assertEquals(drafts, saved.map { it.id })
+        assertEquals(listOf(false, false, true), saved.map { it.deletedAt == null })
+        assertNull(ink.pageInk(pages[3].id))
+        assertNotNull(ink.pageInk(page.id))
+    }
+
+    @Test
+    fun `the outline of a draft is not computed again once it is saved`() {
+        val gate = holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        val target = checkNotNull(ink.target(pages[3]))
+        val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)
+        gate.complete(Unit)
+        assertSame(draft?.shape, ink.pageInk(pages[3].id)?.strokes?.single()?.shape)
+    }
+
+    @Test
+    fun `leaving the notebook tries to read a page twice before giving up`() = runBlocking {
+        val failing = FailingOnce(storage)
+        val ink = inkOn(failing)
+        holdLoads()
+        ink.keepLoaded(listOf(page))
+        val target = checkNotNull(ink.target(page))
+        val stroke = checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS))
+        ink.close()
+        storage.loadGate = null
+        failing.mustFail = true
+
+        ink.saveLastDrafts()
+
+        assertEquals(listOf(stroke.stroke.id), saved().map { it.id })
+    }
+
+    @Test
     fun `a stroke on a page that turns out to be read-only is refused, never saved`() {
         storage.readOnlyPages[pages[3].id] = ReadOnlyReason.UNREADABLE
         var refused = 0
@@ -355,6 +422,39 @@ class NotebookInkTest {
         val reopened = JournalStrokeRepository(folder.root).load(page).strokes.single()
         assertEquals(POINTS, reopened.points)
         assertEquals(stroke, reopened)
+    }
+
+    /**
+     * Like `Dispatchers.Main.immediate`: what resumes during a task runs at once, inside it. The
+     * unconfined dispatcher would wait for the end of the task.
+     */
+    private class MainLikeDispatcher : CoroutineDispatcher() {
+        private val tasks = ArrayDeque<Runnable>()
+        private var isRunning = false
+
+        override fun isDispatchNeeded(context: CoroutineContext) = !isRunning
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            tasks += block
+        }
+
+        fun runAll() {
+            isRunning = true
+            while (tasks.isNotEmpty()) tasks.removeFirst().run()
+            isRunning = false
+        }
+    }
+
+    private class FailingOnce(private val storage: StrokeRepository) : StrokeRepository by storage {
+        var mustFail = false
+
+        override suspend fun load(page: Page): PageStrokes {
+            if (mustFail) {
+                mustFail = false
+                throw IOException("busy")
+            }
+            return storage.load(page)
+        }
     }
 
     private fun inkOn(

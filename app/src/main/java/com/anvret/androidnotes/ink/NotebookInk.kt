@@ -11,16 +11,21 @@ import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.IOException
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Before the last attempt to read a page whose strokes are not saved yet. */
+private val RETRY_DELAY = 300.milliseconds
 
 /** In a draft, until the page is read. */
 private val NO_DEVICE = UUID(0, 0)
@@ -113,7 +118,9 @@ class NotebookInk(
             loaded.missedEdits.clear()
             content.readOnly?.let { _readOnlyPages.value += page.id to it }
             settleDrafts(page.id)
-            if (page.id !in wantedIds) unload(loaded)
+            // An undo that waited for the drafts may already have unloaded it.
+            val isStillLoaded = loadedPages[page.id] === loaded
+            if (isStillLoaded && page.id !in wantedIds) unload(loaded)
             onInkChanged?.invoke()
         }
     }
@@ -165,6 +172,11 @@ class NotebookInk(
     suspend fun saveLastDrafts() {
         for ((page, drafts) in lastDrafts.groupBy { it.page.id }.values.map { it[0].page to it }) {
             var ink = PageInk(read(page))
+            if (ink.readOnly == ReadOnlyReason.UNREADABLE) {
+                // Maybe only for a moment, and there is no other chance.
+                delay(RETRY_DELAY)
+                ink = PageInk(read(page))
+            }
             if (ink.readOnly != null) continue
             for (draft in drafts) {
                 val edit = StrokeEdit(added = listOf(placed(draft, ink)))
@@ -252,13 +264,17 @@ class NotebookInk(
         val (settled, others) = drafts.partition { it.page.id == pageId }
         if (settled.isEmpty()) return
         drafts = others
-        for (draft in settled) {
-            val ink = checkNotNull(pageInk(pageId))
-            val canWrite = ink.readOnly == null
-            if (canWrite) save(draft.page, StrokeEdit(added = listOf(placed(draft, ink))))
-            draft.isSaved.complete(canWrite)
+        val canWrite = checkNotNull(pageInk(pageId)).readOnly == null
+        if (canWrite) {
+            for (draft in settled) {
+                val stroke = placed(draft, checkNotNull(pageInk(pageId)))
+                val shapes = mapOf(stroke.id to draft.stroke.shape)
+                save(draft.page, StrokeEdit(added = listOf(stroke)), shapes)
+            }
         }
-        if (pageInk(pageId)?.readOnly != null) onStrokeRefused?.invoke()
+        // Only now: an undo that waits for them runs at once, and can unload this page.
+        for (draft in settled) draft.isSaved.complete(canWrite)
+        if (!canWrite) onStrokeRefused?.invoke()
     }
 
     /** The stroke as it is saved, above all those of [ink]. */
@@ -303,11 +319,15 @@ class NotebookInk(
     }
 
     /** The only way to the files. The page must not be read-only: the edit would wait for ever. */
-    private fun save(page: Page, edit: StrokeEdit) {
+    private fun save(
+        page: Page,
+        edit: StrokeEdit,
+        shapes: Map<UUID, StrokeShape> = emptyMap(),
+    ) {
         repository.save(page, edit)
         val loaded = loadedPages[page.id] ?: return
         val ink = loaded.ink
-        if (ink == null) loaded.missedEdits += edit else loaded.ink = ink.with(edit, wetIds)
+        if (ink == null) loaded.missedEdits += edit else loaded.ink = ink.with(edit, wetIds, shapes)
         onInkChanged?.invoke()
     }
 }
