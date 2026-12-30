@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokePoints
 
 /**
  * Draws strokes as plain lines through their points, with a constant width. Much quicker than ink,
@@ -13,7 +14,6 @@ import com.anvret.androidnotes.model.Stroke
 class StrokePathRenderer {
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -28,13 +28,17 @@ class StrokePathRenderer {
         val points = stroke.points
         if (points.size == 0) return
         paint.color = drawnColor(stroke.tool, stroke.color, theme)
-        paint.strokeWidth = stroke.width / MICROMETERS_PER_MM
+        val width = stroke.width / MICROMETERS_PER_MM
         val startX = points.x(0) / MICROMETERS_PER_MM
         val startY = points.y(0) / MICROMETERS_PER_MM
-        if (points.size == 1) {
-            canvas.drawPoint(startX, startY, paint)
+        if (points.stayInPlace()) {
+            // A disc does not depend on how PDF code and viewers treat a line without length.
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(startX, startY, width / 2, paint)
             return
         }
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = width
         path.rewind()
         path.moveTo(startX, startY)
         for (index in 1 until points.size) {
@@ -42,4 +46,12 @@ class StrokePathRenderer {
         }
         canvas.drawPath(path, paint)
     }
+}
+
+/** True for a dot: a single point, or a stylus held still. */
+internal fun StrokePoints.stayInPlace(): Boolean {
+    for (index in 1 until size) {
+        if (x(index) != x(0) || y(index) != y(0)) return false
+    }
+    return true
 }

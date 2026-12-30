@@ -3,6 +3,7 @@ package com.anvret.androidnotes.model
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import com.anvret.androidnotes.ink.drawnColor
 import com.anvret.androidnotes.model.PageTheme.DARK
 import com.anvret.androidnotes.model.PageTheme.LIGHT
 import com.anvret.androidnotes.ui.notebook.HsvColor
@@ -33,6 +34,15 @@ class PageThemeTest {
     @Test
     fun `the light theme shows the real colors`() {
         for (color in colors) assertEquals(color, LIGHT.shown(color))
+    }
+
+    @Test
+    fun `ink has its real color without a theme, as in a PDF`() {
+        for (color in colors) {
+            assertEquals(color, drawnColor(StrokeTool.PEN, color))
+            val transparent = (color and 0xFFFFFF) or (0x80 shl 24)
+            assertEquals(transparent, drawnColor(StrokeTool.HIGHLIGHTER, color))
+        }
     }
 
     @Test

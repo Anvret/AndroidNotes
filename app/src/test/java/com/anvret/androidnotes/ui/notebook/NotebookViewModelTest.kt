@@ -11,6 +11,9 @@ import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.export.ExportException
+import com.anvret.androidnotes.export.ExportStep
+import com.anvret.androidnotes.export.FakeNotebookExporter
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.testPages
@@ -24,6 +27,9 @@ import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
+import com.anvret.androidnotes.ui.export.PdfExportError
+import com.anvret.androidnotes.ui.export.PdfExportUiState
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -53,6 +59,7 @@ class NotebookViewModelTest {
     private val settings = FakeSettingsRepository()
     private val toolbar = FakeToolbarRepository(ToolbarPosition(0.2f, 0.9f))
     private val tools = FakeToolSettingsRepository()
+    private val exporter = FakeNotebookExporter()
     private val strokes = FakeStrokeRepository(repository.inkedPages)
     private val openNotebooks = OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined))
     private val viewModel by lazy { viewModelOf(repository) }
@@ -412,6 +419,50 @@ class NotebookViewModelTest {
         assertNull(state.pageError)
     }
 
+    @Test
+    fun `the page of the menu is exported, then shared once`() {
+        viewModel.openPageMenu(pages[3], 0f, 0f)
+
+        viewModel.exportPage(pages[3].id)
+        assertNull(state.pageMenu)
+        assertEquals(PdfExportUiState.Running(), state.export)
+        assertEquals(notebookId to pages[3].id, exporter.requests.single())
+
+        exporter.steps.trySend(ExportStep.Drawing(0, 1))
+        assertEquals(PdfExportUiState.Running(0, 1), state.export)
+        exporter.steps.trySend(ExportStep.Done(File("a.pdf")))
+        assertEquals(PdfExportUiState.Ready(File("a.pdf")), state.export)
+
+        viewModel.closeExport()
+        assertNull(state.export)
+    }
+
+    @Test
+    fun `an export waits for the end of the read of its page`() {
+        val gate = CompletableDeferred<Unit>()
+        strokes.loadGate = gate
+        val session = viewModel.session
+        session.viewport.resize(2400, 1600, 10.0)
+        session.onViewportChanged()
+
+        viewModel.exportPage(pages[0].id)
+        assertEquals(emptyList<Any>(), exporter.requests)
+
+        gate.complete(Unit)
+        assertEquals(notebookId to pages[0].id, exporter.requests.single())
+    }
+
+    @Test
+    fun `an unreadable page is named in the message`() {
+        viewModel.exportPage(pages[3].id)
+        exporter.steps.close(ExportException(ExportException.Reason.PAGE_READ_ONLY, 4))
+
+        assertEquals(
+            PdfExportUiState.Failed(PdfExportError.PAGE_READ_ONLY, pageNumber = 4),
+            state.export,
+        )
+    }
+
     private fun viewModelOf(repository: NotebookRepository) =
         NotebookViewModel(
             notebookId,
@@ -422,6 +473,7 @@ class NotebookViewModelTest {
             tools,
             strokes,
             openNotebooks,
+            exporter,
             deviceId = { TEST_DEVICE_ID },
             computing = Dispatchers.Unconfined,
         )

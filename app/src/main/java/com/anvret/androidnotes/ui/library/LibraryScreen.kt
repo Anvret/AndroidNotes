@@ -26,6 +26,7 @@ import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.ui.CenteredMessage
+import com.anvret.androidnotes.ui.export.PdfExportDialog
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -49,8 +50,10 @@ fun LibraryScreen(
         onErrorShown = viewModel::onErrorShown,
         onOpen = { onOpenNotebook(it.id) },
         onRename = { renamingId = it.id },
+        onExport = { viewModel.exportNotebook(it.id) },
         onDelete = { viewModel.deleteNotebook(it.id) },
     )
+    PdfExportDialog(uiState.export, onClose = viewModel::closeExport)
 
     if (creating) {
         CreateNotebookDialog(
@@ -86,6 +89,7 @@ internal fun LibraryContent(
     onErrorShown: () -> Unit,
     onOpen: (Notebook) -> Unit,
     onRename: (Notebook) -> Unit,
+    onExport: (Notebook) -> Unit,
     onDelete: (Notebook) -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -112,7 +116,8 @@ internal fun LibraryContent(
                 // Loading takes an instant: showing nothing avoids a flash.
                 uiState.notebooks == null -> Unit
                 uiState.notebooks.isEmpty() -> EmptyLibrary()
-                else -> NotebookGrid(uiState.notebooks, thumbnail, onOpen, onRename, onDelete)
+                else ->
+                    NotebookGrid(uiState.notebooks, thumbnail, onOpen, onRename, onExport, onDelete)
             }
         }
     }

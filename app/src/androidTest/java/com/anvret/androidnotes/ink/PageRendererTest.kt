@@ -104,6 +104,15 @@ class PageRendererTest {
         assertEquals(Color.WHITE, bitmap.getPixel(700, 500))
     }
 
+    @Test
+    fun aDotOnADarkPageIsInvertedToo() {
+        val dot = testStroke(50 to 50, color = Color.BLACK)
+
+        val bitmap = draw(PageBackground.BLANK, listOf(dot), PageTheme.DARK)
+
+        assertEquals(Color.WHITE, bitmap.getPixel(500, 508))
+    }
+
     private fun draw(vararg strokes: Stroke): Bitmap = draw(PageBackground.BLANK, strokes.toList())
 
     private fun draw(

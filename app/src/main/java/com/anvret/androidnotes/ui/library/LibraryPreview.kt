@@ -43,6 +43,7 @@ private fun LibraryPreview(notebooks: List<Notebook>) {
             onErrorShown = {},
             onOpen = {},
             onRename = {},
+            onExport = {},
             onDelete = {},
         )
     }
