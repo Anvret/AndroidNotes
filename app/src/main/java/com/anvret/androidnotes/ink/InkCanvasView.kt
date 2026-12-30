@@ -196,15 +196,13 @@ class InkCanvasView(
         // Same instances as long as nothing changed.
         if (session.pages !== shownPages || session.loadedPages !== shownRange) loadPages()
         val scale = viewport.pixelsPerMm.toFloat()
-        dryLayer.beginFrame(scale)
+        dryLayer.beginFrame(scale, stylus.isErasing)
         // Those off screen too: a scroll must not pay for the first drawing of a page.
         for (index in backgrounds.indices) {
             val background = backgrounds[index]
             background.record(renderer)
             val pageId = background.page.id
-            session.ink.pageInk(pageId)?.let {
-                dryLayer.prepare(pageId, background.size, it, stylus.isErasing)
-            }
+            session.ink.pageInk(pageId)?.let { dryLayer.prepare(pageId, background.size, it) }
         }
 
         for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {

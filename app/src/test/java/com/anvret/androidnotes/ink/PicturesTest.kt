@@ -56,6 +56,24 @@ class PicturesTest {
     }
 
     @Test
+    fun `a request that waits for a worker follows the ink, not one being drawn`() {
+        val ink = blank.with(added(near))
+        val first = ink.with(deletion(near, 2_000, 2_000))
+        val request = picture.request(ink)
+        picture.updateRequest(first)
+        request.begin()
+        assertEquals(first, request.ink)
+        val second = first.with(deletion(near, null, 3_000))
+        picture.updateRequest(second)
+        assertEquals(first, request.ink)
+
+        // Shown although it is already old: changes that never stop must not starve it.
+        assertTrue(picture.deliver(request, "image"))
+        picture.follow(second)
+        assertEquals(listOf(near.id), picture.missing.map { it.stroke.id })
+    }
+
+    @Test
     fun `a stroke added while the picture is being drawn is missing from it`() {
         val request = picture.request(blank)
         val ink = blank.with(added(near))

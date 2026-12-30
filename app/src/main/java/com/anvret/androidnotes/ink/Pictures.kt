@@ -61,6 +61,11 @@ class Picture<B : Any>(val area: MmBox) {
             request = it
         }
 
+    /** Keeps the request, if there is one, but makes it draw [ink] if it is not too late. */
+    fun updateRequest(ink: PageInk) {
+        request?.update(ink)
+    }
+
     fun cancelRequest() {
         request?.isCanceled = true
         request = null
@@ -91,8 +96,29 @@ class Picture<B : Any>(val area: MmBox) {
     }
 }
 
-/** What a worker needs to draw a [picture]. Only [isCanceled] changes. */
-class PictureRequest<B : Any>(val picture: Picture<B>, val ink: PageInk) {
+/**
+ * What a worker needs to draw a [picture]. While it waits for a worker, the main thread can still
+ * [update] it: a picture is not drawn from an ink that is already old.
+ */
+class PictureRequest<B : Any>(val picture: Picture<B>, ink: PageInk) {
+    @Volatile private var latest = ink
+
+    /** Set by the worker. */
+    @Volatile private var drawn: PageInk? = null
+
+    /** What the picture shows, or will. It does not change any more once a worker has begun. */
+    val ink: PageInk
+        get() = drawn ?: latest
+
+    fun update(ink: PageInk) {
+        latest = ink
+    }
+
+    /** To call on the worker, before it draws. */
+    fun begin() {
+        drawn = latest
+    }
+
     /** Set by the main thread to spare the worker a useless drawing. */
     @Volatile var isCanceled = false
 }
