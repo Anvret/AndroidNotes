@@ -22,8 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -31,9 +29,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.InkCanvasView
-import com.anvret.androidnotes.ink.PageColors
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
+import com.anvret.androidnotes.ui.theme.pageColors
 
 /**
  * An open notebook: its pages, and what floats over them. The state is read only by what shows it:
@@ -115,9 +113,7 @@ private fun PageCanvas(
     toolbarPlacement: ToolbarPlacement,
     modifier: Modifier = Modifier,
 ) {
-    val paper = AppTheme.colors.paperCream
-    val pattern = AppTheme.colors.coverSlate.copy(alpha = 0.3f).compositeOver(paper)
-    val colors = PageColors(paper = paper.toArgb(), pattern = pattern.toArgb())
+    val colors = AppTheme.colors.pageColors
     AndroidView(
         factory = { context -> InkCanvasView(context, session, toolbarPlacement::covers) },
         update = { it.setColors(colors) },

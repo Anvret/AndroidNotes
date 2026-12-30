@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.Flow
  * written, for example when the disk is full.
  */
 interface NotebookRepository {
-    /** The notebooks out of the trash, the most recently modified first. */
+    /**
+     * The notebooks out of the trash, the most recently modified first. Page actions count,
+     * although they leave [Notebook.updatedAt] as it is.
+     */
     val notebooks: Flow<List<Notebook>>
 
     /** The pages of a notebook in order, without the deleted ones. */
@@ -37,4 +40,53 @@ interface NotebookRepository {
 
     /** Takes the notebook out of the trash, with the pages it had. */
     suspend fun restoreNotebook(id: UUID)
+
+    // Page actions. Each one is done completely or not at all, even if the caller is cancelled, and
+    // returns the edit that undoes and redoes it. They fail with a [PageActionException] when the
+    // page or its notebook is missing or deleted.
+
+    /** Adds a page at the end of a notebook, in its default format and background. */
+    suspend fun appendPage(notebookId: UUID): PageEdit
+
+    /** Adds a page before another, in the default format and background of the notebook. */
+    suspend fun insertPageBefore(pageId: UUID): PageEdit
+
+    /** Adds a page after another, in the default format and background of the notebook. */
+    suspend fun insertPageAfter(pageId: UUID): PageEdit
+
+    /**
+     * Adds a copy of a page after it, with copies of its strokes. The new page is visible only once
+     * its strokes are on disk. Fails if some strokes of the page cannot be read.
+     */
+    suspend fun duplicatePage(pageId: UUID): PageEdit
+
+    suspend fun deletePage(pageId: UUID): PageEdit
+
+    /**
+     * Deletes the last page if it never received ink and is not the only one. Returns null if there
+     * was nothing to delete. To call once the user can no longer draw on the page.
+     */
+    suspend fun deleteEmptyLastPage(notebookId: UUID): PageEdit?
+
+    /**
+     * Moves a page right after [afterPageId], a page of the same notebook, or to the start if it is
+     * null. Returns null if the page is already there.
+     */
+    suspend fun movePage(pageId: UUID, afterPageId: UUID?): PageEdit?
+
+    /** Returns null if the page already has this background. */
+    suspend fun setPageBackground(pageId: UUID, background: PageBackground): PageEdit?
+
+    /** Returns null if the page already has this format. Fails if the page has received ink. */
+    suspend fun setPageFormat(
+        pageId: UUID,
+        format: PageFormat,
+        orientation: PageOrientation,
+    ): PageEdit?
+
+    /**
+     * Redoes [edit], or undoes it when given [PageEdit.reversed]. The format is not checked against
+     * the ink: the history undoes the strokes drawn since a format change before the change itself.
+     */
+    suspend fun applyPageEdit(edit: PageEdit)
 }

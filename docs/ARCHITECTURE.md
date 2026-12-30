@@ -46,6 +46,14 @@ export use them directly (PDF points = mm × 72 / 25.4).
   DOTTED. Stored as text, never as enum positions.
 - Deleting a notebook marks only the notebook, not its pages, so that restoring it does not bring
   back the pages deleted before.
+- The library orders the notebooks by the newest `updatedAt` among the notebook and all its pages,
+  deleted ones included. A page action never writes to the notebook row: that would disturb the last
+  write wins of a later sync.
+- A new or moved page takes an `orderKey` that no page of the notebook has, deleted ones included,
+  so that undoing a delete never gives two pages the same key. Undoing a move gives back the old
+  key, or one right after it if another page took it since.
+- Duplicating a page writes its page file first, then its row: the copy is complete or invisible.
+  A crash in between leaves a file without a row, in the folder of the notebook, that nothing shows.
 - The Room schema of each version is exported to `app/schemas/` and committed.
 - Page extension (after v1) will add a column; nothing to prepare now.
 - A page **has received ink** when its page file or journal exists. This one rule decides whether
@@ -65,9 +73,10 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | `width` | micrometers |
 | `x`, `y` | micrometers, delta-encoded packed `sint32` |
 | `t` | milliseconds since the stroke started, delta-encoded |
-| `pressure`, `tilt`, `orientation` | optional; saved now for the later pressure tools |
+| `pressure`, `tilt`, `orientation` | optional 32-bit floats, 0 to 1 then radians; saved now for the later pressure tools |
 
-**Journal record**: strokes added + strokes whose `deletedAt` changes, for one edit.
+**Journal record**: `schemaVersion`, strokes added + strokes whose `deletedAt` changes (`id`,
+`updatedAt`, `deletedAt?`), for one edit. Schema: `app/src/main/proto/page.proto`.
 
 - `updatedAt` of a stroke always increases: `max(now, previous + 1)`.
 - Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
@@ -79,10 +88,14 @@ export use them directly (PDF points = mm × 72 / 25.4).
 ```
 files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
-cache/thumbnails/<pageId>.webp      rebuilt when missing
+files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
+cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
 cache/export/                       PDFs being shared
 ```
 
+- **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
+  and one at a time. After the image, the file holds what it was drawn from (background, format,
+  `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
 - **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
   Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
@@ -91,27 +104,35 @@ cache/export/                       PDFs being shared
 
 ## Ink pipeline
 
-Engine: ADR 0003 (proposed until the prototype passes).
+Engine: ADR 0003.
 
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
 pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
-                              └→ channel → page writer (IO) → journal
+                              └→ queue → page writer (IO) → journal
 ```
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
    covering the viewport.
-2. Pen down picks the page under the tip. The stroke belongs to that page until pen up, and is
-   clipped to its edges.
+2. Pen down picks the page under the tip. The stroke belongs to that page until pen up. While wet it
+   may cross the page edge or the toolbar (no `maskPath`); dry, it is clipped to its page.
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
-4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
-5. The edit is then sent to the page writer through a channel. The main thread never waits for it.
+4. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
+   the dry layer and leaves the wet layer **in the same frame**.
+5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
+   thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
 
 - **Predicted points** are only displayed, never stored.
-- **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
-  recorded again only when its content changes. Scroll and zoom only change the transform.
+- **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
+  tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
+  worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
+  is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
+  directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
+  `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
   The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
+- **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths
+  until the ink engine of ADR 0003 is built.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
   size, from the density the screen reports. It is kept by the session, so a rotation keeps the
   place. When the page list changes, the page being read stays where it is on screen.
@@ -132,7 +153,9 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 - An edit on ink = a page + strokes added + strokes deleted. Undo and redo only flip `deletedAt`,
   and are saved in the journal like any edit.
-- Page actions (insert, duplicate, delete, move, background, format) are edits too.
+- Page actions (insert, duplicate, delete, move, background, format) are edits too. Each one returns
+  a `PageEdit`, which `NotebookRepository.applyPageEdit` redoes, or undoes once reversed. The page
+  keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`.
 - One history per open notebook, 200 edits, in memory only: it is cleared when the notebook closes.
 - Undoing an edit on a page that is off screen scrolls to it.
 - A lasso selection moves inside its page; copy / paste takes strokes to another page.
@@ -145,7 +168,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | Package | Contains | May use |
 | --- | --- | --- |
 | `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
-| `data` | Room, page files and journal, settings, repositories (interface + implementation) | `model` |
+| `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
@@ -174,7 +197,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   for the splash screen and changes the `uiMode` configuration that `AppTheme` reads. `MainActivity`
   handles this change itself, so it is not recreated.
 - Repositories report storage failures as `IOException`, SQLite ones included. A ViewModel catches
-  only those, and shows them in its `uiState`.
+  only those, and shows them in its `uiState`. A refused page action (missing page, page with ink)
+  is a `PageActionException`, an `IOException` too, with its reason.
 
 **Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
 Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
@@ -203,5 +227,4 @@ block it either:
 
 ## Not decided yet
 
-- Ink engine confirmation: the prototype of ADR 0003.
 - After v1: PDF import (`PdfRenderer` or PDFium), backup format.
