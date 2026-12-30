@@ -17,12 +17,25 @@ import kotlin.math.hypot
 private const val MM_PER_INCH = 25.4
 private const val SHADOW_COLOR = 0x1F000000
 
+/** The parts of the canvas under something that floats over it. */
+fun interface CoveredArea {
+    /** In view pixels. */
+    fun covers(x: Float, y: Float): Boolean
+}
+
 /**
  * Shows the pages of a [session] and moves them with the fingers. Only fingers scroll and zoom: the
  * stylus is for ink. It is a [FrameLayout] so that the wet strokes get their own view on top.
+ *
+ * A pointer that lands in the [coveredArea] is ignored until it is lifted. Compose does not send it
+ * alone, but does send it along with a pointer that is already on the canvas.
  */
 @SuppressLint("ViewConstructor") // Only created from Compose, never from XML.
-class InkCanvasView(context: Context, private val session: EditorSession) : FrameLayout(context) {
+class InkCanvasView(
+    context: Context,
+    private val session: EditorSession,
+    private val coveredArea: CoveredArea,
+) : FrameLayout(context) {
     private val viewport = session.viewport
 
     // Dry layer.
@@ -42,6 +55,8 @@ class InkCanvasView(context: Context, private val session: EditorSession) : Fram
     private val scroller = OverScroller(context)
     private var flingX = 0
     private var flingY = 0
+
+    private val ignoredPointers = PointerSet()
 
     /** Set by [readFingers]. */
     private var fingerCount = 0
@@ -139,7 +154,9 @@ class InkCanvasView(context: Context, private val session: EditorSession) : Fram
         if (action == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
+            ignoredPointers.clear()
         }
+        if (isIgnoredChange(event)) return true
         if (action == MotionEvent.ACTION_CANCEL) {
             velocityTracker.clear()
             return true
@@ -151,6 +168,23 @@ class InkCanvasView(context: Context, private val session: EditorSession) : Fram
             onFingersChanged(event)
         }
         return true
+    }
+
+    /** Whether [event] only says that an ignored pointer landed or was lifted. */
+    private fun isIgnoredChange(event: MotionEvent): Boolean {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val covered = coveredArea.covers(event.getX(index), event.getY(index))
+                if (covered) ignoredPointers.add(id)
+                covered
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_UP -> ignoredPointers.remove(id)
+            else -> false
+        }
     }
 
     private fun onFingersChanged(event: MotionEvent) {
@@ -208,7 +242,9 @@ class InkCanvasView(context: Context, private val session: EditorSession) : Fram
     }
 
     private fun isFingerDown(event: MotionEvent, index: Int, liftedIndex: Int) =
-        index != liftedIndex && event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER
+        index != liftedIndex &&
+            event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER &&
+            event.getPointerId(index) !in ignoredPointers
 
     // Fling
 
