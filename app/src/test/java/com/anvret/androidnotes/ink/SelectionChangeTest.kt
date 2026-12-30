@@ -12,6 +12,7 @@ import com.anvret.androidnotes.model.ToolSettings
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -74,7 +75,7 @@ class SelectionChangeTest {
 
         session.toolSettings = ToolSettings(lassoScalesWidths = false)
         select(stroke)
-        drag(SelectionHandle.BOTTOM_RIGHT, 40.5f, 30.5f)
+        drag(SelectionHandle.BOTTOM_RIGHT, 40f, 30f)
         val copy = shown().single()
         assertEquals(500, copy.width)
         assertEquals(80_000f, (copy.points.x(1) - copy.points.x(0)).toFloat(), 20f)
@@ -113,6 +114,104 @@ class SelectionChangeTest {
         for (stroke in shown()) {
             val visible = StrokeShape(stroke).visibleParts(page.size)
             assertTrue("each can be selected again", visible.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `with the widths kept, the opposite corner of the ink stays and the frame fits the ink`() {
+        session.toolSettings = ToolSettings(lassoScalesWidths = false)
+        for (corner in SelectionHandle.entries - SelectionHandle.TURN) {
+            for (away in listOf(30f, -15f)) {
+                val wide = write(80 to 130, 120 to 160, width = 20_000)
+                val thin = write(75 to 140, 100 to 165, width = 500)
+                select(wide, thin)
+                val before = bounds()
+                grab(corner)
+                val dx = if (corner.isRight) away else -away
+                val dy = if (corner.isBottom) away * 3 / 4 else -away * 3 / 4
+                lasso.moveTo(lastX + dx, lastY + dy)
+                val moving = frame().let { listOf(it.left, it.top, it.right, it.bottom) }
+                lasso.lift(PEN, lastX + dx, lastY + dy, isCanceled = false)
+                val dropped = frame().let { listOf(it.left, it.top, it.right, it.bottom) }
+                for (side in 0..3) assertEquals("no jump", moving[side], dropped[side], 0.01f)
+                val after = bounds()
+                if (corner.isRight) assertEquals(before.left, after.left, 0.002f)
+                else assertEquals(before.right, after.right, 0.002f)
+                if (corner.isBottom) assertEquals(before.top, after.top, 0.002f)
+                else assertEquals(before.bottom, after.bottom, 0.002f)
+                assertEquals(away > 0, width(after) > width(before))
+                assertEquals(setOf(20_000, 500), shown().map { it.width }.toSet())
+                selection.delete()
+            }
+        }
+    }
+
+    @Test
+    fun `a wide stroke made small many times with its width kept can be made large again`() {
+        session.toolSettings = ToolSettings(lassoScalesWidths = false)
+        select(write(80 to 130, 120 to 160, width = 20_000))
+        repeat(3) { drag(SelectionHandle.BOTTOM_RIGHT, -150f, -150f) }
+        val small = shown().single().points
+        assertEquals(2_000f, (small.x(1) - small.x(0)).toFloat(), 2f)
+        drag(SelectionHandle.BOTTOM_RIGHT, 38f, 28.5f)
+        val large = shown().single().points
+        assertEquals(40_000f, (large.x(1) - large.x(0)).toFloat(), 200f)
+        assertEquals(30_000f, (large.y(1) - large.y(0)).toFloat(), 200f)
+    }
+
+    @Test
+    fun `with the widths kept, the ink does not get larger than the page nor leaves it`() {
+        session.toolSettings = ToolSettings(lassoScalesWidths = false)
+        for (corner in SelectionHandle.entries - SelectionHandle.TURN) {
+            val strokes =
+                listOf(write(50 to 100, 60 to 120, width = 9_000), write(90 to 90, 99 to 95))
+            select(*strokes.toTypedArray())
+            val away = if (corner.isRight) 900f else -900f
+            drag(corner, away, if (corner.isBottom) 900f else -900f)
+            assertTrue(width(bounds()) in 60f..210.01f)
+            for (stroke in shown()) {
+                assertTrue(StrokeShape(stroke).visibleParts(page.size).isNotEmpty())
+            }
+            selection.delete()
+        }
+    }
+
+    @Test
+    fun `a dot has only a width to resize, and can be turned`() {
+        val dot = write(100 to 100, width = 4_000)
+        select(dot)
+        drag(SelectionHandle.BOTTOM_RIGHT, 4f, 4f)
+        assertEquals(8_000f, shown().single().width.toFloat(), 10f)
+        undo()
+
+        session.toolSettings = ToolSettings(lassoScalesWidths = false)
+        select(dot)
+        drag(SelectionHandle.BOTTOM_RIGHT, 40f, 40f)
+        assertEquals(
+            "nothing to resize, and it does not move",
+            listOf(dot.id),
+            shown().map { it.id },
+        )
+        turn(50.0)
+        assertEquals(dot.points, shown().single().points)
+    }
+
+    @Test
+    fun `a horizontal line is resized and turned`() {
+        for (keepsWidths in listOf(false, true)) {
+            session.toolSettings = ToolSettings(lassoScalesWidths = !keepsWidths)
+            select(write(60 to 100, 100 to 100, width = 1_000))
+            val before = bounds()
+            drag(SelectionHandle.BOTTOM_RIGHT, 40f, 0f)
+            val points = shown().single().points
+            assertEquals(80_000f, (points.x(1) - points.x(0)).toFloat(), 1_000f)
+            assertEquals(points.y(0), points.y(1))
+            assertEquals(before.left, bounds().left, 0.002f)
+            assertEquals(before.top, bounds().top, 0.002f)
+            turn(90.0)
+            val turned = shown().single().points
+            assertEquals(turned.x(0), turned.x(1))
+            selection.delete()
         }
     }
 
@@ -341,6 +440,38 @@ class SelectionChangeTest {
         assertTrue("below", frame.turnY > frame.bottom)
     }
 
+    @Test
+    fun `a corner under the toolbar can be grabbed next to it`() {
+        val stroke = write(60 to 100, 140 to 160)
+        select(stroke)
+        val toolbar = CoveredArea { x, y -> x in 40f..75f && y in 80f..110f }
+        val covered = StrokeLasso(session, PolylineHitTest, SIZES, toolbar)
+        assertTrue(covered.frame.update())
+        val x = covered.frame.handleX(SelectionHandle.TOP_LEFT)
+        val y = covered.frame.handleY(SelectionHandle.TOP_LEFT)
+        assertFalse(toolbar.covers(x, y))
+        assertEquals(SelectionHandle.TOP_LEFT, covered.frame.handleAt(x, y))
+        val before = bounds()
+        covered.start(PEN, x, y)
+        covered.moveTo(x - 20f, y - 15f)
+        covered.lift(PEN, x - 20f, y - 15f, isCanceled = false)
+        assertTrue(width(bounds()) > width(before) + 10)
+        assertEquals(before.right, bounds().right, 0.002f)
+    }
+
+    @Test
+    fun `the handle that turns stays away from the center`() {
+        // The page is much taller than the screen, and its center is near the top of it.
+        select(write(5 to 5, 200 to 290))
+        session.viewport.zoomBy(4f, 100f, 148f)
+        for (scroll in listOf(0f, 100f, 100f, 100f, 100f, 100f, 100f)) {
+            session.viewport.scrollBy(0f, scroll)
+            val frame = frame()
+            val distance = hypot(frame.turnX - frame.pivotX, frame.turnY - frame.pivotY)
+            assertTrue("$distance", distance >= SIZES.frame.turnDistance)
+        }
+    }
+
     // Color
 
     @Test
@@ -449,6 +580,28 @@ class SelectionChangeTest {
         assertFalse(selection.paste(pages[1], 50f, 50f))
         assertFalse("not loaded", selection.paste(pages[5], 50f, 50f))
         assertNull(storage.strokes[pages[1].id])
+    }
+
+    @Test
+    fun `hundreds of strokes are resized and pasted in one edit, in their order`() {
+        val strokes = List(300) { write(60 to 50 + it / 3, 100 to 60 + it / 3) }
+        select(*strokes.toTypedArray())
+        drag(SelectionHandle.BOTTOM_RIGHT, 10f, 25f)
+        val resized = shown().sortedWith(Stroke.DRAWING_ORDER)
+        assertEquals(strokes.map { it.orderKey }, resized.map { it.orderKey })
+        selection.copy()
+        assertTrue(selection.paste(page, 100f, 150f))
+        val pasted = selected().strokes.map { it.stroke }
+        assertEquals(300, pasted.size)
+        assertEquals(
+            (resized + pasted).map { it.id },
+            shown().sortedWith(Stroke.DRAWING_ORDER).map { it.id },
+        )
+        val onScreen = checkNotNull(session.ink.pageInk(page.id)).strokes
+        assertEquals(onScreen.sortedWith(PageStroke.DRAWING_ORDER), onScreen)
+        undo()
+        undo()
+        assertEquals(strokes.map { it.id }.toSet(), shown().map { it.id }.toSet())
     }
 
     // Helpers

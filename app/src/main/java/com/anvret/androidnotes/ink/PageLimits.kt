@@ -27,22 +27,20 @@ class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
     private val right: IntArray
     private val bottom: IntArray
 
+    private val width = (page.widthMm * MICROMETERS_PER_MM).toInt()
+    private val height = (page.heightMm * MICROMETERS_PER_MM).toInt()
+
     // For a move, which is the most common change.
     private val moveX: IntRange
     private val moveY: IntRange
 
-    /** The smallest size, when the widths of the strokes stay the same. At most 1. */
+    /** The smallest size. At most 1. */
     private val minScale: Double
-
-    /** The same when they follow the size. */
-    private val minScaleOfWidths: Double
 
     /** The largest size: that of the page. At least 1. */
     private val maxScale: Double
 
     init {
-        val width = (page.widthMm * MICROMETERS_PER_MM).toInt()
-        val height = (page.heightMm * MICROMETERS_PER_MM).toInt()
         val withPoints = strokes.filter { it.stroke.points.size > 0 }
         val kept = IntArray(withPoints.size) { keptPoint(withPoints[it], width, height) }
         x = IntArray(kept.size) { withPoints[it].stroke.points.x(kept[it]) }
@@ -56,9 +54,9 @@ class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
 
         val boxWidth = bounds.right - bounds.left
         val boxHeight = bounds.bottom - bounds.top
-        minScale = (MIN_SIDE_MM / maxOf(boxWidth, boxHeight)).toDouble().coerceIn(0.0, 1.0)
+        val minOfBox = (MIN_SIDE_MM / maxOf(boxWidth, boxHeight)).toDouble().coerceIn(0.0, 1.0)
         val thinnest = strokes.minOf { it.stroke.width }.coerceAtLeast(1)
-        minScaleOfWidths = maxOf(minScale, minOf(1.0, Stroke.MIN_WIDTH / thinnest.toDouble()))
+        minScale = maxOf(minOfBox, minOf(1.0, Stroke.MIN_WIDTH / thinnest.toDouble()))
         maxScale =
             minOf(page.widthMm / boxWidth, page.heightMm / boxHeight).toDouble().coerceAtLeast(1.0)
     }
@@ -78,23 +76,17 @@ class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
     fun clampY(dy: Int): Int = dy.coerceIn(moveY)
 
     /**
-     * The size nearest to [scale] that the strokes can take around a point that stays in place, in
-     * micrometers. Never negative: they cannot be turned over.
+     * The size nearest to [scale] that the strokes can take, widths included, around a point that
+     * stays in place, in micrometers. Never negative: they cannot be turned over.
      */
-    fun clampScale(
-        scale: Double,
-        anchorX: Double,
-        anchorY: Double,
-        keepsWidths: Boolean,
-    ): Double {
+    fun clampScale(scale: Double, anchorX: Double, anchorY: Double): Double {
         var max = maxScale
         for (index in x.indices) {
             max = minOf(max, maxScale(x[index], left[index], right[index], anchorX))
             max = minOf(max, maxScale(y[index], top[index], bottom[index], anchorY))
         }
         // They get closer to a point of the page, so making them smaller hides none of them.
-        val min = if (keepsWidths) minScale else minScaleOfWidths
-        return scale.coerceIn(min, max.coerceAtLeast(1.0))
+        return scale.coerceIn(minScale, max.coerceAtLeast(1.0))
     }
 
     private fun maxScale(kept: Int, low: Int, high: Int, anchor: Double): Double {
@@ -104,6 +96,24 @@ class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
             distance < 0 -> (low - anchor) / distance
             else -> Double.POSITIVE_INFINITY
         }
+    }
+
+    /**
+     * Whether no stroke is hidden after a [change] made by pulling this [corner], see
+     * [FixedWidths].
+     */
+    internal fun allow(change: Similarity, corner: SelectionHandle): Boolean {
+        for (i in x.indices) {
+            val newX = change.mapX(x[i].toDouble(), y[i].toDouble())
+            val newY = change.mapY(x[i].toDouble(), y[i].toDouble())
+            // On the other side, a stroke can touch the edge: the ink stays on the page there.
+            val minX = if (corner.isRight) minOf(left[i], 0) else left[i]
+            val maxX = if (corner.isRight) right[i] else maxOf(right[i], width)
+            val minY = if (corner.isBottom) minOf(top[i], 0) else top[i]
+            val maxY = if (corner.isBottom) bottom[i] else maxOf(bottom[i], height)
+            if (newX < minX || newX > maxX || newY < minY || newY > maxY) return false
+        }
+        return true
     }
 
     /**

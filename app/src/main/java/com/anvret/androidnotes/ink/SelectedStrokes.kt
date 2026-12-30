@@ -99,6 +99,8 @@ internal constructor(
     internal val savedX: Int,
     internal val savedY: Int,
     turn: SelectionTurn?,
+    /** That of the selection it was made from by an action, whose pictures may still be shown. */
+    internal val madeFrom: SelectionPosition?,
 ) {
     internal val ids: Set<UUID> = strokes.mapTo(HashSet()) { it.stroke.id }
 
@@ -131,6 +133,10 @@ internal constructor(
     internal var turnedBy = 0.0
         private set
 
+    /** The place of the ink during a resize that [keepsWidths]. */
+    internal val fixedWidths by
+        lazy(LazyThreadSafetyMode.NONE) { FixedWidths(strokes, pageSize, limits) }
+
     /** The widths of the strokes do not follow the size. */
     internal var keepsWidths = false
         private set
@@ -161,6 +167,7 @@ internal constructor(
             savedX + dx,
             savedY + dy,
             turn.changedBy(Similarity(x = dx.toDouble(), y = dy.toDouble()), turn.degrees),
+            madeFrom,
         )
 
     /** The same selection, but [lifted] is not what the page shows any more. */
@@ -182,6 +189,7 @@ internal constructor(
         keepsWidths = other.keepsWidths
         turnedBy = other.turnedBy
         change.set(other.change)
+        if (keepsWidths) fixedWidths.show(change)
         show()
     }
 
@@ -195,10 +203,17 @@ internal constructor(
     /**
      * Resizes them as if their [corner] had moved this far, in micrometers. The opposite corner
      * stays in place. Past it, they stay at their smallest size.
+     *
+     * @param keepsWidths only their points are resized, see [FixedWidths]
      */
     internal fun resizeBy(corner: SelectionHandle, dx: Int, dy: Int, keepsWidths: Boolean) {
         isMoving = true
         this.keepsWidths = keepsWidths
+        if (keepsWidths) {
+            fixedWidths.resize(corner, dx, dy, change)
+            show()
+            return
+        }
         val box = visibleBounds
         val cornerX = (if (corner.isRight) box.right else box.left).toDouble()
         val cornerY = (if (corner.isBottom) box.bottom else box.top).toDouble()
@@ -212,7 +227,7 @@ internal constructor(
         val scale = 1 + (dx * diagonalX + dy * diagonalY) / square
         val x = anchorX * MICROMETERS_PER_MM
         val y = anchorY * MICROMETERS_PER_MM
-        change.setScale(limits.clampScale(scale, x, y, keepsWidths), x, y)
+        change.setScale(limits.clampScale(scale, x, y), x, y)
         show()
     }
 
@@ -262,8 +277,9 @@ internal fun selectionOf(
     savedX: Int = 0,
     savedY: Int = 0,
     turn: SelectionTurn? = null,
+    madeFrom: SelectionPosition? = null,
 ): SelectedStrokes {
     val ids = strokes.mapTo(HashSet()) { it.stroke.id }
     val lifted = LiftedInk(ink, ids, position, savedX, savedY)
-    return SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY, turn)
+    return SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY, turn, madeFrom)
 }

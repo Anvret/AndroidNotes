@@ -30,7 +30,7 @@ class SelectionFrameSizes(
  * the stylus grabs them. Cut at the edges of the page, like them. While they are turned, it turns
  * with them; then it is straight again. [update] never allocates. Main thread only.
  *
- * @param isCovered what floats over the pages, where the handle that turns must not be
+ * @param isCovered what floats over the pages, that the handles avoid
  */
 class SelectionFrame(
     private val session: EditorSession,
@@ -67,6 +67,10 @@ class SelectionFrame(
     var turnY = 0f
         private set
 
+    // The corners to grab, by handle.
+    private val cornersX = FloatArray(4)
+    private val cornersY = FloatArray(4)
+
     /** Whether a part of it can be seen. Without one, it has no handles. */
     var hasHandles = false
         private set
@@ -89,7 +93,13 @@ class SelectionFrame(
         degrees = selected.turnedBy.toFloat()
         pivotX = pageLeft + mm(centerX) * scale
         pivotY = pageTop + mm(centerY) * scale
-        if (degrees == 0f) {
+        if (selected.keepsWidths) {
+            val ink = selected.fixedWidths
+            left = pageLeft + mm(ink.left).coerceIn(0f, page.widthMm) * scale
+            top = pageTop + mm(ink.top).coerceIn(0f, page.heightMm) * scale
+            right = pageLeft + mm(ink.right).coerceIn(0f, page.widthMm) * scale
+            bottom = pageTop + mm(ink.bottom).coerceIn(0f, page.heightMm) * scale
+        } else if (degrees == 0f) {
             val box = selected.bounds
             val size = change.a.toFloat()
             val x = mm(change.x)
@@ -137,12 +147,64 @@ class SelectionFrame(
                 isFree(below, height) -> below
                 isFree(insideTop, height) -> insideTop
                 isFree(insideBottom, height) -> insideBottom
-                else -> onScreen(above, height)
+                else -> {
+                    // Nowhere is free: as far as it can be from the center.
+                    val first = onScreen(above, height)
+                    val last = onScreen(below, height)
+                    if (abs(first - pivotY) >= abs(last - pivotY)) first else last
+                }
             }
+        for (index in cornersX.indices) placeCorner(index, width, height)
     }
 
+    /** Not too near the center either: a small gesture would turn the strokes a lot. */
     private fun isFree(y: Float, height: Float) =
-        y >= sizes.handleRadius && y <= height - sizes.handleRadius && !isCovered.covers(turnX, y)
+        y >= sizes.handleRadius &&
+            y <= height - sizes.handleRadius &&
+            hypot(turnX - pivotX, y - pivotY) >= sizes.turnDistance &&
+            isClear(turnX, y)
+
+    /** Whether nothing floats over a handle there. */
+    private fun isClear(x: Float, y: Float): Boolean {
+        val radius = sizes.handleRadius
+        return !isCovered.covers(x, y) &&
+            !isCovered.covers(x - radius, y) &&
+            !isCovered.covers(x + radius, y) &&
+            !isCovered.covers(x, y - radius) &&
+            !isCovered.covers(x, y + radius)
+    }
+
+    /**
+     * On the corner, or as near as possible on one of its sides if something floats over it, but
+     * not past their middle. The stylus can grab it anywhere: only how far it goes counts.
+     */
+    private fun placeCorner(index: Int, width: Float, height: Float) {
+        val handle = SelectionHandle.entries[index]
+        val x = onScreen(if (handle.isRight) right else left, width)
+        val y = onScreen(if (handle.isBottom) bottom else top, height)
+        cornersX[index] = x
+        cornersY[index] = y
+        if (isClear(x, y)) return
+        val otherX = onScreen(if (handle.isRight) left else right, width)
+        val otherY = onScreen(if (handle.isBottom) top else bottom, height)
+        val roomX = abs(otherX - x) / 2 - sizes.handleReach
+        val roomY = abs(otherY - y) / 2 - sizes.handleReach
+        val step = sizes.handleRadius
+        var distance = step
+        while (distance <= maxOf(roomX, roomY)) {
+            val besideX = if (handle.isRight) x - distance else x + distance
+            val besideY = if (handle.isBottom) y - distance else y + distance
+            if (distance <= roomX && isClear(besideX, y)) {
+                cornersX[index] = besideX
+                return
+            }
+            if (distance <= roomY && isClear(x, besideY)) {
+                cornersY[index] = besideY
+                return
+            }
+            distance += step
+        }
+    }
 
     /** A handle stays on screen, even at the end of the frame that is not. */
     private fun onScreen(place: Float, length: Float) =
@@ -150,12 +212,10 @@ class SelectionFrame(
 
     /** The middle of a handle. To call after [update], if it [hasHandles]. */
     fun handleX(handle: SelectionHandle): Float =
-        if (handle == SelectionHandle.TURN) turnX
-        else onScreen(if (handle.isRight) right else left, session.viewport.widthPx.toFloat())
+        if (handle == SelectionHandle.TURN) turnX else cornersX[handle.ordinal]
 
     fun handleY(handle: SelectionHandle): Float =
-        if (handle == SelectionHandle.TURN) turnY
-        else onScreen(if (handle.isBottom) bottom else top, session.viewport.heightPx.toFloat())
+        if (handle == SelectionHandle.TURN) turnY else cornersY[handle.ordinal]
 
     /** The handle the stylus grabs there, or null. To call after [update]. */
     fun handleAt(xPx: Float, yPx: Float): SelectionHandle? {

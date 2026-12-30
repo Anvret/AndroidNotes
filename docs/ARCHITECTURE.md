@@ -235,13 +235,16 @@ hand-over    → the stroke is not wet any more → dry stroke
   edge, never hidden entirely.
 - **Resize**: around the opposite corner of the frame, from 2 mm for the longest side (or strokes
   20 µm wide) to the size of the page. Past the opposite corner, the selection stays at its smallest
-  size.
+  size. With the widths kept (`FixedWidths`), only the points are resized: the edges of the ink are
+  computed from both, so that the opposite corner stays and the frame fits the ink. A dot then has
+  nothing to resize.
 - **Turn**: around the center the selection had when it was made, which follows its moves. The angle
   since then is kept (`SelectionTurn`), so the selection can come back exactly to its first
   direction, which is one of the 4 it snaps to. The frame turns with the strokes, then is straight
   again. Near an edge the strokes are pushed back on the page; where they are too long for it, they
   stop turning.
-- **Handles** (`SelectionFrame`): they are kept on screen, and the one that turns avoids the toolbar.
+- **Handles** (`SelectionFrame`): they are kept on screen and beside the toolbar: a corner under it
+  is grabbed on one of its sides. The one that turns also stays away from the center.
   They come before the inside of the frame, but leave the middle of a small one to move it.
 - **Copy and paste** (`CopiedStrokes`): in the memory of the `InkSelection`, so for this notebook
   until it is closed. Each paste makes new strokes above those of the page (`NotebookInk.add`),
