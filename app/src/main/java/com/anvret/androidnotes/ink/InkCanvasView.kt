@@ -196,7 +196,9 @@ class InkCanvasView(
             canvas.scale(scale, scale)
             background.draw(canvas)
             canvas.restore()
-            dryLayer.drawPage(canvas, background.page.id, size, left, top, width, height)
+            val pageId = background.page.id
+            val drafts = session.ink.dryDrafts(pageId)
+            dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
         }
         dryLayer.endFrame()
     }

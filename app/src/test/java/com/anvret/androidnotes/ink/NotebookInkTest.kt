@@ -164,13 +164,116 @@ class NotebookInkTest {
     }
 
     @Test
-    fun `a page that is not loaded yet cannot be written on`() {
-        val gate = CompletableDeferred<Unit>().also { storage.loadGate = it }
+    fun `a stroke on a page being read is saved above its strokes once it is read`() {
+        storage.strokes[pages[3].id] = listOf(strokeAt(5, 10))
+        val gate = holdLoads()
         ink.keepLoaded(pages.drop(3))
-        assertNull(ink.target(pages[3]))
-        assertNull(ink.target(page))
+        val first = write(pages[3])
+        val second = write(pages[3])
+        waiting.add(1, first.id)
+        waiting.add(2, second.id)
+        assertEquals("maybe read-only", 1, saved(pages[3]).size)
+
+        waiting.handOver(setOf(1))
+        assertEquals(listOf(first.id), ink.dryDrafts(pages[3].id).map { it.stroke.id })
         gate.complete(Unit)
-        assertNotNull(ink.target(pages[3]))
+
+        val strokes = saved(pages[3])
+        assertEquals(listOf(first.id, second.id), strokes.drop(1).map { it.id })
+        assertEquals(strokes.sortedBy { it.orderKey }, strokes)
+        assertEquals(3, strokes.map { it.orderKey }.toSet().size)
+        assertTrue(strokes.drop(1).all { it.deviceId == TEST_DEVICE_ID })
+        assertTrue(ink.dryDrafts(pages[3].id).isEmpty())
+        assertEquals("the second is still wet", 2, shown(pages[3]).size)
+        waiting.handOverAll()
+        assertEquals(3, shown(pages[3]).size)
+    }
+
+    @Test
+    fun `an undo of a stroke on a page being read waits for it to be saved`() {
+        val gate = holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        val stroke = write(pages[3])
+        scope.launchUndo()
+        gate.complete(Unit)
+
+        assertEquals(stroke.id, saved(pages[3]).single { it.deletedAt != null }.id)
+        assertTrue(history.state.value.canRedo)
+    }
+
+    @Test
+    fun `a stroke on a page that turns out to be read-only is refused, never saved`() {
+        storage.readOnlyPages[pages[3].id] = ReadOnlyReason.UNREADABLE
+        var refused = 0
+        ink.onStrokeRefused = { refused++ }
+        val gate = holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        val target = checkNotNull(ink.target(pages[3]))
+        write(pages[3])
+        gate.complete(Unit)
+
+        assertEquals(1, refused)
+        assertFalse(history.state.value.canUndo)
+        // The page is known to be read-only when this pen is lifted.
+        assertNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS))
+        assertTrue(saved(pages[3]).isEmpty())
+    }
+
+    @Test
+    fun `a page left while it is being read keeps its stroke, then is unloaded`() {
+        val gate = holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        val target = checkNotNull(ink.target(pages[4]))
+        val before = write(pages[3])
+        ink.keepLoaded(pages.take(1))
+        val after = write(target = target)
+        gate.complete(Unit)
+
+        assertEquals(listOf(before), saved(pages[3]).map { it.copy(orderKey = before.orderKey) })
+        assertEquals(listOf(after.id), saved(pages[4]).map { it.id })
+        assertNull(ink.pageInk(pages[3].id))
+        assertNull(ink.pageInk(pages[4].id))
+        assertNotNull(ink.pageInk(page.id))
+    }
+
+    @Test
+    fun `leaving the notebook while a page is being read keeps its strokes`() = runBlocking {
+        val gate = holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        val strokes = listOf(write(pages[3]), write(pages[3]))
+        scope.cancel()
+        ink.close()
+        storage.loadGate = null
+        gate.complete(Unit)
+        assertTrue(saved(pages[3]).isEmpty())
+
+        ink.saveLastDrafts()
+
+        val saved = saved(pages[3])
+        assertEquals(strokes.map { it.id }, saved.map { it.id })
+        assertTrue(saved[0].orderKey < saved[1].orderKey)
+    }
+
+    @Test
+    fun `leaving the notebook never saves on a page that cannot be read`() = runBlocking {
+        holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        write(pages[3])
+        scope.cancel()
+        ink.close()
+        storage.loadGate = null
+        storage.readOnlyPages[pages[3].id] = ReadOnlyReason.UNREADABLE
+        ink.saveLastDrafts()
+        assertTrue(saved(pages[3]).isEmpty())
+    }
+
+    @Test
+    fun `a page unloaded before it was read is not compacted`() {
+        holdLoads()
+        ink.keepLoaded(pages.drop(3))
+        storage.compactedPages.clear()
+        ink.keepLoaded(emptyList())
+        assertTrue(storage.compactedPages.isEmpty())
     }
 
     @Test
@@ -241,7 +344,8 @@ class NotebookInkTest {
         while (ink.pageInk(page.id) == null) delay(1)
 
         val target = checkNotNull(ink.target(page))
-        val stroke = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS).stroke
+        val stroke =
+            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)).stroke
         scope.cancel()
         ink.close()
 
@@ -270,7 +374,10 @@ class NotebookInkTest {
     private fun write(
         page: Page = this.page,
         target: NotebookInk.Target = checkNotNull(ink.target(page)),
-    ): Stroke = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS).stroke
+    ): Stroke =
+        checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)).stroke
+
+    private fun holdLoads() = CompletableDeferred<Unit>().also { storage.loadGate = it }
 
     private fun undo() = runBlocking { history.undo { ink.apply(it as InkEdit) } }
 

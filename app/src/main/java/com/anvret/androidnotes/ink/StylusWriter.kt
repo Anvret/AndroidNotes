@@ -133,7 +133,7 @@ class StylusWriter(
         val page = session.pages[pageIndex]
         val target = session.ink.target(page)
         if (target == null) {
-            if (session.ink.pageInk(page.id)?.readOnly != null) onReadOnlyPage?.invoke()
+            onReadOnlyPage?.invoke()
             return
         }
         parent.requestUnbufferedDispatch(event)
@@ -188,6 +188,11 @@ class StylusWriter(
                 writing.width,
                 recorder.toPoints(),
             )
+        if (stroke == null) {
+            wetView?.cancelStroke(writing.id)
+            onReadOnlyPage?.invoke()
+            return
+        }
         waiting.add(writing.id, stroke.stroke.id)
         lastFinishMs = event.eventTime
         val last = recorder.size - 1

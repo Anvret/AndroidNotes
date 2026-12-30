@@ -118,6 +118,7 @@ class NotebookViewModel(
                 refreshReadOnly()
             }
         }
+        session.ink.onStrokeRefused = ::onReadOnlyPageTouched
         viewModelScope.launch { session.ink.readOnlyPages.collect { refreshReadOnly() } }
         viewModelScope.launch {
             strokeRepository.unsavedPages.collect { pages ->
@@ -412,6 +413,6 @@ class NotebookViewModel(
      */
     override fun onCleared() {
         session.ink.close()
-        openNotebooks.close(notebookId)
+        openNotebooks.close(notebookId, session.ink::saveLastDrafts)
     }
 }

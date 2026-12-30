@@ -251,7 +251,7 @@ class UndoRedoTest {
         val target = checkNotNull(session.ink.target(pages[0]))
         viewModel.deletePage(pages[0].id)
         val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
-        assertEquals(listOf(drawn.stroke), strokes.strokes[pages[0].id])
+        assertEquals(listOf(drawn?.stroke), strokes.strokes[pages[0].id])
 
         viewModel.undo()
         assertTrue(strokes.strokes.getValue(pages[0].id).single().deletedAt != null)

@@ -129,6 +129,8 @@ class DryLayer(private val requestFrame: () -> Unit) {
     /**
      * Draws the ink of a page whose top left corner is at [left], [top] in view pixels, and asks
      * for the tiles it misses, those just around the view included.
+     *
+     * @param drafts the strokes to show although the page is still being read
      */
     fun drawPage(
         canvas: Canvas,
@@ -138,6 +140,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
         top: Float,
         viewWidth: Int,
         viewHeight: Int,
+        drafts: List<PageStroke>,
     ) {
         val page = pages[pageId]
         canvas.save()
@@ -147,6 +150,10 @@ class DryLayer(private val requestFrame: () -> Unit) {
             oldPreviews[pageId]?.let { drawPreview(canvas, it, size, left, top) }
         } else {
             drawTiles(canvas, page, pageId, left, top, viewWidth, viewHeight)
+        }
+        if (drafts.isNotEmpty()) {
+            canvas.translate(left, top)
+            drawStrokes(canvas, drafts, MmBox(0f, 0f, size.widthMm, size.heightMm))
         }
         canvas.restore()
     }
