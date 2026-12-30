@@ -74,6 +74,16 @@ class StrokeRecorderTest {
         assertEquals((PI / 2).toFloat(), points.orientation(1), 0.001f)
     }
 
+    @Test
+    fun `the extent is the longest side on screen`() {
+        assertEquals(0f, recorder.extentPx())
+        add(110f, 60f, 5_000)
+        assertEquals(0f, recorder.extentPx())
+        add(115f, 40f, 5_004)
+        add(108f, 45f, 5_008)
+        assertEquals(20f, recorder.extentPx(), 0.02f)
+    }
+
     private fun assertPoint(x: Int, y: Int, t: Int, points: StrokePoints) {
         assertEquals(listOf(1, x, y, t), listOf(points.size, points.x(0), points.y(0), points.t(0)))
     }

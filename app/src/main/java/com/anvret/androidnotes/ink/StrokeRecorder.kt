@@ -87,6 +87,22 @@ class StrokeRecorder(initialCapacity: Int = INITIAL_CAPACITY) {
 
     fun t(index: Int): Int = ts[index]
 
+    /** The longest side of the box around the points, in view pixels. */
+    fun extentPx(): Float {
+        if (size == 0) return 0f
+        var left = xs[0]
+        var right = left
+        var top = ys[0]
+        var bottom = top
+        for (index in 1 until size) {
+            left = minOf(left, xs[index])
+            right = maxOf(right, xs[index])
+            top = minOf(top, ys[index])
+            bottom = maxOf(bottom, ys[index])
+        }
+        return (maxOf(right - left, bottom - top) / micrometersPerPx).toFloat()
+    }
+
     private fun isNew(x: Int, y: Int, t: Int) =
         size == 0 || x != xs[size - 1] || y != ys[size - 1] || t != ts[size - 1]
 

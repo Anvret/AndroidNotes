@@ -13,6 +13,7 @@ import androidx.ink.brush.Brush
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
+import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.StrokeTool
 
 /**
@@ -23,7 +24,8 @@ import com.anvret.androidnotes.model.StrokeTool
  * So a stroke is saved when the pen is up, without waiting for ink to hand it over. Nothing on the
  * way of a move event allocates, except inside the libraries. What happens to a stroke is decided
  * in [StrokeWriter]; here are the events, the points and ink. The eraser and the lasso have their
- * own classes, [StylusEraser] and [StylusLasso], which are given the events of their gestures.
+ * own classes, [StylusEraser] and [StylusLasso], which are given the events of their gestures. The
+ * [ToolSwitch] of the session tells which one a gesture uses, from the buttons read here.
  *
  * [isCovered] tells what floats over the pages: see [SelectionFrame]. The [parent] shows the wet
  * strokes over everything it draws. Main thread only.
@@ -41,6 +43,11 @@ class StylusWriter(
     private val strokes = StrokeWriter(session.ink, this)
     private val eraser = StylusEraser(parent, session)
     private val lasso = StylusLasso(parent, session, isCovered)
+    private val tools = session.tools
+
+    /** See [Landing.STROKE_UNLESS_TAP]. */
+    private var ignoresTap = false
+    private val tapSlop = parent.resources.getDimension(R.dimen.lasso_tap_slop)
 
     /** Asked too early when the palm was there first: Android then only takes it from a move. */
     private var needsUnbufferedDispatch = false
@@ -78,8 +85,9 @@ class StylusWriter(
     /** To call for each frame: gets the pages on screen ready for the tool that is chosen. */
     fun prepareTool() {
         if (eraser.isErasing) return
-        if (session.tool == Tool.ERASER) eraser.prepare() else eraser.cancelPreparation()
-        if (session.tool == Tool.LASSO) lasso.prepare() else lasso.cancelPreparation()
+        val tool = tools.tool.value
+        if (tool == Tool.ERASER) eraser.prepare() else eraser.cancelPreparation()
+        if (tool == Tool.LASSO) lasso.prepare() else lasso.cancelPreparation()
     }
 
     /**
@@ -91,6 +99,8 @@ class StylusWriter(
         eraser.cancelPreparation()
         lasso.cancel()
         lasso.cancelPreparation()
+        followEnd(isInterrupted = true)
+        tools.leave()
     }
 
     /** Draws what follows the stylus, over the pages. */
@@ -128,12 +138,53 @@ class StylusWriter(
         parent.removeView(view)
         if (strokes.writingKey != null) forgetPrediction()
         strokes.onWetLayerGone()
+        followEnd(isInterrupted = true)
     }
 
     /**
      * To call with every event. [isIgnored] if its pointer landed on what floats over the pages.
      */
     fun onTouchEvent(event: MotionEvent, isIgnored: Boolean) {
+        readButtons(event)
+        followGesture(event, isIgnored)
+        val isInterrupted =
+            event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                event.flags and MotionEvent.FLAG_CANCELED != 0
+        followEnd(isInterrupted)
+    }
+
+    /** To call with the events that are not touches: a button is pressed, or the stylus hovers. */
+    fun onGenericMotionEvent(event: MotionEvent) = readButtons(event)
+
+    /** The state is in every event of the stylus: a press or a release that was missed is found. */
+    private fun readButtons(event: MotionEvent) {
+        // The one that Compose makes knows nothing of the buttons.
+        if (event.actionMasked == MotionEvent.ACTION_CANCEL) return
+        for (index in 0 until event.pointerCount) {
+            val toolType = event.getToolType(index)
+            // The fingers say nothing about the buttons.
+            if (!StylusButtons.isStylus(toolType)) continue
+            if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
+                tools.leave()
+            } else {
+                tools.updateButtons(
+                    eraser = StylusButtons.holdsEraser(event.buttonState, toolType),
+                    lasso = StylusButtons.holdsLasso(event.buttonState),
+                )
+            }
+            return
+        }
+    }
+
+    private val isInGesture: Boolean
+        get() = eraser.isErasing || lasso.isActive || strokes.writingKey != null
+
+    /** The buttons can change the tool again once nothing is in progress. */
+    private fun followEnd(isInterrupted: Boolean) {
+        if (!isInGesture) tools.endGesture(isInterrupted)
+    }
+
+    private fun followGesture(event: MotionEvent, isIgnored: Boolean) {
         val index = event.actionIndex
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN,
@@ -143,8 +194,9 @@ class StylusWriter(
                     cancelStroke(event)
                     eraser.stop()
                     lasso.cancel()
+                    followEnd(isInterrupted = true)
                 }
-                val isStylus = event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS
+                val isStylus = StylusButtons.isStylus(event.getToolType(index))
                 val isBusy = eraser.isErasing || lasso.isActive
                 if (strokes.canStart(isStylus, isIgnored) && !isBusy) start(event, index)
             }
@@ -173,19 +225,28 @@ class StylusWriter(
     }
 
     private fun start(event: MotionEvent, index: Int) {
-        if (session.tool == Tool.ERASER) {
-            onLand?.invoke()
-            startErasing(event, index)
-            return
+        val isOnSelection = lasso.isOnSelection(event.getX(index), event.getY(index))
+        val landing = session.land(isOnSelection)
+        ignoresTap = landing == Landing.STROKE_UNLESS_TAP
+        val tool = tools.tool.value
+        when {
+            landing == Landing.NOTHING -> onLand?.invoke()
+            tool == Tool.ERASER -> {
+                onLand?.invoke()
+                startErasing(event, index)
+            }
+            tool == Tool.LASSO -> {
+                onLand?.invoke()
+                if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
+            }
+            else -> startWriting(event, index, tool.strokeTool ?: return)
         }
-        if (session.tool == Tool.LASSO) {
-            onLand?.invoke()
-            if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
-            return
-        }
+        if (isInGesture) tools.startGesture()
+    }
+
+    private fun startWriting(event: MotionEvent, index: Int, tool: StrokeTool) {
         val wetView = wetView ?: return
         onLand?.invoke()
-        val tool = session.tool.strokeTool ?: return
         val viewport = session.viewport
         val pageIndex = viewport.pageAt(event.getX(index), event.getY(index))
         if (pageIndex == PageLayout.NO_PAGE) return
@@ -256,6 +317,10 @@ class StylusWriter(
         recordHistory(event, index)
         fillRealInputs(first)
         record(event, index)
+        if (ignoresTap && recorder.extentPx() < tapSlop) {
+            cancelStroke(event)
+            return
+        }
         val stroke = strokes.finish(recorder.toPoints(), event.eventTime)
         if (stroke == null) {
             onReadOnlyPage?.invoke()

@@ -71,6 +71,9 @@ class StylusLasso(
     /** See [StrokeLasso.cancelPreparation]. */
     fun cancelPreparation() = lasso.cancelPreparation()
 
+    /** See [StrokeLasso.isOnSelection]. */
+    fun isOnSelection(xPx: Float, yPx: Float): Boolean = lasso.isOnSelection(xPx, yPx)
+
     /** See [StrokeLasso.start]. */
     fun start(event: MotionEvent, index: Int): Boolean {
         val started = lasso.start(event.getPointerId(index), event.getX(index), event.getY(index))

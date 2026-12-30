@@ -298,6 +298,12 @@ class InkCanvasView(
         return true
     }
 
+    /** Before the views on top: only the buttons of the stylus are read, nothing is handled. */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        stylus.onGenericMotionEvent(event)
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     /** The stylus lands: nothing must move under it. */
     private fun stopPages() {
         scroller.forceFinished(true)

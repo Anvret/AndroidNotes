@@ -10,6 +10,18 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Pages kept ready on each side of those on screen. */
 private const val LOADED_AROUND = 2
 
+/** What a gesture of the stylus does, from where it lands. */
+enum class Landing {
+    /** What its tool does. */
+    TOOL,
+
+    /** It writes, unless it turns out to be a tap: that one was only to drop the selection. */
+    STROKE_UNLESS_TAP,
+
+    /** It only dropped the selection. */
+    NOTHING,
+}
+
 /**
  * An open notebook: its pages, their [ink], which of them are loaded, the part on screen and the
  * undo [history], and the [selection]. It outlives the [InkCanvasView], which is created again when
@@ -21,15 +33,18 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** The strokes chosen with the lasso. */
     val selection = InkSelection(ink)
 
-    /** What the stylus does, to read when it lands. Set by the ViewModel. */
-    var tool = Tool.PEN
+    /** What the stylus does, to read when it lands: a button can give it another tool. */
+    val tools = ToolSwitch()
+
+    /** The tool chosen in the toolbar. Set by the ViewModel. */
+    var tool: Tool
+        get() = tools.chosen
         set(value) {
-            if (value != field) selection.clear()
-            field = value
-            onToolChanged?.invoke()
+            tools.choose(value)
+            if (value != Tool.LASSO) selection.clear()
         }
 
-    /** Called after [tool] is set. Set by the view while it is on screen. */
+    /** Called when the stylus gets another tool. Set by the view while it is on screen. */
     var onToolChanged: (() -> Unit)? = null
 
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
@@ -62,6 +77,8 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     init {
         ink.onStrokesChanged = selection::follow
+        selection.onActiveChanged = { tools.hasSelection = it }
+        tools.onChanged = { onToolChanged?.invoke() }
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
@@ -78,6 +95,23 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         // The same places can now be other pages.
         loadInk()
         onPagesChanged?.invoke()
+    }
+
+    /**
+     * The stylus lands. The selection made with a button is dropped by any gesture outside it. The
+     * tool of the gesture is then the one of [tools].
+     *
+     * @param isOnSelection whether it lands on what the selection can be grabbed by
+     */
+    fun land(isOnSelection: Boolean): Landing {
+        if (tools.isOnlyForSelection) {
+            if (isOnSelection) return Landing.TOOL
+            selection.clear()
+            // A tap would erase: the eraser starts with the next gesture.
+            return if (tool.strokeTool == null) Landing.NOTHING else Landing.STROKE_UNLESS_TAP
+        }
+        if (tools.tool.value != Tool.LASSO) selection.clear()
+        return Landing.TOOL
     }
 
     /** The index in [pages] of a page on screen, or [PageLayout.NO_PAGE]. Does not allocate. */
