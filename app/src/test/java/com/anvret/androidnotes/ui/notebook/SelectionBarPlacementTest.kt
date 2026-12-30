@@ -44,6 +44,18 @@ class SelectionBarPlacementTest {
     }
 
     @Test
+    fun `not over the handle that turns the strokes`() {
+        val huge = Rect(-500f, -500f, 2_000f, 2_000f)
+        val handle = Rect(490f, 20f, 510f, 40f)
+        val place = selectionBarOffset(huge, area, BAR, MARGIN, toolbar = null, handle)
+        assertEquals(Offset(470f, 740f), place)
+        // No room anywhere else.
+        val low = IntSize(1000, 80)
+        val only = selectionBarOffset(huge, low, BAR, MARGIN, toolbar = null, handle)
+        assertEquals(Offset(470f, 20f), only)
+    }
+
+    @Test
     fun `nowhere when the strokes are not on screen`() {
         assertNull(place(Rect(400f, -300f, 600f, -10f)))
     }

@@ -6,6 +6,7 @@ import androidx.ink.brush.SelfOverlap
 import androidx.ink.brush.StockBrushes
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.StrokeInput
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 
@@ -31,19 +32,31 @@ private const val MIN_WIDTH_MM = 0.01f
  */
 private const val UNIT_LENGTH_CM = 0.1f
 
-/** The color to draw with a [tool], transparency included. */
-fun drawnColor(tool: StrokeTool, color: Int): Int =
-    when (tool) {
-        StrokeTool.PEN -> color
-        StrokeTool.HIGHLIGHTER -> (color and 0xFFFFFF) or (HIGHLIGHTER_ALPHA shl 24)
+/**
+ * The color to draw with a [tool], transparency included.
+ *
+ * @param color the real one
+ */
+fun drawnColor(tool: StrokeTool, color: Int, theme: PageTheme = PageTheme.LIGHT): Int {
+    val shown = theme.shown(tool, color)
+    return when (tool) {
+        StrokeTool.PEN -> shown
+        StrokeTool.HIGHLIGHTER -> (shown and 0xFFFFFF) or (HIGHLIGHTER_ALPHA shl 24)
     }
+}
 
 /**
  * The brush of ink for a stroke. Wet and dry strokes both come here, so they look the same.
  *
+ * @param color the real one
  * @param width in micrometers
  */
-fun inkBrush(tool: StrokeTool, color: Int, width: Int): Brush =
+fun inkBrush(
+    tool: StrokeTool,
+    color: Int,
+    width: Int,
+    theme: PageTheme = PageTheme.LIGHT,
+): Brush =
     Brush.createWithColorIntArgb(
         when (tool) {
             StrokeTool.PEN -> StockBrushes.marker(StockBrushes.MarkerVersion.V1)
@@ -51,7 +64,7 @@ fun inkBrush(tool: StrokeTool, color: Int, width: Int): Brush =
             StrokeTool.HIGHLIGHTER ->
                 StockBrushes.highlighter(SelfOverlap.DISCARD, StockBrushes.HighlighterVersion.V1)
         },
-        drawnColor(tool, color),
+        drawnColor(tool, color, theme),
         size = (width / MICROMETERS_PER_MM).coerceAtLeast(MIN_WIDTH_MM),
         epsilon = EPSILON_MM,
     )
@@ -83,8 +96,11 @@ fun inkInput(x: Int, y: Int, t: Int): StrokeInput =
         )
     }
 
-/** The stroke as ink draws it, and measures it. Slow: it computes the whole outline. */
-fun Stroke.toInkStroke(): androidx.ink.strokes.Stroke {
+/**
+ * The stroke as ink draws it, and measures it, in its real color by default. Slow: it computes the
+ * whole outline.
+ */
+fun Stroke.toInkStroke(theme: PageTheme = PageTheme.LIGHT): androidx.ink.strokes.Stroke {
     val inputs = MutableStrokeInputBatch()
     var lastT = 0
     for (index in 0 until points.size) {
@@ -99,5 +115,5 @@ fun Stroke.toInkStroke(): androidx.ink.strokes.Stroke {
         if (!isRepeated) inputs.addPoint(points.x(index), points.y(index), t)
         lastT = t
     }
-    return androidx.ink.strokes.Stroke(inkBrush(tool, color, width), inputs)
+    return androidx.ink.strokes.Stroke(inkBrush(tool, color, width, theme), inputs)
 }

@@ -95,7 +95,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                             .padding(dimensionResource(R.dimen.spacing_20)),
                 )
             }
-            SelectionBar(uiState, selectionPlacement, onDelete = viewModel::deleteSelection)
+            SelectionBar(uiState, selectionPlacement, viewModel)
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
             PageMenu(uiState, viewModel)
             PageOverview(uiState, viewModel)
@@ -156,12 +156,13 @@ private fun PageCanvas(
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
+    val theme = AppTheme.colors.pageTheme
     AndroidView(
         factory = { context ->
             val covered = CoveredArea { x, y ->
                 toolbarPlacement.covers(x, y) || selectionPlacement.covers(x, y)
             }
-            InkCanvasView(context, viewModel.session, covered).apply {
+            InkCanvasView(context, viewModel.session, covered, toolbarPlacement::covers).apply {
                 onSelectionFrame = selectionPlacement::follow
                 onNewPageInvitation = viewModel::showNewPageInvitation
                 onNewPage = viewModel::createPage
@@ -171,7 +172,7 @@ private fun PageCanvas(
                 onReadOnlyPage = viewModel::onReadOnlyPageTouched
             }
         },
-        update = { it.setColors(colors) },
+        update = { it.setColors(colors, theme) },
         modifier = modifier.clipToBounds(),
     )
 }

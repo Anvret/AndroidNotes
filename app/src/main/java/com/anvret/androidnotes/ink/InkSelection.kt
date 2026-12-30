@@ -1,130 +1,15 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.Page
-import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Stroke
-import java.util.UUID
+import com.anvret.androidnotes.model.StrokeTool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * How far a selection is from where it was made, in micrometers: where it is on screen now. It is
- * the same object from move to move, although each one makes new strokes, and whatever happens to
- * the rest of the page.
- */
-class SelectionPosition internal constructor() {
-    var x = 0
-        private set
-
-    var y = 0
-        private set
-
-    internal fun set(x: Int, y: Int) {
-        this.x = x
-        this.y = y
-    }
-}
-
-/**
- * The ink of a page in two parts, so that a move draws none of it again: what stays in place, and
- * the strokes that move. [strokes] are where they were when they were lifted.
- */
-class LiftedInk
-internal constructor(
-    ink: PageInk,
-    ids: Set<UUID>,
-    val position: SelectionPosition,
-    // The [position] of [strokes].
-    private val startX: Int,
-    private val startY: Int,
-) {
-    // From [strokes] to where they are on screen, in millimeters.
-    val xMm: Float
-        get() = (position.x - startX) / MICROMETERS_PER_MM
-
-    val yMm: Float
-        get() = (position.y - startY) / MICROMETERS_PER_MM
-
-    val base: PageInk = ink.filter { it.stroke.id !in ids }
-    val strokes: PageInk = ink.filter { it.stroke.id in ids }
-
-    /** Around [strokes]. */
-    val bounds: MmBox = boundsOf(strokes.strokes)
-}
-
-private fun boundsOf(strokes: List<PageStroke>) =
-    MmBox(
-        strokes.minOf { it.shape.bounds.left },
-        strokes.minOf { it.shape.bounds.top },
-        strokes.maxOf { it.shape.bounds.right },
-        strokes.maxOf { it.shape.bounds.bottom },
-    )
-
-/**
- * Selected strokes, all on one page. Only the distance of the move in progress changes: anything
- * else makes another object.
- */
-class SelectedStrokes
-internal constructor(
-    val pageId: UUID,
-    internal val pageSize: PageSize,
-    /** As they are saved, in drawing order. */
-    val strokes: List<PageStroke>,
-    /** The ink of the page they were taken from. */
-    val ink: PageInk,
-    val lifted: LiftedInk,
-    // Their position without the move in progress.
-    internal val savedX: Int,
-    internal val savedY: Int,
-) {
-    init {
-        lifted.position.set(savedX, savedY)
-    }
-
-    internal val ids: Set<UUID> = strokes.mapTo(HashSet()) { it.stroke.id }
-    private val limits = MoveLimits.of(strokes, pageSize)
-
-    /** Around the [strokes], without the move in progress. */
-    val bounds: MmBox = boundsOf(strokes)
-
-    /** The stylus is moving them. Nothing is saved until it is up. */
-    var isMoving = false
-        private set
-
-    // The move in progress, in micrometers.
-    var moveX = 0
-        private set
-
-    var moveY = 0
-        private set
-
-    /** Other strokes, which look like [lifted] once moved this far. */
-    internal fun with(strokes: List<PageStroke>, ink: PageInk, savedX: Int, savedY: Int) =
-        SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY)
-
-    /** The same selection, but [lifted] is not what the page shows any more. */
-    internal fun liftedAgain(strokes: List<PageStroke>, ink: PageInk, savedX: Int, savedY: Int) =
-        selectionOf(pageId, pageSize, strokes, ink, lifted.position, savedX, savedY)
-
-    internal fun moveTo(dx: Int, dy: Int) {
-        isMoving = true
-        moveX = limits.clampX(dx)
-        moveY = limits.clampY(dy)
-        lifted.position.set(savedX + moveX, savedY + moveY)
-    }
-
-    internal fun stopMoving() {
-        isMoving = false
-        moveX = 0
-        moveY = 0
-        lifted.position.set(savedX, savedY)
-    }
-}
-
-/**
  * The strokes chosen with the lasso, and what is done to them. Each action is one edit of [ink].
- * The copies made by an action become the selection.
+ * The strokes made by an action become the selection.
  *
  * The selection is dropped as soon as one of its strokes is gone (undo, eraser) or its page is no
  * longer loaded or writable. It outlives the view, so a rotation keeps it. Main thread only.
@@ -141,6 +26,13 @@ class InkSelection(private val ink: NotebookInk) {
 
     /** Called when the selection is no longer the same. Set by the view while it is on screen. */
     var onChanged: (() -> Unit)? = null
+
+    /** For this notebook only, and until it is closed. */
+    private var copied: CopiedStrokes? = null
+
+    /** Whether something was copied, that [paste] can add to a page. */
+    val hasCopy: Boolean
+        get() = copied != null
 
     /** An action of the selection itself is being saved: the strokes gone are not a surprise. */
     private var isActing = false
@@ -181,39 +73,56 @@ class InkSelection(private val ink: NotebookInk) {
         val isSame =
             pageInk.origin === selected.ink.origin && pageInk.version == selected.ink.version
         val followed =
-            if (isSame) selected.with(strokes, pageInk, selected.savedX, selected.savedY)
-            else selected.liftedAgain(strokes, pageInk, selected.savedX, selected.savedY)
-        if (selected.isMoving) followed.moveTo(selected.moveX, selected.moveY)
+            if (isSame) selected.with(strokes, pageInk, 0, 0)
+            else selected.liftedAgain(strokes, pageInk, 0, 0)
+        if (selected.isMoving) followed.goOnWith(selected)
         set(followed)
     }
 
-    // Moving
+    // Moving, resizing and turning
 
     /** Shows the strokes this far from where they are, in micrometers, as far as they can go. */
     fun moveTo(dx: Int, dy: Int) {
         selected?.moveTo(dx, dy)
     }
 
-    /** They stay where they are shown: that is one edit, or none if they did not move. */
+    /** See [SelectedStrokes.resizeBy]. Always from the size they had before. */
+    fun resizeBy(corner: SelectionHandle, dx: Int, dy: Int, keepsWidths: Boolean) {
+        selected?.resizeBy(corner, dx, dy, keepsWidths)
+    }
+
+    /** See [SelectedStrokes.turnBy]. Always from the direction they had before. */
+    fun turnBy(degrees: Double) {
+        selected?.turnBy(degrees)
+    }
+
+    /** They stay as they are shown: that is one edit, or none if nothing changed. */
     fun finishMove() {
         val selected = selected ?: return
-        val dx = selected.moveX
-        val dy = selected.moveY
-        selected.stopMoving()
-        if (dx == 0 && dy == 0) return
-        val copies = replace { it.copy(points = it.points.movedBy(dx, dy)) } ?: return
+        val change = selected.change
+        if (!selected.isMoving || change.isIdentity) {
+            selected.stopMoving()
+            return
+        }
+        val keepsWidths = selected.keepsWidths
+        // The change is still on screen meanwhile, and stays there until the page shows it.
+        val changed = replace { it.changedBy(change, keepsWidths) } ?: return
         val pageInk = checkNotNull(ink.pageInk(selected.pageId))
+        if (!change.isMove) {
+            selectChanged(selected, changed, selected.turnAfterChange())
+            return
+        }
+        val dx = change.x.toInt()
+        val dy = change.y.toInt()
         // The strokes that were wet when they were lifted are not among those lifted.
         val canKeepLifted = selected.strokes.all { it.isShown }
-        val x = selected.savedX + dx
-        val y = selected.savedY + dy
         set(
-            if (canKeepLifted) selected.with(copies, pageInk, x, y)
-            else selected.liftedAgain(copies, pageInk, x, y),
+            if (canKeepLifted) selected.with(changed, pageInk, dx, dy)
+            else selected.liftedAgain(changed, pageInk, dx, dy),
         )
     }
 
-    /** They go back to where they were. Nothing is saved. */
+    /** They go back to what they were. Nothing is saved. */
     fun cancelMove() {
         selected?.stopMoving()
     }
@@ -224,6 +133,64 @@ class InkSelection(private val ink: NotebookInk) {
         val selected = selected ?: return
         acting { ink.delete(selected.pageId, selected.strokes) }
         clear()
+    }
+
+    /** The color of the selected strokes: that of the first one if they are not all the same. */
+    val color: Int?
+        get() = selected?.strokes?.first()?.stroke?.color
+
+    /** The tools the selected strokes were drawn with. */
+    val tools: Set<StrokeTool>
+        get() = selected?.strokes.orEmpty().mapTo(LinkedHashSet()) { it.stroke.tool }
+
+    /** Gives an opaque real [color] to all the strokes, which keep their tool. */
+    fun recolor(color: Int) {
+        val selected = selected ?: return
+        if (selected.strokes.all { it.stroke.color == color }) return
+        val changed = replace { it.copy(color = color) } ?: return
+        selectChanged(selected, changed, selected.turn)
+    }
+
+    /** Remembers the strokes for [paste]. */
+    fun copy() {
+        val selected = selected ?: return
+        copied = CopiedStrokes(selected.strokes.map { it.stroke }, selected.visibleBounds)
+    }
+
+    /**
+     * Adds what was copied above the ink of [page], in one edit, and selects it.
+     *
+     * @param xMm where its middle goes, in millimeters, as near as it can be
+     * @return false if nothing was done: nothing was copied, or the page is not loaded or cannot be
+     *   written on
+     */
+    fun paste(page: Page, xMm: Float, yMm: Float): Boolean {
+        val copied = copied ?: return false
+        val added = ink.add(page.id, copied.placedOn(page.size, xMm, yMm)) ?: return false
+        select(page, added)
+        return true
+    }
+
+    /**
+     * Selects [changed], made from the strokes of [selected]. They look different: the pictures of
+     * those cannot be used any more, except where they are held on screen.
+     */
+    private fun selectChanged(
+        selected: SelectedStrokes,
+        changed: List<PageStroke>,
+        turn: SelectionTurn,
+    ) {
+        val pageInk = checkNotNull(ink.pageInk(selected.pageId))
+        set(
+            selectionOf(
+                selected.pageId,
+                selected.pageSize,
+                changed,
+                pageInk,
+                turn = turn,
+                madeFrom = selected.lifted.position,
+            ),
+        )
     }
 
     /** Returns null, without a selection any more, if the strokes could not be changed. */
@@ -249,18 +216,4 @@ class InkSelection(private val ink: NotebookInk) {
         _isActive.value = selected != null
         onChanged?.invoke()
     }
-}
-
-private fun selectionOf(
-    pageId: UUID,
-    pageSize: PageSize,
-    strokes: List<PageStroke>,
-    ink: PageInk,
-    position: SelectionPosition = SelectionPosition(),
-    savedX: Int = 0,
-    savedY: Int = 0,
-): SelectedStrokes {
-    val ids = strokes.mapTo(HashSet()) { it.stroke.id }
-    val lifted = LiftedInk(ink, ids, position, savedX, savedY)
-    return SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY)
 }

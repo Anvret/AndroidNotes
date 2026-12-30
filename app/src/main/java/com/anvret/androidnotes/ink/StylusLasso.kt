@@ -1,40 +1,56 @@
 package com.anvret.androidnotes.ink
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.MotionEvent
 import android.view.View
 import com.anvret.androidnotes.R
+import com.anvret.androidnotes.model.PageTheme
 
-/** An indigo between those of the light and of the dark theme: it shows on both papers. */
-const val SELECTION_COLOR = 0xFF5C6BC0.toInt()
+/** An indigo. */
+private const val SELECTION_COLOR = 0xFF5C6BC0.toInt()
+
+/** The color of the loop, of the frame, and of the tint of the strokes. Lighter on dark pages. */
+fun selectionColor(theme: PageTheme): Int = theme.shown(SELECTION_COLOR)
+
+private val HANDLES = SelectionHandle.entries.toTypedArray()
 
 /**
  * Gives the events of the stylus to the [StrokeLasso], and draws its loop and the frame of the
- * selection. Like the eraser, it does not ask for events more often than once per frame. Main
- * thread only.
+ * selection with its handles. Like the eraser, it does not ask for events more often than once per
+ * frame. Main thread only.
  */
-class StylusLasso(private val parent: View, private val session: EditorSession) {
+class StylusLasso(
+    private val parent: View,
+    private val session: EditorSession,
+    isCovered: CoveredArea,
+) {
     private val resources = parent.resources
     private val lasso =
         StrokeLasso(
             session,
             InkHitTest(),
             LassoSizes(
-                framePadding = resources.getDimension(R.dimen.selection_padding),
-                minGrab = resources.getDimension(R.dimen.selection_min_grab),
+                SelectionFrameSizes(
+                    padding = resources.getDimension(R.dimen.selection_padding),
+                    minSide = resources.getDimension(R.dimen.selection_min_grab),
+                    handleRadius = resources.getDimension(R.dimen.selection_handle_radius),
+                    handleReach = resources.getDimension(R.dimen.selection_handle_reach),
+                    turnDistance = resources.getDimension(R.dimen.selection_turn_distance),
+                ),
                 moveSlop = resources.getDimension(R.dimen.selection_move_slop),
                 tapSlop = resources.getDimension(R.dimen.lasso_tap_slop),
             ),
+            isCovered,
         )
     private val loopPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
-            color = SELECTION_COLOR
             strokeWidth = resources.getDimension(R.dimen.lasso_stroke)
         }
     private val framePaint =
@@ -43,6 +59,25 @@ class StylusLasso(private val parent: View, private val session: EditorSession) 
             val dash = resources.getDimension(R.dimen.selection_dash)
             pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
         }
+    private val turnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+    var theme = PageTheme.LIGHT
+        set(value) {
+            field = value
+            setColors()
+        }
+
+    init {
+        setColors()
+    }
+
+    private fun setColors() {
+        val color = selectionColor(theme)
+        loopPaint.color = color
+        framePaint.color = color
+        turnPaint.color = color
+    }
 
     /** Used again for each frame. */
     private val path = Path()
@@ -104,8 +139,30 @@ class StylusLasso(private val parent: View, private val session: EditorSession) 
         drawLoop(canvas)
         val frame = lasso.frame
         if (!frame.update()) return null
+        canvas.save()
+        canvas.rotate(frame.degrees, frame.pivotX, frame.pivotY)
         canvas.drawRect(frame.left, frame.top, frame.right, frame.bottom, framePaint)
+        canvas.restore()
+        // They would only hide the strokes that change.
+        if (session.selection.selected?.isMoving != true && frame.hasHandles) {
+            drawHandles(canvas, frame)
+        }
         return frame
+    }
+
+    private fun drawHandles(canvas: Canvas, frame: SelectionFrame) {
+        // The one that turns is full, and held by the frame.
+        val x = frame.turnX
+        val y = frame.turnY
+        val edge = if (y < frame.top || y < frame.pivotY) frame.top else frame.bottom
+        canvas.drawLine(x, edge, x, y, loopPaint)
+        for (handle in HANDLES) {
+            val fill = if (handle == SelectionHandle.TURN) turnPaint else handlePaint
+            val handleX = frame.handleX(handle)
+            val handleY = frame.handleY(handle)
+            canvas.drawCircle(handleX, handleY, frame.handleRadius, fill)
+            canvas.drawCircle(handleX, handleY, frame.handleRadius, loopPaint)
+        }
     }
 
     private fun drawLoop(canvas: Canvas) {

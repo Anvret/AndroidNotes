@@ -86,11 +86,25 @@ private constructor(
                 PageStroke(it, isWet = it.id in wetIds, shapes[it.id] ?: StrokeShape(it))
             }
         val toggled = result.filterIndexed { i, new -> new.isShown != strokes[i].isShown }
-        for (stroke in added) {
-            val place = result.binarySearch(stroke, PageStroke.DRAWING_ORDER)
-            result.add(if (place >= 0) place else -place - 1, stroke)
+        val single = added.singleOrNull()
+        if (single != null) {
+            val place = result.binarySearch(single, PageStroke.DRAWING_ORDER)
+            result.add(if (place >= 0) place else -place - 1, single)
+        } else if (added.isNotEmpty()) {
+            // Two sorted lists: the sort only merges them, much quicker than one by one.
+            result += added.sortedWith(PageStroke.DRAWING_ORDER)
+            result.sortWith(PageStroke.DRAWING_ORDER)
         }
         return changed(result, toggled + added.filter { it.isShown })
+    }
+
+    /** The strokes with these [ids], in the same order, or null if one is not there. */
+    fun find(ids: List<UUID>): List<PageStroke>? {
+        val places = HashMap<UUID, Int>(ids.size * 2)
+        ids.forEachIndexed { place, id -> places[id] = place }
+        val found = arrayOfNulls<PageStroke>(ids.size)
+        for (stroke in strokes) places[stroke.stroke.id]?.let { found[it] = stroke }
+        return found.filterNotNull().takeIf { it.size == ids.size }
     }
 
     /**

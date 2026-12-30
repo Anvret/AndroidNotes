@@ -13,6 +13,7 @@ import androidx.ink.brush.Brush
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 
 /**
@@ -25,12 +26,14 @@ import com.anvret.androidnotes.model.StrokeTool
  * in [StrokeWriter]; here are the events, the points and ink. The eraser and the lasso have their
  * own classes, [StylusEraser] and [StylusLasso], which are given the events of their gestures.
  *
- * The [parent] shows the wet strokes over everything it draws. Main thread only.
+ * [isCovered] tells what floats over the pages: see [SelectionFrame]. The [parent] shows the wet
+ * strokes over everything it draws. Main thread only.
  */
 class StylusWriter(
     private val parent: ViewGroup,
     private val session: EditorSession,
     private val dryLayer: DryLayer,
+    isCovered: CoveredArea,
 ) : InProgressStrokesFinishedListener, WetLayer<InProgressStrokeId> {
     private var wetView: InProgressStrokesView? = null
     private var predictor = MotionEventPredictor.newInstance(parent)
@@ -39,7 +42,7 @@ class StylusWriter(
     private val scribbles = ScribbleEraser(session, ::InkHitTest)
     private val strokes = StrokeWriter(session.ink, this, scribbles::onStrokeFinished)
     private val eraser = StylusEraser(parent, session)
-    private val lasso = StylusLasso(parent, session)
+    private val lasso = StylusLasso(parent, session, isCovered)
 
     /** Asked too early when the palm was there first: Android then only takes it from a move. */
     private var needsUnbufferedDispatch = false
@@ -60,6 +63,14 @@ class StylusWriter(
     private var brushTool = StrokeTool.PEN
     private var brushColor = 0
     private var brushWidth = 0
+    private var brushTheme = PageTheme.LIGHT
+
+    /** How the next strokes are shown. Those already wet keep their look until they are dry. */
+    var theme = PageTheme.LIGHT
+        set(value) {
+            field = value
+            lasso.theme = value
+        }
 
     /** Called when the stylus lands: the pages must not move under it. */
     var onLand: (() -> Unit)? = null
@@ -370,12 +381,19 @@ class StylusWriter(
 
     private fun brush(tool: StrokeTool, color: Int, width: Int): Brush {
         val last = brush
-        if (last != null && tool == brushTool && color == brushColor && width == brushWidth) {
+        if (
+            last != null &&
+                tool == brushTool &&
+                color == brushColor &&
+                width == brushWidth &&
+                theme == brushTheme
+        ) {
             return last
         }
         brushTool = tool
         brushColor = color
         brushWidth = width
-        return inkBrush(tool, color, width).also { brush = it }
+        brushTheme = theme
+        return inkBrush(tool, color, width, theme).also { brush = it }
     }
 }

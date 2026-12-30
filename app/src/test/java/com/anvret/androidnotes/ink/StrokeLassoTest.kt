@@ -504,6 +504,14 @@ class StrokeLassoTest {
     private companion object {
         /** The pointer of the stylus. */
         const val PEN = 3
-        val SIZES = LassoSizes(framePadding = 8f, minGrab = 20f, moveSlop = 3f, tapSlop = 8f)
+        val FRAME =
+            SelectionFrameSizes(
+                8f,
+                minSide = 20f,
+                handleRadius = 2f,
+                handleReach = 4f,
+                turnDistance = 10f,
+            )
+        val SIZES = LassoSizes(FRAME, moveSlop = 3f, tapSlop = 8f)
     }
 }

@@ -1,5 +1,7 @@
 package com.anvret.androidnotes.ui.notebook
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -13,10 +15,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -33,30 +39,53 @@ import com.anvret.androidnotes.R
 internal fun SelectionBar(
     uiState: State<NotebookUiState>,
     placement: SelectionBarPlacement,
-    onDelete: () -> Unit,
+    viewModel: NotebookViewModel,
 ) {
     val isShown by remember(uiState) { derivedStateOf { uiState.value.hasSelection } }
     if (!isShown) return
     DisposableEffect(placement) { onDispose { placement.remove() } }
+    var isChoosingColor by rememberSaveable { mutableStateOf(false) }
     FloatingPanel(MaterialTheme.shapes.large, Modifier.placedBy(placement)) {
         Row(Modifier.padding(dimensionResource(R.dimen.spacing_6))) {
-            Box(
-                modifier =
-                    Modifier.size(
-                            dimensionResource(R.dimen.tool_button_width),
-                            dimensionResource(R.dimen.tool_button_height),
-                        )
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(role = Role.Button, onClick = onDelete),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_trash),
-                    contentDescription = stringResource(R.string.selection_delete),
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
+            BarButton(R.drawable.ic_copy, R.string.selection_copy, viewModel::copySelection)
+            BarButton(R.drawable.ic_palette, R.string.selection_color, { isChoosingColor = true })
+            BarButton(
+                icon = R.drawable.ic_trash,
+                label = R.string.selection_delete,
+                onClick = viewModel::deleteSelection,
+                tint = MaterialTheme.colorScheme.error,
+            )
         }
+    }
+    val color = viewModel.selectionColor
+    if (isChoosingColor && color != null) {
+        SelectionColorDialog(
+            initialColor = color,
+            tools = viewModel.selectionTools,
+            onConfirm = viewModel::recolorSelection,
+            onDismiss = { isChoosingColor = false },
+        )
+    }
+}
+
+@Composable
+private fun BarButton(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Box(
+        modifier =
+            Modifier.size(
+                    dimensionResource(R.dimen.tool_button_width),
+                    dimensionResource(R.dimen.tool_button_height),
+                )
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = stringResource(label), tint = tint)
     }
 }
 

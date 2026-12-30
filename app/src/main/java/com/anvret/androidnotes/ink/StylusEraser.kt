@@ -7,7 +7,7 @@ import android.view.View
 import com.anvret.androidnotes.R
 
 /** A middle gray: it shows on light and on dark paper, and over any ink. */
-private const val CURSOR_COLOR = 0xFF808080.toInt()
+const val CURSOR_COLOR = 0xFF808080.toInt()
 
 /**
  * Gives the events of the stylus to the [StrokeEraser], and draws a circle where it erases. The

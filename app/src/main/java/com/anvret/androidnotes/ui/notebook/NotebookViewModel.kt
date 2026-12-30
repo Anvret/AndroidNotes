@@ -24,6 +24,8 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
+import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.export.PdfExport
@@ -200,7 +202,8 @@ class NotebookViewModel(
     }
 
     /** The picture of a page, as the bytes of a WebP image. */
-    fun thumbnail(page: Page): Flow<ByteArray> = thumbnailRepository.thumbnail(page)
+    fun thumbnail(page: Page, theme: PageTheme): Flow<ByteArray> =
+        thumbnailRepository.thumbnail(page, theme)
 
     /** Moves a page right after another, or to the start. Shown at once, taken back if it fails. */
     fun movePage(pageId: UUID, afterPageId: UUID?) {
@@ -236,8 +239,42 @@ class NotebookViewModel(
         updateToolbar { it.copy(tool = tool) }
     }
 
-    /** Deletes the strokes selected with the lasso, if there are still some. */
+    // Strokes selected with the lasso. Nothing happens if there are none any more.
+
+    /** The color of the selected strokes, to start from when choosing another one. */
+    val selectionColor: Int?
+        get() = session.selection.color
+
+    /** Those of the selected strokes: they do not show the same color alike on a dark page. */
+    val selectionTools: Set<StrokeTool>
+        get() = session.selection.tools
+
     fun deleteSelection() = session.selection.delete()
+
+    fun recolorSelection(color: Int) = session.selection.recolor(color)
+
+    fun copySelection() = session.selection.copy()
+
+    /**
+     * Pastes what was copied where the page menu was opened, and selects it: the lasso is then the
+     * tool, to move it.
+     */
+    fun paste() {
+        val menu = _uiState.value.pageMenu ?: return
+        closePageMenu()
+        val pageId = menu.page.id
+        val place = session.pointOnPage(pageId, menu.xPx, menu.yPx) ?: return
+        viewModelScope.launch {
+            session.ink.awaitLoaded(pageId)
+            if (session.ink.pageInk(pageId)?.readOnly != null) {
+                onReadOnlyPageTouched()
+                return@launch
+            }
+            // First, because another tool drops the selection.
+            selectTool(Tool.LASSO)
+            session.selection.paste(menu.page, place.x, place.y)
+        }
+    }
 
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
@@ -318,6 +355,7 @@ class NotebookViewModel(
                 xPx = xPx,
                 yPx = yPx,
                 canDelete = pages.size > 1,
+                canPaste = session.selection.hasCopy,
             )
         _uiState.update { it.copy(pageMenu = menu) }
         inkCheck?.cancel()

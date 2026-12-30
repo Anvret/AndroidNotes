@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.BrushSettings
 import com.anvret.androidnotes.model.StrokeTool
+import com.anvret.androidnotes.ui.theme.AppTheme
 
 private const val SELECTED_ALPHA = 0.08f
 
@@ -49,9 +50,17 @@ internal fun FavoriteWidths(
     }
 }
 
-/** The first [count] favorite colors of the brush. [onTap] gets the index and the color. */
+/**
+ * The first [count] favorite colors of the brush, as they show on the page. [onTap] gets the index
+ * and the color.
+ */
 @Composable
-internal fun FavoriteColors(brush: BrushSettings, count: Int, onTap: (Int, Int) -> Unit) {
+internal fun FavoriteColors(
+    tool: StrokeTool,
+    brush: BrushSettings,
+    count: Int,
+    onTap: (Int, Int) -> Unit,
+) {
     FavoriteRow {
         brush.favoriteColors.take(count).forEachIndexed { index, color ->
             Favorite(
@@ -61,7 +70,7 @@ internal fun FavoriteColors(brush: BrushSettings, count: Int, onTap: (Int, Int) 
                 onTap = { onTap(index, color) },
                 modifier = Modifier.size(dimensionResource(R.dimen.color_swatch_size)),
             ) {
-                ColorSwatch(color)
+                ColorSwatch(AppTheme.colors.pageTheme.shown(tool, color))
             }
         }
     }

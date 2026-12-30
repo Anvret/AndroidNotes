@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,7 +25,7 @@ class PageSceneTest {
 
     private val a = write(at = 40)
     private val b = write(at = 80)
-    private val scene = PageScene<Set<UUID>>(area, ink, 1f)
+    private var scene = PageScene<Set<UUID>>(area, ink, 1f)
 
     @Test
     fun `a moved stroke shows at its new place until the page shows it, then once`() {
@@ -50,6 +51,123 @@ class PageSceneTest {
         session.selection.finishMove()
         repeat(2) { assertEquals(setOf(a at 0, b at 0), frame()) }
         assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `turned strokes stay turned until the page shows them, then once`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        val before = checkNotNull(scene.parts)
+        session.selection.turnBy(90.0)
+        frame()
+        // Its center, at 40 mm, does not move.
+        val center = lastView.layers.last().change
+        assertEquals(40.0, center.mapX(40.0, 40.0), 1e-6)
+        assertEquals(60.0, center.mapY(60.0, 40.0), 1e-6)
+
+        session.selection.finishMove()
+        val held = frame().map { it.id }.toSet()
+        assertEquals("the page is late", setOf(a, b), held)
+        assertTrue(lastView.layers.last().change.isSameAs(center))
+        assertSame(before, lastView.parts)
+        val copy = selected()
+        assertEquals(setOf(b at 0, copy at 0), frame(drawn = true))
+        assertTrue("straight", checkNotNull(mark()).change.isIdentity)
+
+        // The next turn starts from there.
+        session.selection.turnBy(-90.0)
+        frame()
+        assertEquals(20.0, lastView.layers.last().change.mapX(40.0, 20.0), 1e-6)
+    }
+
+    @Test
+    fun `a new color shows in one frame`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.recolor(0xFFFF0000.toInt())
+        assertEquals("the page is late", setOf(a at 0, b at 0), frame())
+        assertEquals(setOf(selected() at 0, b at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `the strokes stay marked after a turn and a new color`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        val before = checkNotNull(scene.parts)
+        session.selection.turnBy(90.0)
+        frame()
+        session.selection.finishMove()
+        frame()
+        assertSame("the page is late", before.strokes, mark()?.ink)
+        draw(scene.page)
+        frame()
+        assertSame("the new strokes are late", before.strokes, mark()?.ink)
+        frame(drawn = true)
+        frame()
+        val turned = checkNotNull(scene.parts)
+        assertSame(turned.strokes, mark()?.ink)
+
+        session.selection.recolor(0xFFFF0000.toInt())
+        frame()
+        draw(scene.page)
+        frame()
+        assertSame(turned.strokes, mark()?.ink)
+        // They would not follow a move.
+        session.selection.moveTo(5_000, 0)
+        frame()
+        session.selection.cancelMove()
+        frame()
+        assertSame(scene.parts?.strokes, mark()?.ink)
+    }
+
+    @Test
+    fun `hundreds of pasted strokes show once, when the page is ready`() {
+        frame(drawn = true)
+        select(a)
+        session.selection.copy()
+        val many = List(300) { ink.strokes.first().stroke }
+        checkNotNull(session.ink.add(page.id, many))
+        val waiting = frame()
+        assertTrue(waiting.containsAll(setOf(a at 0, b at 0)))
+        assertEquals(302, frame(drawn = true).size)
+    }
+
+    @Test
+    fun `a picture drawn during a resize is used until the page is ready`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        val live = checkNotNull(scene.parts).live
+        session.selection.resizeBy(SelectionHandle.BOTTOM_RIGHT, 40_000, 0, keepsWidths = true)
+        frame()
+        val change = lastView.layers.last().change
+        val lifted = checkNotNull(session.selection.selected).lifted.strokes
+        val request = checkNotNull(live.request(lifted, change, true, area))
+        assertNull("not drawn yet", lastView.layers.last().livePicture)
+        assertTrue(live.deliver(request, setOf(a)))
+        session.selection.finishMove()
+        frame()
+        assertNotNull(lastView.layers.last().livePicture)
+        frame(drawn = true)
+        assertNull(lastView.layers.last().livePicture)
+    }
+
+    @Test
+    fun `an interrupted resize forgets its picture`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        val live = checkNotNull(scene.parts).live
+        session.selection.resizeBy(SelectionHandle.BOTTOM_RIGHT, 40_000, 0, keepsWidths = true)
+        frame()
+        val late = checkNotNull(live.request(ink, lastView.layers.last().change, true, area))
+        session.selection.cancelMove()
+        assertEquals(setOf(a at 0, b at 0), frame())
+        assertTrue(late.isCanceled)
+        assertNull(live.picture)
     }
 
     @Test
@@ -231,6 +349,59 @@ class PageSceneTest {
         moveA()
         scene.leave()
         assertEquals(setOf(b at 0, copyOfA() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `a theme change during a move does not interrupt it`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.moveTo(10_000, 0)
+        frame()
+
+        changeTheme()
+        assertEquals("nothing of the old theme", emptySet<Shown>(), frame())
+        assertEquals(setOf(b at 0, a at 10), frame(drawn = true))
+        session.selection.moveTo(20_000, 0)
+        assertEquals(setOf(b at 0, a at 20), frame())
+        session.selection.finishMove()
+        assertEquals(setOf(b at 0, a at 20), frame())
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `a theme change during a turn keeps the turn`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.turnBy(90.0)
+        frame()
+
+        changeTheme()
+        frame()
+        frame(drawn = true)
+        val change = lastView.layers.last().change
+        assertEquals(60.0, change.mapY(60.0, 40.0), 1e-6)
+        assertNull("of the old theme", lastView.layers.last().livePicture)
+        session.selection.finishMove()
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `a theme change while a move is held shows the page once drawn`() {
+        moveA()
+        changeTheme()
+
+        assertEquals("nothing of the old theme", emptySet<Shown>(), frame())
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+        assertNotNull("still selected", mark())
+        session.selection.moveTo(5_000, 0)
+        assertEquals(setOf(b at 0, a at 15), frame())
+    }
+
+    /** As [DryLayer.setTheme] does: everything is drawn again. */
+    private fun changeTheme() {
+        scene = PageScene(area, ink, 1f)
     }
 
     @Test

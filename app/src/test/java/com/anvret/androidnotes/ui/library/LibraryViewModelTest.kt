@@ -11,6 +11,7 @@ import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.ui.export.PdfExportError
 import com.anvret.androidnotes.ui.export.PdfExportUiState
 import java.io.File
@@ -226,7 +227,9 @@ class LibraryViewModelTest {
         repository.allPages.value = pages.drop(1) + testPages(1)
         val shown = mutableListOf<String?>()
         backgroundScope.launch {
-            viewModel.thumbnail(notebookId).collect { shown += it?.decodeToString() }
+            viewModel.thumbnail(notebookId, PageTheme.LIGHT).collect {
+                shown += it?.decodeToString()
+            }
         }
         runCurrent()
 
@@ -243,10 +246,21 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `the thumbnail of a notebook is in the theme asked for`() = runTest {
+        val notebookId = UUID.randomUUID()
+        val page = testPages(1, notebookId).single()
+        repository.allPages.value = listOf(page)
+
+        val picture = viewModel.thumbnail(notebookId, PageTheme.DARK).first()
+
+        assertEquals("${page.id} dark", picture?.decodeToString())
+    }
+
+    @Test
     fun `a notebook whose pages cannot be read has no thumbnail`() = runTest {
         repository.failure = IOException("unreadable")
 
-        assertNull(viewModel.thumbnail(UUID.randomUUID()).first())
+        assertNull(viewModel.thumbnail(UUID.randomUUID(), PageTheme.LIGHT).first())
     }
 
     private fun create(title: String) =

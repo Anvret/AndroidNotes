@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.ui.PageThumbnail
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.notebookTitle
@@ -52,13 +53,14 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 internal fun NotebookGrid(
     notebooks: List<Notebook>,
-    thumbnail: (Notebook) -> Flow<ByteArray?>,
+    thumbnail: (Notebook, PageTheme) -> Flow<ByteArray?>,
     onOpen: (Notebook) -> Unit,
     onRename: (Notebook) -> Unit,
     onExport: (Notebook) -> Unit,
     onDelete: (Notebook) -> Unit,
 ) {
     val gap = dimensionResource(R.dimen.spacing_28)
+    val theme = AppTheme.colors.pageTheme
     LazyVerticalGrid(
         columns = GridCells.FixedSize(dimensionResource(R.dimen.notebook_card_width)),
         modifier = Modifier.fillMaxSize(),
@@ -69,7 +71,7 @@ internal fun NotebookGrid(
         items(notebooks, key = { it.id }) { notebook ->
             NotebookCard(
                 notebook = notebook,
-                thumbnail = remember(notebook.id) { thumbnail(notebook) },
+                thumbnail = remember(notebook.id, theme) { thumbnail(notebook, theme) },
                 onOpen = { onOpen(notebook) },
                 onRename = { onRename(notebook) },
                 onExport = { onExport(notebook) },

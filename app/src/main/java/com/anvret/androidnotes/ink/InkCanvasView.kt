@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.OverScroller
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageTheme
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -33,19 +34,22 @@ fun interface CoveredArea {
  * [StylusWriter] for them, and [DryLayer] for the finished ones.
  *
  * A pointer that lands in the [coveredArea] is ignored until it is lifted. Compose does not send it
- * alone, but does send it along with a pointer that is already on the canvas.
+ * alone, but does send it along with a pointer that is already on the canvas. The [toolbarArea], a
+ * part of it, does not follow the selection: its handles avoid it.
  */
 @SuppressLint("ViewConstructor") // Only created from Compose, never from XML.
 class InkCanvasView(
     context: Context,
     private val session: EditorSession,
     private val coveredArea: CoveredArea,
+    toolbarArea: CoveredArea,
 ) : FrameLayout(context) {
     private val viewport = session.viewport
 
     // Pages.
     private var renderer: PageRenderer? = null
     private var colors: PageColors? = null
+    private var theme = PageTheme.LIGHT
     private var shownPages: List<Page> = emptyList()
     private var shownRange = IntRange.EMPTY
 
@@ -55,7 +59,7 @@ class InkCanvasView(
     private val dryLayer = DryLayer(requestFrame = ::postInvalidateOnAnimation)
 
     // Stylus.
-    private val stylus = StylusWriter(this, session, dryLayer)
+    private val stylus = StylusWriter(this, session, dryLayer, toolbarArea)
 
     /** Turning the tablet by 180 degrees changes the surface, but neither the size nor the view. */
     private val onSurfaceTurned = AttachedSurfaceControl.OnBufferTransformHintChangedListener {
@@ -123,11 +127,15 @@ class InkCanvasView(
         stylus.onLand = ::stopPages
     }
 
-    fun setColors(colors: PageColors) {
-        if (colors == this.colors) return
+    /** Shows the pages with these real [colors] in this [theme], from the next frame on. */
+    fun setColors(colors: PageColors, theme: PageTheme) {
+        if (colors == this.colors && theme == this.theme) return
         this.colors = colors
-        renderer = PageRenderer(colors)
-        shadowPaint.color = colors.paper
+        this.theme = theme
+        renderer = PageRenderer(colors, theme)
+        dryLayer.setTheme(theme)
+        stylus.theme = theme
+        shadowPaint.color = theme.shown(colors.paper)
         shadowPaint.setShadowLayer(
             resources.getDimension(R.dimen.page_shadow_radius),
             0f,

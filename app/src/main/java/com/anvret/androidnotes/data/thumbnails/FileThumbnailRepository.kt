@@ -3,6 +3,7 @@ package com.anvret.androidnotes.data.thumbnails
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageTheme
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -17,8 +18,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Keeps one picture per page in [directory], which the system can empty at any time. Each file says
- * what it was drawn from, so an outdated one is noticed even after the app was killed.
+ * Keeps one picture per page and theme in [directory], which the system can empty at any time. Each
+ * file says what it was drawn from, so an outdated one is noticed even after the app was killed.
  */
 internal class FileThumbnailRepository(
     private val directory: File,
@@ -29,29 +30,34 @@ internal class FileThumbnailRepository(
     /** Pictures are drawn one at a time, to leave the other cores and the memory to the screen. */
     private val drawing = Mutex()
 
-    override fun thumbnail(page: Page): Flow<ByteArray> =
+    override fun thumbnail(page: Page, theme: PageTheme): Flow<ByteArray> =
         strokeRepository
             .inkVersions(page)
             .conflate()
-            .map { inkVersion -> thumbnail(page, inkVersion) }
+            .map { inkVersion -> thumbnail(page, theme, inkVersion) }
             .flowOn(dispatcher)
 
-    private suspend fun thumbnail(page: Page, inkVersion: String): ByteArray {
-        val file = File(directory, "${page.id}.webp")
+    private suspend fun thumbnail(page: Page, theme: PageTheme, inkVersion: String): ByteArray {
+        val file = thumbnailFile(directory, page.id, theme)
         // Not Page.updatedAt: moving a page does not change its picture.
         val look = "${page.format} ${page.orientation} ${page.background}"
         val source = "${painter.version} $look $inkVersion"
         return read(file, source)
             ?: drawing.withLock {
                 // Someone else may have drawn it in the meantime.
-                read(file, source) ?: draw(page, file, source)
+                read(file, source) ?: draw(page, theme, file, source)
             }
     }
 
     /** [source] was read before the strokes: ink added since makes the file outdated. */
-    private suspend fun draw(page: Page, file: File, source: String): ByteArray {
+    private suspend fun draw(
+        page: Page,
+        theme: PageTheme,
+        file: File,
+        source: String,
+    ): ByteArray {
         val content = strokeRepository.load(page)
-        val picture = painter.draw(page, content.strokes)
+        val picture = painter.draw(page, content.strokes, theme)
         // A page that could not be read completely may be readable later, with the same files.
         if (content.readOnly == null) write(file, encodeThumbnail(picture, source))
         return picture

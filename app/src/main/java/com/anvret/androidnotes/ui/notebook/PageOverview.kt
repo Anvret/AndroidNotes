@@ -47,8 +47,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.zIndex
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.ui.PageThumbnail
 import com.anvret.androidnotes.ui.theme.AppTheme
+import com.anvret.androidnotes.ui.theme.shownPaper
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -134,7 +136,7 @@ private fun PanelHeader(onClose: () -> Unit) {
 @Composable
 private fun PageGrid(
     overview: PageOverviewUiState,
-    thumbnail: (Page) -> Flow<ByteArray?>,
+    thumbnail: (Page, PageTheme) -> Flow<ByteArray?>,
     onOpen: (UUID) -> Unit,
     onMove: (UUID, UUID?) -> Unit,
 ) {
@@ -212,14 +214,17 @@ private fun PageCell(
     number: Int,
     isCurrent: Boolean,
     isLifted: Boolean,
-    thumbnail: (Page) -> Flow<ByteArray?>,
+    thumbnail: (Page, PageTheme) -> Flow<ByteArray?>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val label = stringResource(R.string.pages_page, number)
+    val theme = AppTheme.colors.pageTheme
     // Moving a page does not change its picture: it must not be read again.
     val picture =
-        remember(page.id, page.format, page.orientation, page.background) { thumbnail(page) }
+        remember(page.id, page.format, page.orientation, page.background, theme) {
+            thumbnail(page, theme)
+        }
     val colors = MaterialTheme.colorScheme
     Column(
         modifier =
@@ -236,7 +241,7 @@ private fun PageCell(
             Surface(
                 modifier = Modifier.aspectRatio(page.size.widthMm / page.size.heightMm),
                 shape = RoundedCornerShape(dimensionResource(R.dimen.radius_page)),
-                color = AppTheme.colors.paperCream,
+                color = AppTheme.colors.shownPaper,
                 shadowElevation =
                     dimensionResource(if (isLifted) R.dimen.spacing_8 else R.dimen.no_elevation),
                 border =

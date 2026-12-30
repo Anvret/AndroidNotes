@@ -22,6 +22,8 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Asset | An imported file (PDF, image), stored under its SHA-256 hash. | Attachment |
 | Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
 | Selection | The strokes chosen with the lasso, all on one page. | Group |
+| Handle | What the stylus grabs on the frame of the selection: 4 corners to resize it, one to turn it. | Grip, Anchor |
+| Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
 | Scribble | A tight zigzag of the pen that erases the ink it touches, and itself. | Scratch, Gesture |
@@ -95,10 +97,11 @@ files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
+cache/thumbnails/<pageId>-dark.webp the same page in dark mode
 cache/export/<random UUID>/<title>.pdf   PDFs being shared, deleted by an export made a day later
 ```
 
-- **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
+- **Thumbnails** (`ThumbnailRepository`): one per page and theme, drawn when it is shown, off the main thread
   and one at a time. After the image, the file holds what it was drawn from (background, format,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
 - **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
@@ -168,8 +171,21 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
   nor zoom from pen down to the hand-over (1 s at most after pen up).
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
-- **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
-  backgrounds. The export does not use it. For the strokes, it belongs in `drawnColor`.
+- **Dark mode**: one function, `PageTheme.shown`, maps a real color to its displayed color, for wet
+  and dry strokes, backgrounds, thumbnails and the favorites of the toolbar. It inverts the
+  lightness and keeps the hue: black shows as white, white as a dark gray, so that a page stands out
+  from what is behind it. A color still too dark to read (pure blue, red) is made lighter, until it
+  is as readable as on paper. The highlighter only keeps its hue: all its colors get the same dark
+  luminance, before the transparency, so that pen ink stays readable on them.
+  Everything that draws takes a `PageTheme`; the default, `LIGHT`, is the real colors, which the
+  export uses. `StrokeShape.ink(theme)` gives a stroke as shown; both share one outline.
+  The hit tests measure that outline, so they never depend on the theme. The frame, the loop and
+  the tint of a selection are the same indigo, through the same function.
+- **Theme change**: `DryLayer.setTheme` forgets the pictures of every page (tiles, previews, the
+  parts of a selection, what is held during or after a move, live pictures), and refuses those the
+  workers are still drawing. The gesture and the selection are not there, so they go on: the moved
+  strokes show at their first place until their new pictures are drawn. A stroke that is wet at that
+  moment keeps its look until it is dry.
 - **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
   these pages only. The journal of a page is merged when the page is unloaded, and those of the
   loaded pages when the app goes to the background.
@@ -220,21 +236,45 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Lasso** (`StylusLasso` for the events and the drawing, `StrokeLasso` for the rest): the stylus
   draws a loop on one page (`LassoLoop`, at most 1024 points), closed by a straight line. At pen up
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
-  inside, as the option says. A tap selects nothing. Landing in the frame of the selection moves it
-  instead, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
+  inside, as the option says. A tap selects nothing. Landing on a handle of the selection resizes or
+  turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
-  deleted), with any of its strokes (undo, redo) and with another tool. A rotation keeps it. The
-  copies that an action makes become the selection. New actions on it go through
+  deleted), with any of its strokes (undo, redo) and with another tool. A rotation of the
+  tablet keeps it. The strokes that an action makes become the selection. New actions on it go through
   `InkSelection.replace`, which is `NotebookInk.replace`: one edit, one journal record.
-- **Moving a selection** saves nothing before pen up, and nothing at all if it is interrupted
-  (`ACTION_CANCEL`, rotation, background) or ends where it started. `MoveLimits` keeps a point near
-  the middle of each stroke on the page: a stroke can be cut by the edge, never hidden entirely.
+- **Moving, resizing or turning a selection** saves nothing before pen up, and nothing at all if it
+  is interrupted (`ACTION_CANCEL`, rotation of the tablet, background) or ends as it started. The
+  change in progress is a `Similarity` (place, size and direction, same proportions), always counted
+  from the saved strokes. `Stroke.changedBy` applies it, rounded once to the micrometer.
+  `PageLimits` keeps a point near the middle of each stroke on the page: a stroke can be cut by the
+  edge, never hidden entirely.
+- **Resize**: around the opposite corner of the frame, from 2 mm for the longest side (or strokes
+  20 µm wide) to the size of the page. Past the opposite corner, the selection stays at its smallest
+  size. With the widths kept (`FixedWidths`), only the points are resized: the edges of the ink are
+  computed from both, so that the opposite corner stays and the frame fits the ink. A dot then has
+  nothing to resize.
+- **Turn**: around the center the selection had when it was made, which follows its moves. The angle
+  since then is kept (`SelectionTurn`), so the selection can come back exactly to its first
+  direction, which is one of the 4 it snaps to. The frame turns with the strokes, then is straight
+  again. Near an edge the strokes are pushed back on the page; where they are too long for it, they
+  stop turning.
+- **Handles** (`SelectionFrame`): they are kept on screen and beside the toolbar: a corner under it
+  is grabbed on one of its sides. The one that turns also stays away from the center.
+  They come before the inside of the frame, but leave the middle of a small one to move it.
+- **Copy and paste** (`CopiedStrokes`): in the memory of the `InkSelection`, so for this notebook
+  until it is closed. Each paste makes new strokes above those of the page (`NotebookInk.add`),
+  entirely on it, and smaller only if they are larger than it. It switches to the lasso.
 - **Lifted strokes**: a move draws no tile again. As soon as there is a selection, and once the page
   itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
-  strokes, which shares the tiles they do not touch, and those strokes alone, drawn at a distance.
+  strokes, which shares the tiles they do not touch, and those strokes alone, drawn moved, resized or turned.
   Both come from `InkPainter`, like all dry ink. `PageScene` shows them in place of the page from
   the first move until the tiles of the page show its result, always in one frame. The
-  `SelectionPosition`, the same object from move to move, tells where they are. While they are lifted, the strokes are above the others. They serve again for the next move.
+  `SelectionPosition`, the same object from move to move, tells where they are. While they are lifted, the strokes are above the others. They serve again for the next move;
+  any other action makes new ones, with a new `SelectionPosition`.
+- **Live strokes** (`LiveStrokes`): stretched tiles are wrong when the widths do not follow the size,
+  and when a highlighter turns, because its tip does not. A worker then draws the visible selected
+  strokes as they will be, one picture at a time, and the last one is stretched meanwhile. So the
+  strokes are always at the right place, and their details a bit late.
 - **Bar of the selection** (`SelectionBar`): the canvas tells the place of the frame at each draw,
   and only the placement phase of the bar reads it. It is hidden during a move.
 - **Scribble to erase**: a pen stroke is saved at pen up like any other, as ordinary ink. Then
@@ -287,7 +327,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 | Package | Contains | May use |
 | --- | --- | --- |
-| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
+| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`, `PageTheme`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export: `NotebookExporter`, and how a stroke becomes a path (`PdfStrokeRenderer`) | `model`, `data` interfaces, `ink` rendering |
@@ -296,8 +336,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  eraser gesture with `startErasing`, an action on a selection with `replace` or `delete`, an undo or
-  a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves on a
+  eraser gesture with `startErasing`, an action on a selection with `replace` or `delete`, a paste
+  with `add`, an undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves on a
   read-only page.
   eraser gesture with `startErasing`, a scribble with `eraseScribble`, an undo or a redo with
   `apply`. It keeps the memory, the files and the screen equal, and never saves on a read-only page.

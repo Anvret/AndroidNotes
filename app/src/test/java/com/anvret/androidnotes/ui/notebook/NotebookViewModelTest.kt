@@ -23,6 +23,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
@@ -36,6 +37,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -363,6 +366,15 @@ class NotebookViewModelTest {
 
         viewModel.closePageOverview()
         assertNull(state.pageOverview)
+    }
+
+    @Test
+    fun `the thumbnail of a page is in the theme asked for`() = runBlocking {
+        val light = viewModel.thumbnail(pages[1], PageTheme.LIGHT).first()
+        val dark = viewModel.thumbnail(pages[1], PageTheme.DARK).first()
+
+        assertEquals("${pages[1].id}", light.decodeToString())
+        assertEquals("${pages[1].id} dark", dark.decodeToString())
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.Page
+import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -8,12 +10,11 @@ private const val NO_POINTER = -1
 
 /** Between two points of the loop. */
 private const val LOOP_STEP_PX = 2f
+private const val DEGREES_PER_RADIAN = 180 / PI
 
 /** The distances of the gestures of the lasso, in pixels. */
 class LassoSizes(
-    /** See [SelectionFrame]. */
-    val framePadding: Float,
-    val minGrab: Float,
+    val frame: SelectionFrameSizes,
     /** Before the selection follows the stylus. */
     val moveSlop: Float,
     /** A smaller loop is a tap. */
@@ -21,16 +22,20 @@ class LassoSizes(
 )
 
 /**
- * The gestures of the lasso. The stylus that lands in the [frame] of the selection moves it;
- * anywhere else, it drops the selection and draws a [loop], which selects strokes once the stylus
- * is up. A tap selects nothing. Without Android, to test it. Main thread only.
+ * The gestures of the lasso. The stylus that lands on a handle of the selection resizes it or turns
+ * it; in its [frame], it moves it; anywhere else, it drops the selection and draws a [loop], which
+ * selects strokes once the stylus is up. A tap selects nothing. Without Android, to test it. Main
+ * thread only.
  *
  * A move of the stylus allocates nothing, and is only saved at the end.
+ *
+ * @param isCovered see [SelectionFrame]
  */
 class StrokeLasso(
     private val session: EditorSession,
     private val hitTest: StrokeHitTest,
     private val sizes: LassoSizes,
+    isCovered: CoveredArea = CoveredArea { _, _ -> false },
 ) {
     private val selection = session.selection
     private val preparations = HitPreparations(session, hitTest)
@@ -47,13 +52,17 @@ class StrokeLasso(
     private var tool = session.tool
 
     val loop = LassoLoop()
-    val frame = SelectionFrame(session, sizes.framePadding, sizes.minGrab)
+    val frame = SelectionFrame(session, sizes.frame, isCovered)
 
     // Where the stylus grabbed the selection: on its page, in micrometers, and on screen.
     private var grabX = 0
     private var grabY = 0
     private var grabXPx = 0f
     private var grabYPx = 0f
+
+    /** What it grabbed, or null for the strokes themselves. */
+    private var handle: SelectionHandle? = null
+    private var keepsWidths = false
 
     val isActive: Boolean
         get() = pointerId != NO_POINTER
@@ -75,12 +84,15 @@ class StrokeLasso(
         cancel()
         if (!xPx.isFinite() || !yPx.isFinite()) return true
         tool = session.tool
-        if (frame.update() && frame.contains(xPx, yPx)) {
+        val hasFrame = frame.update()
+        handle = if (hasFrame) frame.handleAt(xPx, yPx) else null
+        if (hasFrame && (handle != null || frame.contains(xPx, yPx))) {
             val index = session.visiblePageIndex(checkNotNull(selection.selected).pageId)
             grabX = pageX(index, xPx)
             grabY = pageY(index, yPx)
             grabXPx = xPx
             grabYPx = yPx
+            keepsWidths = !session.toolSettings.lassoScalesWidths
             this.pointerId = pointerId
             return true
         }
@@ -124,8 +136,20 @@ class StrokeLasso(
             return
         }
         val isFar = hypot(xPx - grabXPx, yPx - grabYPx) >= sizes.moveSlop
-        if (selected.isMoving || isFar) {
-            selection.moveTo(pageX(index, xPx) - grabX, pageY(index, yPx) - grabY)
+        if (selected.isMoving || isFar) change(selected, pageX(index, xPx), pageY(index, yPx))
+    }
+
+    /** The stylus is now at ([x], [y]) on the page, in micrometers. */
+    private fun change(selected: SelectedStrokes, x: Int, y: Int) {
+        when (val handle = handle) {
+            null -> selection.moveTo(x - grabX, y - grabY)
+            SelectionHandle.TURN -> {
+                val center = selected.turn
+                val from = atan2(grabY - center.centerY, grabX - center.centerX)
+                val to = atan2(y - center.centerY, x - center.centerX)
+                selection.turnBy((to - from) * DEGREES_PER_RADIAN)
+            }
+            else -> selection.resizeBy(handle, x - grabX, y - grabY, keepsWidths)
         }
     }
 
@@ -158,7 +182,7 @@ class StrokeLasso(
         selection.select(page, loop.findStrokes(ink, page.size, mode, hitTest))
     }
 
-    /** The gesture was interrupted: no loop, and the selection is back where it was. */
+    /** The gesture was interrupted: no loop, and the selection is what it was. */
     fun cancel() {
         if (!isActive) return
         end()
