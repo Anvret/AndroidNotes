@@ -254,7 +254,7 @@ class InkCanvasView(
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
             ignoredPointers.clear()
-            ruler.startTouch()
+            ruler.releaseFingers()
             // The pages must not slide under the stylus.
             if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) finishOverscroll()
         }
@@ -274,7 +274,7 @@ class InkCanvasView(
             readFingers(event, liftedIndex = -1)
             if (fingerCount > 0) onFingersMoved(event)
             // After the pages, so that it stays under its fingers.
-            if (ruler.move(event, stylus.isWriting)) invalidate()
+            if (ruler.move(event)) invalidate()
         } else if (event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER) {
             onFingersChanged(event)
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -289,6 +289,7 @@ class InkCanvasView(
 
     /** The stylus lands: nothing must move under it. */
     private fun stopPages() {
+        ruler.releaseFingers()
         scroller.forceFinished(true)
         finishOverscroll()
     }
@@ -305,7 +306,7 @@ class InkCanvasView(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val covered =
                     coveredArea.covers(event.getX(index), event.getY(index)) ||
-                        ruler.land(event, index)
+                        ruler.land(event, index, stylus.isPenDown)
                 if (covered) ignoredPointers.add(id)
                 covered
             }

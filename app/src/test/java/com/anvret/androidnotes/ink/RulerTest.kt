@@ -138,6 +138,28 @@ class RulerTest {
     }
 
     @Test
+    fun `a finger on the pages does nothing to it`() {
+        show(length = 100.0)
+        assertTrue(land(1, 0.0, 100.0))
+        assertFalse(land(2, 0.0, 130.0))
+        gesture.apply(slopMm = -1.0)
+        gesture.move(2, 40.0, 160.0)
+        gesture.apply(slopMm = -1.0)
+        assertPlace(0.0, 100.0)
+        gesture.lift(2)
+        drag(1, 7.0, 100.0)
+        assertPlace(7.0, 100.0)
+    }
+
+    @Test
+    fun `a finger that may be the palm is taken, but does not move it`() {
+        show(length = 100.0)
+        assertTrue(gesture.land(1, 0.0, 100.0, handleMm = 8.0, canHold = false))
+        drag(1, 30.0, 100.0)
+        assertPlace(0.0, 100.0)
+    }
+
+    @Test
     fun `two fingers turn it, and a slow turn leaves a snapped angle`() {
         show(length = 100.0)
         land(1, -20.0, 100.0)

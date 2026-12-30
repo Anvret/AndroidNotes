@@ -75,11 +75,15 @@ class RulerLayer(
 
     // Fingers
 
-    /** A new touch starts: no finger is on the ruler any more. */
-    fun startTouch() = gesture.release()
+    /** A new touch starts, or the stylus lands: a finger already there may be the palm. */
+    fun releaseFingers() = gesture.release()
 
-    /** A pointer lands. Returns whether it now belongs to the ruler. Only fingers do. */
-    fun land(event: MotionEvent, index: Int): Boolean {
+    /**
+     * A pointer lands. Returns whether it now belongs to the ruler. Only fingers do.
+     *
+     * @param isPenDown the finger may then be the palm: it has to land again to move the ruler
+     */
+    fun land(event: MotionEvent, index: Int, isPenDown: Boolean): Boolean {
         if (!ruler.isShown || event.getToolType(index) != MotionEvent.TOOL_TYPE_FINGER) return false
         val viewport = session.viewport
         return gesture.land(
@@ -87,18 +91,15 @@ class RulerLayer(
             viewport.xMmAt(event.getX(index)),
             viewport.yMmAt(event.getY(index)),
             handlePx(viewport.pixelsPerMm.toFloat()) / viewport.pixelsPerMm,
+            canHold = !isPenDown,
         )
     }
 
     fun lift(pointerId: Int) = gesture.lift(pointerId)
 
-    /**
-     * The pointers moved, and the pages with them. Returns whether the ruler changed.
-     *
-     * @param isWriting a finger on the ruler may then be the palm: it has to land again to move it
-     */
-    fun move(event: MotionEvent, isWriting: Boolean): Boolean {
-        if (!ruler.isShown || isWriting) {
+    /** The pointers moved, and the pages with them. Returns whether the ruler changed. */
+    fun move(event: MotionEvent): Boolean {
+        if (!ruler.isShown) {
             gesture.release()
             return false
         }

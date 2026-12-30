@@ -32,11 +32,18 @@ class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLay
 
     /** The stroke being drawn. */
     private var writing: Writing<K>? = null
+
+    /** A stylus that is down without drawing, because of where it landed. */
+    private var refusedPointerId: Int? = null
     private val waiting = WaitingStrokes<K>(ink)
     private var lastFinishMs = 0L
 
     /** The last time the wet layer had something to do after a stroke. */
     private var lastWorkMs: Long? = null
+
+    /** Whether the stylus is down, even if it was refused: a finger may then be the palm. */
+    val isPenDown: Boolean
+        get() = writing != null || refusedPointerId != null
 
     /** The wet layer's ID of the stroke being drawn. */
     val writingKey: K?
@@ -59,6 +66,16 @@ class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLay
         width: Int,
     ) {
         writing = Writing(key, pointerId, target, tool, color, width)
+    }
+
+    /** The stylus landed where it cannot draw. Until it is lifted, nothing must move under it. */
+    fun refuse(pointerId: Int) {
+        refusedPointerId = pointerId
+    }
+
+    /** A pointer is lifted, or all of them are gone if it is null. */
+    fun endRefusal(pointerId: Int? = null) {
+        if (pointerId == null || pointerId == refusedPointerId) refusedPointerId = null
     }
 
     /**
@@ -102,11 +119,11 @@ class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLay
     }
 
     /**
-     * Whether wet strokes are on screen. They do not follow the pages, which therefore must stay in
-     * place.
+     * Whether the pages must stay in place: the stylus is down, or wet strokes, which do not follow
+     * the pages, are on screen.
      */
     fun holdsPages(timeMs: Long): Boolean =
-        writing != null || (!waiting.isEmpty && timeMs - lastFinishMs < HAND_OVER_LIMIT_MS)
+        isPenDown || (!waiting.isEmpty && timeMs - lastFinishMs < HAND_OVER_LIMIT_MS)
 
     /**
      * Whether the strokes will never be handed over. Never while the pen is down: they rightly wait

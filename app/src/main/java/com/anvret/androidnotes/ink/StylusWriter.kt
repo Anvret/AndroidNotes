@@ -65,9 +65,9 @@ class StylusWriter(
     /** Called when the stylus lands on a page that is read-only. */
     var onReadOnlyPage: (() -> Unit)? = null
 
-    /** The pen is down and draws. */
-    val isWriting: Boolean
-        get() = strokes.writingKey != null
+    /** See [StrokeWriter.isPenDown]. */
+    val isPenDown: Boolean
+        get() = strokes.isPenDown
 
     /** See [StrokeWriter.holdsPages]. */
     fun holdsPages(timeMs: Long): Boolean = strokes.holdsPages(timeMs)
@@ -112,20 +112,27 @@ class StylusWriter(
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // The end of the last stroke never came.
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelStroke(event)
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    cancelStroke(event)
+                    strokes.endRefusal()
+                }
                 val isStylus = event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS
                 if (strokes.canStart(isStylus, isIgnored)) start(event, index)
             }
             MotionEvent.ACTION_MOVE -> extend(event)
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_POINTER_UP -> {
+                strokes.endRefusal(event.getPointerId(index))
                 if (event.getPointerId(index) != strokes.writingPointerId) return
                 predictor.record(event)
                 // The system took the stylus for something else.
                 if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancelStroke(event)
                 else finish(event)
             }
-            MotionEvent.ACTION_CANCEL -> cancelStroke(event)
+            MotionEvent.ACTION_CANCEL -> {
+                cancelStroke(event)
+                strokes.endRefusal()
+            }
         }
     }
 
@@ -146,7 +153,10 @@ class StylusWriter(
                 event.getX(index),
                 event.getY(index),
             )
-        if (!isDrawn) return
+        if (!isDrawn) {
+            strokes.refuse(event.getPointerId(index))
+            return
+        }
         val page = session.pages[pageIndex]
         val target = session.ink.target(page)
         if (target == null) {

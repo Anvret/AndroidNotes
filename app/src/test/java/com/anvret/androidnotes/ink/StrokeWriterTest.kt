@@ -80,6 +80,21 @@ class StrokeWriterTest {
     }
 
     @Test
+    fun `a refused pen holds the pages until it is lifted`() {
+        writer.refuse(pointerId = 3)
+        assertTrue(writer.isPenDown && writer.holdsPages(1_000))
+        writer.endRefusal(pointerId = 0)
+        assertTrue("only the palm was lifted", writer.isPenDown)
+        writer.endRefusal(pointerId = 3)
+        assertFalse(writer.isPenDown || writer.holdsPages(1_000))
+
+        writer.refuse(pointerId = 3)
+        writer.endRefusal()
+        assertFalse("the touch was cancelled", writer.isPenDown)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
     fun `the pages wait for the hand-over, but not for ever`() {
         start(1)
         assertTrue(writer.holdsPages(9_000))

@@ -189,11 +189,18 @@ class RulerGesture(private val ruler: Ruler) {
      * A finger lands. Returns whether it is on the ruler: it then belongs to it until it is lifted.
      *
      * @param handleMm the length of the handle at each end
+     * @param canHold false if the finger may be the palm: it then does nothing to the ruler
      */
-    fun land(id: Int, xMm: Double, yMm: Double, handleMm: Double): Boolean {
+    fun land(
+        id: Int,
+        xMm: Double,
+        yMm: Double,
+        handleMm: Double,
+        canHold: Boolean = true,
+    ): Boolean {
         if (!ruler.isShown || !ruler.contains(xMm, yMm)) return false
         // A third finger does nothing.
-        if (count == 2) return true
+        if (!canHold || count == 2) return true
         ids[count] = id
         xs[count] = xMm
         ys[count] = yMm
