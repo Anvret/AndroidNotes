@@ -11,11 +11,13 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val LOADED_AROUND = 2
 
 /**
- * An open notebook: its pages, which of them are loaded, and the part on screen. It outlives the
- * [InkCanvasView], which is created again when the tablet rotates. Main thread only.
+ * An open notebook: its pages, which of them are loaded, the part on screen and the undo history.
+ * It outlives the [InkCanvasView], which is created again when the tablet rotates. Main thread
+ * only.
  */
 class EditorSession {
     val viewport = Viewport()
+    val history = EditHistory()
 
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
     var toolSettings = ToolSettings()
@@ -34,7 +36,7 @@ class EditorSession {
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
 
     /** The page to scroll to as soon as it is in [pages]. */
-    private var pageToShow: UUID? = null
+    private var pageToShow: PageToShow? = null
 
     /**
      * Called after [pages] changed, or after [showPage] scrolled. Set by the view while it is on
@@ -60,17 +62,31 @@ class EditorSession {
     }
 
     /** Scrolls to a page, now or when it arrives: the list follows a page action a bit later. */
-    fun showPage(id: UUID) {
-        pageToShow = id
+    fun showPage(id: UUID) = show(PageToShow(id, Long.MIN_VALUE, evenOnScreen = true))
+
+    /**
+     * Like [showPage], but does not scroll if the page is already on screen. Waits for the version
+     * of the page saved at [updatedAt], or a newer one: undoing a move gives it another place.
+     */
+    fun revealPage(id: UUID, updatedAt: Long = Long.MIN_VALUE) =
+        show(PageToShow(id, updatedAt, evenOnScreen = false))
+
+    private fun show(page: PageToShow) {
+        pageToShow = page
         if (!scrollToPageToShow()) return
         onViewportChanged()
         onPagesChanged?.invoke()
     }
 
     private fun scrollToPageToShow(): Boolean {
-        val index = pages.indexOfFirst { it.id == pageToShow }
+        val target = pageToShow ?: return false
+        val index = pages.indexOfFirst {
+            it.id == target.id && it.updatedAt >= target.updatedAt
+        }
         if (index < 0) return false
         pageToShow = null
+        val isOnScreen = index in viewport.firstVisiblePage..viewport.lastVisiblePage
+        if (isOnScreen && !target.evenOnScreen) return false
         viewport.scrollToPage(index)
         onPageShown?.invoke()
         return true
@@ -87,4 +103,6 @@ class EditorSession {
             _currentPage.value = shownPage
         }
     }
+
+    private class PageToShow(val id: UUID, val updatedAt: Long, val evenOnScreen: Boolean)
 }

@@ -165,18 +165,16 @@ class RoomNotebookRepository(
         updateIfNoInk(page, changed) ?: throw PageActionException(Reason.PAGE_HAS_INK)
     }
 
-    override suspend fun applyPageEdit(edit: PageEdit) {
-        pageAction {
-            val page =
-                dao.page(edit.pageId)?.toModel() ?: throw PageActionException(Reason.PAGE_MISSING)
-            liveNotebook(page.notebookId)
-            var changed = edit.applyTo(page, now())
-            if (changed.orderKey != page.orderKey) {
-                val orderKey = orderKeys(page.notebookId).freeKeyFrom(changed.orderKey)
-                changed = changed.copy(orderKey = orderKey)
-            }
-            if (changed != page) update(page, changed)
+    override suspend fun applyPageEdit(edit: PageEdit): Page = pageAction {
+        val page =
+            dao.page(edit.pageId)?.toModel() ?: throw PageActionException(Reason.PAGE_MISSING)
+        liveNotebook(page.notebookId)
+        var changed = edit.applyTo(page, now())
+        if (changed.orderKey != page.orderKey) {
+            val orderKey = orderKeys(page.notebookId).freeKeyFrom(changed.orderKey)
+            changed = changed.copy(orderKey = orderKey)
         }
+        if (changed == page) page else update(page, changed).after
     }
 
     private suspend fun <T> pageAction(action: suspend () -> T): T =

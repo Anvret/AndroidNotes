@@ -171,7 +171,7 @@ class FakeNotebookRepository : NotebookRepository {
         return update(page, changed)
     }
 
-    override suspend fun applyPageEdit(edit: PageEdit) {
+    override suspend fun applyPageEdit(edit: PageEdit): Page {
         failIfAsked()
         val page =
             allPages.value.find { it.id == edit.pageId }
@@ -182,7 +182,7 @@ class FakeNotebookRepository : NotebookRepository {
             val orderKey = orderKeys(page.notebookId).freeKeyFrom(changed.orderKey)
             changed = changed.copy(orderKey = orderKey)
         }
-        if (changed != page) update(page, changed)
+        return if (changed == page) page else update(page, changed).after
     }
 
     private fun liveNotebook(id: UUID): Notebook =
