@@ -101,6 +101,7 @@ private fun OpenPageMenu(menu: PageMenuUiState, viewModel: NotebookViewModel) {
                         onInsertBefore = { ifOpen { viewModel.insertPageBefore(page.id) } },
                         onInsertAfter = { ifOpen { viewModel.insertPageAfter(page.id) } },
                         onDuplicate = { ifOpen { viewModel.duplicatePage(page.id) } },
+                        onExport = { ifOpen { viewModel.exportPage(page.id) } },
                         onDelete = { ifOpen { viewModel.deletePage(page.id) } },
                     )
                 }
@@ -132,6 +133,7 @@ private fun MenuEntries(
     onInsertBefore: () -> Unit,
     onInsertAfter: () -> Unit,
     onDuplicate: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Text(
@@ -155,6 +157,7 @@ private fun MenuEntries(
     MenuItem(R.drawable.ic_insert_before, R.string.page_menu_insert_before, onInsertBefore)
     MenuItem(R.drawable.ic_insert_after, R.string.page_menu_insert_after, onInsertAfter)
     MenuItem(R.drawable.ic_duplicate, R.string.page_menu_duplicate, onDuplicate)
+    MenuItem(R.drawable.ic_share, R.string.page_menu_export, onExport)
     HorizontalDivider()
     MenuItem(
         icon = R.drawable.ic_trash,

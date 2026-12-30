@@ -52,6 +52,8 @@ fun AppNavHost(container: AppContainer) {
                                 container.notebookRepository,
                                 container.settingsRepository,
                                 container.thumbnailRepository,
+                                container.notebookExporter,
+                                container.openNotebooks,
                             )
                         },
                     onOpenNotebook = { id ->
@@ -88,6 +90,7 @@ fun AppNavHost(container: AppContainer) {
                             container.toolSettingsRepository,
                             container.strokeRepository,
                             container.openNotebooks,
+                            container.notebookExporter,
                             container.deviceIdStore::get,
                         )
                     },

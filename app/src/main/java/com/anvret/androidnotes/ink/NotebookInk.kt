@@ -95,6 +95,11 @@ class NotebookInk(
     /** The ink of a page, or null if it is not loaded. */
     fun pageInk(pageId: UUID): PageInk? = loadedPages[pageId]?.ink
 
+    /** Waits until the page is read, and the strokes finished meanwhile are given to be saved. */
+    suspend fun awaitLoaded(pageId: UUID) {
+        loadedPages[pageId]?.loading?.join()
+    }
+
     // Loading
 
     /** Loads [pages] and unloads all the others. */

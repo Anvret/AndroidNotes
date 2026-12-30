@@ -3,14 +3,18 @@ package com.anvret.androidnotes.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.export.NotebookExporter
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.ui.export.PdfExport
+import com.anvret.androidnotes.ui.export.PdfExportUiState
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -21,7 +25,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -36,6 +42,8 @@ data class LibraryUiState(
     val error: LibraryError? = null,
     /** The page defaults of a new notebook come from here. */
     val settings: AppSettings = AppSettings(),
+    /** The PDF export of a notebook, or null if there is none. */
+    val export: PdfExportUiState? = null,
 )
 
 enum class LibraryError {
@@ -48,9 +56,14 @@ class LibraryViewModel(
     private val repository: NotebookRepository,
     private val settingsRepository: SettingsRepository,
     private val thumbnailRepository: ThumbnailRepository,
+    private val exporter: NotebookExporter,
+    private val openNotebooks: OpenNotebooks,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    private val export =
+        PdfExport(viewModelScope) { state -> _uiState.update { it.copy(export = state) } }
 
     private var loading: Job? = null
 
@@ -119,6 +132,19 @@ class LibraryViewModel(
 
     /** Moves the notebook to the trash. */
     fun deleteNotebook(id: UUID) = change(LibraryError.DELETE) { repository.deleteNotebook(id) }
+
+    /** Makes a PDF of the whole notebook, then shares it. */
+    fun exportNotebook(id: UUID) =
+        export.start(
+            flow {
+                // A notebook that was just left may still save its last strokes.
+                openNotebooks.awaitCleanup(id)
+                emitAll(exporter.export(id))
+            },
+        )
+
+    /** Cancels the export, or ends it once it is shared or its error is read. */
+    fun closeExport() = export.close()
 
     fun onErrorShown() = _uiState.update { it.copy(error = null) }
 

@@ -41,6 +41,7 @@ import com.anvret.androidnotes.R
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.ink.InkCanvasView
 import com.anvret.androidnotes.ui.CenteredMessage
+import com.anvret.androidnotes.ui.export.PdfExportDialog
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.pageColors
 
@@ -92,6 +93,13 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
             PageOverview(uiState, viewModel)
         }
     }
+    PageExport(uiState, viewModel)
+}
+
+@Composable
+private fun PageExport(uiState: State<NotebookUiState>, viewModel: NotebookViewModel) {
+    val export by remember(uiState) { derivedStateOf { uiState.value.export } }
+    PdfExportDialog(export, onClose = viewModel::closeExport)
 }
 
 @Composable
