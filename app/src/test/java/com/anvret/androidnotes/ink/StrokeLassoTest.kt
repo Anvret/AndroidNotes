@@ -11,6 +11,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
+import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ToolSettings
 import java.io.File
 import java.util.UUID
@@ -503,6 +504,64 @@ class StrokeLassoTest {
         val reopened = JournalStrokeRepository(folder.root).load(page).strokes
         assertEquals(2, reopened.count { it.deletedAt == null })
         assertEquals(4, reopened.size)
+    }
+
+    @Test
+    fun `a selection goes over the ruler as if it was not there`() {
+        val stroke = write(at = 40)
+        select()
+        showRuler(xMm = 60.0, yMm = 60.0)
+        drag(10f, 20f)
+        val moved = shown().single()
+        assertEquals(stroke.points.x(0) + 10_000, moved.points.x(0))
+        assertEquals(stroke.points.y(0) + 20_000, moved.points.y(0))
+    }
+
+    @Test
+    fun `a tap beside the ruler drops the selection of a button and leaves no ink`() {
+        write(at = 40)
+        selectWithButton()
+        showRuler(xMm = 60.0, yMm = 200.0)
+        // 2 mm from the edge: the dot snaps to it.
+        val x = 60f
+        val y = 200f - Ruler.WIDTH_MM.toFloat() / 2 - 2
+        assertEquals(Landing.TOOL_UNLESS_TAP, land(isOnSelection = false))
+        assertNull(session.selection.selected)
+        assertEquals(Tool.PEN, session.tools.tool.value)
+
+        val guide = RulerGuide()
+        val recorder = StrokeRecorder().apply { start(0f, 0f, 1.0, 0) }
+        assertTrue(guide.start(session.ruler, session.viewport, 0.5, x, y))
+        for (step in 0..2) {
+            guide.move(x + step * 0.5f, y + step)
+            recorder.add(guide.xPx, guide.yPx, step * 50L, 0.5f, 0f, 0f)
+        }
+        assertTrue(guide.isGuided)
+        assertTrue(recorder.isTap(slopPx = 3f, timeMs = 200))
+    }
+
+    @Test
+    fun `a stylus refused under the ruler drops that selection and leaves the buttons alone`() {
+        write(at = 40)
+        session.tools.mode = StylusButtonMode.PRESS
+        selectWithButton()
+        showRuler(xMm = 60.0, yMm = 200.0)
+        land(isOnSelection = false)
+        assertNull(session.selection.selected)
+        assertFalse(RulerGuide().start(session.ruler, session.viewport, 0.5, 60f, 200f))
+
+        // No gesture started, so its end does not use a press made meanwhile.
+        session.tools.updateButtons(eraser = true, lasso = false)
+        session.tools.updateButtons(eraser = false, lasso = false)
+        session.tools.endGesture(isInterrupted = false)
+        assertEquals(Tool.ERASER, session.tools.tool.value)
+    }
+
+    /** Horizontal, with its center at a place of the first page. */
+    private fun showRuler(xMm: Double, yMm: Double) {
+        session.showRuler(true)
+        val layout = session.viewport.layout
+        session.ruler.moveTo(layout.leftMm(0) + xMm, layout.topMm(0) + yMm)
     }
 
     private fun journal(page: Page): List<StrokeEdit> {

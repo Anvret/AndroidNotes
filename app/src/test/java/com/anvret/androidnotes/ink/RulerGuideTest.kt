@@ -187,6 +187,26 @@ class RulerGuideTest {
     }
 
     @Test
+    fun `a stroke is guided once the ruler held a real point, and stays so`() {
+        start(0.0, 20.0)
+        move(0.0, 15.0)
+        guide.mark()
+        move(0.0, 5.0)
+        guide.rewind()
+        assertFalse("only predicted", guide.isGuided)
+        move(1.0, 5.0)
+        move(1.0, 20.0)
+        assertTrue(guide.isGuided)
+
+        start(0.0, 20.0)
+        move(0.0, 20.0)
+        assertFalse("another stroke", guide.isGuided)
+        start(0.0, EDGE + 1)
+        move(0.0, EDGE + 1)
+        assertTrue("snapped at its start", guide.isGuided)
+    }
+
+    @Test
     fun `the ruler of the start is used until the end`() {
         start(0.0, EDGE + 1)
         val before = move(10.0, 0.0)
