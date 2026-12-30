@@ -232,7 +232,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
   strokes, which shares the tiles they do not touch, and those strokes alone, drawn at a distance.
   Both come from `InkPainter`, like all dry ink. `PageScene` shows them in place of the page from
-  the first move until the tiles of the page show its result, always in one frame. While they are lifted, the strokes are above the others. They serve again for the next move.
+  the first move until the tiles of the page show its result, always in one frame. The
+  `SelectionPosition`, the same object from move to move, tells where they are. While they are lifted, the strokes are above the others. They serve again for the next move.
 - **Bar of the selection** (`SelectionBar`): the canvas tells the place of the frame at each draw,
   and only the placement phase of the bar reads it. It is hidden during a move.
 - **Tiles while erasing**: only those on screen are drawn again, neither those around nor the

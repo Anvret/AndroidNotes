@@ -214,8 +214,8 @@ class DryLayer(private val requestFrame: () -> Unit) {
             val strokesPlace =
                 Place(
                     parts.strokes.tiles,
-                    left + selected.liftedXMm * scale,
-                    top + selected.liftedYMm * scale,
+                    left + selected.lifted.xMm * scale,
+                    top + selected.lifted.yMm * scale,
                     viewWidth,
                     viewHeight,
                 )
@@ -234,7 +234,8 @@ class DryLayer(private val requestFrame: () -> Unit) {
         }
         requestTiles(page, place, around = if (isMoving) 0 else 1)
 
-        val isPageReady = page.preview.isDrawn && place.all { it.isDrawn }
+        // No tile is drawn during a zoom: then the preview is all that a page shows.
+        val isPageReady = page.preview.isDrawn && (isZooming || place.all { it.isDrawn })
         val view = scene.update(selected, isPageReady, arePartsReady)
         for (layer in view.layers) {
             val isPage = layer.ink === page

@@ -118,8 +118,8 @@ class StrokeLassoTest {
         drag(-3f, 5f)
         val selected = checkNotNull(session.selection.selected)
         assertSame(lifted, selected.lifted)
-        assertEquals(7f, selected.liftedXMm, 0f)
-        assertEquals(25f, selected.liftedYMm, 0f)
+        assertEquals(7f, selected.lifted.xMm, 0f)
+        assertEquals(25f, selected.lifted.yMm, 0f)
         // What stays in place is the page without the selected strokes, before and after.
         assertEquals(emptyList<PageStroke>(), lifted.base.strokes.filter { it.isShown })
     }
@@ -134,11 +134,11 @@ class StrokeLassoTest {
         lasso.moveTo(60f, 70f)
         val selected = checkNotNull(session.selection.selected)
         assertTrue(selected.isMoving)
-        assertEquals(10f, selected.liftedXMm, 0f)
-        assertEquals(30f, selected.liftedYMm, 0f)
+        assertEquals(10f, selected.lifted.xMm, 0f)
+        assertEquals(30f, selected.lifted.yMm, 0f)
         assertEquals(listOf(stroke), storage.strokes[page.id])
         lasso.moveTo(51f, 40f)
-        assertEquals("no slop once it moves", 1f, selected.liftedXMm, 0f)
+        assertEquals("no slop once it moves", 1f, selected.lifted.xMm, 0f)
     }
 
     @Test
@@ -173,7 +173,7 @@ class StrokeLassoTest {
             assertEquals(listOf(stroke), storage.strokes[page.id])
             val selected = checkNotNull(session.selection.selected)
             assertFalse(selected.isMoving)
-            assertEquals(0f, selected.liftedXMm, 0f)
+            assertEquals(0f, selected.lifted.xMm, 0f)
         }
     }
 
@@ -285,7 +285,7 @@ class StrokeLassoTest {
         undo()
         val selected = checkNotNull(session.selection.selected)
         assertTrue(selected.isMoving)
-        assertEquals(10f, selected.liftedXMm, 0f)
+        assertEquals(10f, selected.lifted.xMm, 0f)
         assertEquals(emptyList<PageStroke>(), selected.lifted.base.strokes.filter { it.isShown })
         lasso.lift(PEN, 60f, 70f, isCanceled = false)
 

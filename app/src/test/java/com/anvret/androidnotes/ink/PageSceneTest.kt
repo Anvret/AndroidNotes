@@ -100,6 +100,82 @@ class PageSceneTest {
     }
 
     @Test
+    fun `the same selection can be dragged again and again`() {
+        moveA()
+        for (cm in 2..4) {
+            // Late for the second drag, ready for the third.
+            if (cm == 3) frame(drawn = true)
+            session.selection.moveTo(5_000, 0)
+            assertEquals(setOf(b at 0, a at cm * 10 - 5), frame())
+            session.selection.moveTo(10_000, 0)
+            assertEquals(setOf(b at 0, a at cm * 10), frame())
+            session.selection.finishMove()
+            assertEquals(setOf(b at 0, a at cm * 10), frame())
+        }
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `the strokes are held where they were dropped, even without a frame there`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.moveTo(10_000, 0)
+        frame()
+        session.selection.moveTo(30_000, 0)
+        session.selection.finishMove()
+        assertEquals(setOf(b at 0, a at 30), frame())
+    }
+
+    @Test
+    fun `so are they when another edit came during the move`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.moveTo(10_000, 0)
+        frame()
+        val c = write(at = 120)
+        frame()
+        session.selection.moveTo(30_000, 0)
+        session.selection.finishMove()
+        assertEquals(setOf(b at 0, a at 30, c at 0), frame())
+        session.selection.moveTo(5_000, 0)
+        val d = write(at = 140)
+        assertEquals("before its parts", setOf(b, a, c, d), frame().map { it.id }.toSet())
+    }
+
+    @Test
+    fun `a late drawing does not erase a stroke from what is held`() {
+        frame(drawn = true)
+        val pictures = listOf(scene.page.preview, scene.page.tiles.tile(0, 0))
+        val requests = pictures.map { it.request(ink) }
+        requests.forEach { it.begin() }
+        val c = write(at = 120)
+        scene.follow(ink)
+        pictures.forEach { it.follow(ink) }
+        assertEquals(setOf(a at 0, b at 0, c at 0), frame())
+
+        select(a)
+        session.selection.moveTo(10_000, 0)
+        session.selection.finishMove()
+        frame()
+        for (request in requests) request.picture.deliver(request, setOf(a, b))
+        assertEquals(setOf(a at 0, b at 0, c at 0), frame())
+    }
+
+    @Test
+    fun `a stroke written after a very large move shows at once`() {
+        val many = List(150) { write(at = 5 + it) }
+        frame(drawn = true)
+        session.selection.select(page, ink.strokes.filter { it.stroke.id in many })
+        session.selection.moveTo(10_000, 0)
+        session.selection.finishMove()
+        frame()
+        val c = write(at = 120)
+        assertEquals((many + a + b + c).map { it at 0 }.toSet(), frame())
+    }
+
+    @Test
     fun `a stroke deleted then restored just after a move shows once`() {
         moveA()
         assertTrue(session.ink.delete(page.id, ink.strokes.filter { it.stroke.id == b }))

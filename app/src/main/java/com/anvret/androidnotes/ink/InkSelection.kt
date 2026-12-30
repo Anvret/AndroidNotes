@@ -9,10 +9,43 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
+ * How far a selection is from where it was made, in micrometers: where it is on screen now. It is
+ * the same object from move to move, although each one makes new strokes, and whatever happens to
+ * the rest of the page.
+ */
+class SelectionPosition internal constructor() {
+    var x = 0
+        private set
+
+    var y = 0
+        private set
+
+    internal fun set(x: Int, y: Int) {
+        this.x = x
+        this.y = y
+    }
+}
+
+/**
  * The ink of a page in two parts, so that a move draws none of it again: what stays in place, and
  * the strokes that move. [strokes] are where they were when they were lifted.
  */
-class LiftedInk internal constructor(ink: PageInk, ids: Set<UUID>) {
+class LiftedInk
+internal constructor(
+    ink: PageInk,
+    ids: Set<UUID>,
+    val position: SelectionPosition,
+    // The [position] of [strokes].
+    private val startX: Int,
+    private val startY: Int,
+) {
+    // From [strokes] to where they are on screen, in millimeters.
+    val xMm: Float
+        get() = (position.x - startX) / MICROMETERS_PER_MM
+
+    val yMm: Float
+        get() = (position.y - startY) / MICROMETERS_PER_MM
+
     val base: PageInk = ink.filter { it.stroke.id !in ids }
     val strokes: PageInk = ink.filter { it.stroke.id in ids }
 
@@ -41,10 +74,14 @@ internal constructor(
     /** The ink of the page they were taken from. */
     val ink: PageInk,
     val lifted: LiftedInk,
-    // How far they are from [lifted], in micrometers, without the move in progress.
+    // Their position without the move in progress.
     internal val savedX: Int,
     internal val savedY: Int,
 ) {
+    init {
+        lifted.position.set(savedX, savedY)
+    }
+
     internal val ids: Set<UUID> = strokes.mapTo(HashSet()) { it.stroke.id }
     private val limits = MoveLimits.of(strokes, pageSize)
 
@@ -62,27 +99,26 @@ internal constructor(
     var moveY = 0
         private set
 
-    // From [lifted] to where they are on screen, in millimeters.
-    val liftedXMm: Float
-        get() = (savedX + moveX) / MICROMETERS_PER_MM
-
-    val liftedYMm: Float
-        get() = (savedY + moveY) / MICROMETERS_PER_MM
-
     /** Other strokes, which look like [lifted] once moved this far. */
     internal fun with(strokes: List<PageStroke>, ink: PageInk, savedX: Int, savedY: Int) =
         SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY)
+
+    /** The same selection, but [lifted] is not what the page shows any more. */
+    internal fun liftedAgain(strokes: List<PageStroke>, ink: PageInk, savedX: Int, savedY: Int) =
+        selectionOf(pageId, pageSize, strokes, ink, lifted.position, savedX, savedY)
 
     internal fun moveTo(dx: Int, dy: Int) {
         isMoving = true
         moveX = limits.clampX(dx)
         moveY = limits.clampY(dy)
+        lifted.position.set(savedX + moveX, savedY + moveY)
     }
 
     internal fun stopMoving() {
         isMoving = false
         moveX = 0
         moveY = 0
+        lifted.position.set(savedX, savedY)
     }
 }
 
@@ -146,7 +182,7 @@ class InkSelection(private val ink: NotebookInk) {
             pageInk.origin === selected.ink.origin && pageInk.version == selected.ink.version
         val followed =
             if (isSame) selected.with(strokes, pageInk, selected.savedX, selected.savedY)
-            else selectionOf(selected.pageId, selected.pageSize, strokes, pageInk)
+            else selected.liftedAgain(strokes, pageInk, selected.savedX, selected.savedY)
         if (selected.isMoving) followed.moveTo(selected.moveX, selected.moveY)
         set(followed)
     }
@@ -169,12 +205,11 @@ class InkSelection(private val ink: NotebookInk) {
         val pageInk = checkNotNull(ink.pageInk(selected.pageId))
         // The strokes that were wet when they were lifted are not among those lifted.
         val canKeepLifted = selected.strokes.all { it.isShown }
+        val x = selected.savedX + dx
+        val y = selected.savedY + dy
         set(
-            if (canKeepLifted) {
-                selected.with(copies, pageInk, selected.savedX + dx, selected.savedY + dy)
-            } else {
-                selectionOf(selected.pageId, selected.pageSize, copies, pageInk)
-            },
+            if (canKeepLifted) selected.with(copies, pageInk, x, y)
+            else selected.liftedAgain(copies, pageInk, x, y),
         )
     }
 
@@ -221,7 +256,11 @@ private fun selectionOf(
     pageSize: PageSize,
     strokes: List<PageStroke>,
     ink: PageInk,
+    position: SelectionPosition = SelectionPosition(),
+    savedX: Int = 0,
+    savedY: Int = 0,
 ): SelectedStrokes {
     val ids = strokes.mapTo(HashSet()) { it.stroke.id }
-    return SelectedStrokes(pageId, pageSize, strokes, ink, LiftedInk(ink, ids), 0, 0)
+    val lifted = LiftedInk(ink, ids, position, savedX, savedY)
+    return SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY)
 }

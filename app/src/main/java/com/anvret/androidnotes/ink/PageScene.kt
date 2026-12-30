@@ -1,7 +1,5 @@
 package com.anvret.androidnotes.ink
 
-import java.util.UUID
-
 /** The pictures of the ink of a page, or of a part of it that can go past its edges. */
 class InkPictures<B : Any>(
     val area: MmBox,
@@ -31,6 +29,20 @@ class InkPictures<B : Any>(
         source = null
     }
 
+    /**
+     * From now on they stay as they are, on screen, and nothing [follow][Picture.follow]s the ink
+     * for them any more. A late drawing would erase the strokes that they miss.
+     */
+    fun freeze() {
+        freeze(preview)
+        tiles.forEach { freeze(it) }
+    }
+
+    private fun freeze(picture: Picture<B>) {
+        picture.cancelRequest()
+        if (picture.isDrawn) picture.follow(latestInk)
+    }
+
     /** A tile, taken from the [source] if it is not drawn yet and that one is still right. */
     fun tile(column: Int, row: Int): Picture<B> {
         val tile = tiles.tile(column, row)
@@ -47,32 +59,14 @@ class SelectionParts<B : Any>(area: MmBox, pixelsPerMm: Float, selected: Selecte
     val source: LiftedInk = selected.lifted
     val base = InkPictures<B>(area, source.base, pixelsPerMm)
     val strokes = InkPictures<B>(source.bounds, source.strokes, pixelsPerMm)
-    val ids: Set<UUID> = selected.ids
 
-    /** The ink of the page they are equal to. */
-    var version = 0
-        private set
-
-    // From where the strokes were lifted to where they are, in millimeters.
-    private var savedX = 0
-    private var savedY = 0
-    private var xMm = 0f
-    private var yMm = 0f
-
-    /** Other strokes may have changed since, but these are still the selection. */
-    fun moveWith(selected: SelectedStrokes) {
-        if (selected.lifted === source) {
-            version = selected.ink.version
-            savedX = selected.savedX
-            savedY = selected.savedY
-        }
-        xMm = (savedX + selected.moveX) / MICROMETERS_PER_MM
-        yMm = (savedY + selected.moveY) / MICROMETERS_PER_MM
-    }
+    /** The ink of the page they were lifted from. A move does not count: they show it too. */
+    val version: Int = selected.ink.version
 
     fun baseLayer() = SceneLayer(base, 0f, 0f)
 
-    fun strokesLayer() = SceneLayer(strokes, xMm, yMm)
+    /** Where the strokes are now, even if no frame showed them there yet. */
+    fun strokesLayer() = SceneLayer(strokes, source.xMm, source.yMm)
 }
 
 /** Pictures as they are now, at a distance of their place on the page. A zoom keeps them. */
@@ -132,7 +126,10 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
     fun follow(ink: PageInk) {
         if (ink === page.latestInk) return
         if (ink.hasReplacedSince(page.latestInk.version)) {
-            if (isOnScreen && held == null) held = shown?.view() ?: page.view()
+            if (isOnScreen && held == null) {
+                page.freeze()
+                held = shown?.view() ?: page.view()
+            }
             // The tiles on screen must not change one by one.
             page = InkPictures(area, ink, pixelsPerMm, source = page)
         }
@@ -162,13 +159,10 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
     ): SceneView<B> {
         isOnScreen = true
         if (isPageReady) page.forgetSource()
-        val parts = parts
-        if (selected != null) parts?.moveWith(selected)
         if (selected?.isMoving == true) {
             if (arePartsReady) shown = parts
-            val moving = shown?.takeIf { it.ids == selected.ids }
+            val moving = shown?.takeIf { it.source.position === selected.lifted.position }
             if (moving != null) {
-                moving.moveWith(selected)
                 held = null
                 return moving.view()
             }
