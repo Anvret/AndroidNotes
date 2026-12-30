@@ -26,22 +26,32 @@ data class InputPoint(
  * a page can hold thousands of strokes: read them with [x], [y] and [t] in loops, since [get]
  * allocates an [InputPoint].
  *
- * The constructor copies the arrays, which must all have the same size.
+ * The public constructor copies the arrays, which must all have the same size.
  */
-class StrokePoints(
-    x: IntArray,
-    y: IntArray,
-    t: IntArray,
-    pressure: FloatArray? = null,
-    tilt: FloatArray? = null,
-    orientation: FloatArray? = null,
+class StrokePoints
+private constructor(
+    private val pressures: FloatArray?,
+    private val tilts: FloatArray?,
+    private val orientations: FloatArray?,
+    private val xs: IntArray,
+    private val ys: IntArray,
+    private val ts: IntArray,
 ) {
-    private val xs = x.copyOf()
-    private val ys = y.copyOf()
-    private val ts = t.copyOf()
-    private val pressures = pressure?.copyOf()
-    private val tilts = tilt?.copyOf()
-    private val orientations = orientation?.copyOf()
+    constructor(
+        x: IntArray,
+        y: IntArray,
+        t: IntArray,
+        pressure: FloatArray? = null,
+        tilt: FloatArray? = null,
+        orientation: FloatArray? = null,
+    ) : this(
+        pressures = pressure?.copyOf(),
+        tilts = tilt?.copyOf(),
+        orientations = orientation?.copyOf(),
+        xs = x.copyOf(),
+        ys = y.copyOf(),
+        ts = t.copyOf(),
+    )
 
     init {
         require(
@@ -87,14 +97,11 @@ class StrokePoints(
 
     /** The same points, all moved by this distance in micrometers. */
     fun movedBy(dx: Int, dy: Int): StrokePoints =
-        StrokePoints(
-            IntArray(size) { xs[it] + dx },
-            IntArray(size) { ys[it] + dy },
-            ts,
-            pressures,
-            tilts,
-            orientations,
-        )
+        with(IntArray(size) { xs[it] + dx }, IntArray(size) { ys[it] + dy })
+
+    /** Other places for the same samples. Nothing is copied: what they share never changes. */
+    private fun with(xs: IntArray, ys: IntArray, orientations: FloatArray? = this.orientations) =
+        StrokePoints(pressures, tilts, orientations, xs, ys, ts)
 
     /**
      * The same points after [change], which is in micrometers. The stylus turns with them; its tilt
@@ -103,12 +110,9 @@ class StrokePoints(
     fun changedBy(change: Similarity): StrokePoints {
         if (change.isMove) return movedBy(change.x.roundToInt(), change.y.roundToInt())
         val turn = change.radians
-        return StrokePoints(
+        return with(
             IntArray(size) { change.mapX(xs[it].toDouble(), ys[it].toDouble()).roundToInt() },
             IntArray(size) { change.mapY(xs[it].toDouble(), ys[it].toDouble()).roundToInt() },
-            ts,
-            pressures,
-            tilts,
             orientations?.let { old -> FloatArray(size) { turned(old[it], turn) } },
         )
     }

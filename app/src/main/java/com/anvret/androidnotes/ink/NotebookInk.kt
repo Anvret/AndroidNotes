@@ -463,9 +463,8 @@ class NotebookInk(
     private fun editable(pageId: UUID, strokes: List<PageStroke>): List<Stroke>? {
         val ink = pageInk(pageId) ?: return null
         if (ink.readOnly != null || strokes.isEmpty()) return null
-        val byId = ink.strokes.associateBy { it.stroke.id }
-        val current = strokes.mapNotNull { byId[it.stroke.id]?.stroke }
-        return current.takeIf { it.size == strokes.size && it.all { s -> s.deletedAt == null } }
+        val current = ink.find(strokes.map { it.stroke.id })?.map { it.stroke }
+        return current?.takeIf { it.all { stroke -> stroke.deletedAt == null } }
     }
 
     /** Returns the strokes [added], as the page now has them. */
@@ -480,8 +479,8 @@ class NotebookInk(
         save(page, StrokeEdit(added = added, deletionChanges = changes))
         val edit = InkEdit(page, added = added.map { it.id }, deleted = deleted.map { it.id })
         scope.launch { history.perform { edit } }
-        val byId = checkNotNull(pageInk(pageId)).strokes.associateBy { it.stroke.id }
-        return added.map { byId.getValue(it.id) }
+        if (added.isEmpty()) return emptyList()
+        return checkNotNull(pageInk(pageId)?.find(added.map { it.id }))
     }
 
     // Undo and redo
