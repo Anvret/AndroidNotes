@@ -144,6 +144,10 @@
     <string name="settings_new_notebooks">Nouveaux carnets</string>
     <string name="settings_default_format">Format par défaut</string>
     <string name="settings_default_background">Fond de page par défaut</string>
+    <string name="settings_export">Export en PDF</string>
+    <string name="settings_pdf_strokes">Tracé des traits</string>
+    <string name="pdf_strokes_outline">Contour exact</string>
+    <string name="pdf_strokes_line">Ligne simple</string>
     <string name="settings_load_error">Impossible de lire les paramètres</string>
     <string name="settings_save_error">Le paramètre n\'a pas pu être enregistré. Vérifiez l\'espace disponible.</string>
 </resources>
