@@ -9,8 +9,8 @@ import com.anvret.androidnotes.model.StrokeTool
  */
 fun interface StrokeHitTest {
     /**
-     * Whether [area], which is not empty, touches the ink of [shape]. Must not allocate. Main
-     * thread only.
+     * Whether [area], which is not empty, touches the ink of [shape]. Must not allocate. One thread
+     * at a time.
      */
     fun touches(shape: StrokeShape, area: TipArea): Boolean
 

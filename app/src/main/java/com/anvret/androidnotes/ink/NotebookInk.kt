@@ -385,6 +385,44 @@ class NotebookInk(
         }
     }
 
+    /**
+     * Deletes the stroke [scribbleId], just finished on [page], with all those it touches: one edit
+     * and one record, apart from those of the stroke itself. So the first undo brings back
+     * everything, the scribble included, and the next one removes the scribble.
+     *
+     * What it touches is searched off the main thread. The history waits: an undo asked meanwhile
+     * undoes the erasure. The scribble stays ordinary ink if it touches nothing, or if its page is
+     * still being read: what it covers is not on screen yet.
+     *
+     * @param findTouched on a worker, gives the IDs of the strokes of the page that are touched
+     */
+    fun eraseScribble(page: Page, scribbleId: UUID, findTouched: (PageInk) -> Set<UUID>) {
+        // As it is now: strokes written during the search are above the scribble.
+        val covered = pageInk(page.id) ?: return
+        scope.launch {
+            history.perform {
+                val touchedIds = withContext(computing) { findTouched(covered) } - scribbleId
+                deleteTouched(page, scribbleId, touchedIds)
+            }
+        }
+    }
+
+    /** Null if nothing was deleted. */
+    private fun deleteTouched(page: Page, scribbleId: UUID, touchedIds: Set<UUID>): InkEdit? {
+        // Unloaded or damaged meanwhile: nothing is deleted that is not on screen.
+        val ink = pageInk(page.id)
+        if (ink == null || ink.readOnly != null) return null
+        // The eraser may have been there meanwhile.
+        val left = ink.strokes.map { it.stroke }.filter { it.deletedAt == null }
+        val touched = left.filter { it.id in touchedIds }
+        if (touched.isEmpty()) return null
+        val deleted = touched + left.filter { it.id == scribbleId }
+        val time = now()
+        val changes = deleted.map { DeletionChange(it.withDeletedAt(time, time)) }
+        save(page, StrokeEdit(deletionChanges = changes))
+        return InkEdit(page, deleted = deleted.map { it.id })
+    }
+
     // Undo and redo
 
     /** See the other [apply]. */

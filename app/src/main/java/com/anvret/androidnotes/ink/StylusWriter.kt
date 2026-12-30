@@ -36,7 +36,8 @@ class StylusWriter(
     private var predictor = MotionEventPredictor.newInstance(parent)
     private val recorder = StrokeRecorder()
 
-    private val strokes = StrokeWriter(session.ink, this)
+    private val scribbles = ScribbleEraser(session, ::InkHitTest)
+    private val strokes = StrokeWriter(session.ink, this, scribbles::onStrokeFinished)
     private val eraser = StylusEraser(parent, session)
 
     /** Asked too early when the palm was there first: Android then only takes it from a move. */

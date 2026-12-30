@@ -255,6 +255,7 @@ class NotebookViewModel(
     private suspend fun followSettings() {
         try {
             settingsRepository.settings.collect { settings ->
+                session.scribbleToErase = settings.scribbleToErase
                 updateToolbar {
                     it.copy(
                         showRulerButton = settings.showRulerButton,
