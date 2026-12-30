@@ -29,6 +29,8 @@ private constructor(
     private val changes: List<Change>,
     /** The oldest version [changes] can be counted from. */
     private val changesFrom: Int,
+    /** The last changes of the edits that only add or only delete, see [addedAloneSince]. */
+    private val aloneChanges: List<Change>,
     private val lastOrderKey: FractionalIndex?,
 ) {
     constructor(
@@ -43,6 +45,7 @@ private constructor(
         version = 0,
         changes = emptyList(),
         changesFrom = 0,
+        aloneChanges = emptyList(),
         lastOrderKey = content.strokes.maxOfOrNull { it.orderKey },
     )
 
@@ -102,6 +105,7 @@ private constructor(
             version = 0,
             changes = emptyList(),
             changesFrom = 0,
+            aloneChanges = emptyList(),
             lastOrderKey = lastOrderKey,
         )
 
@@ -120,21 +124,32 @@ private constructor(
 
     private fun changed(strokes: List<PageStroke>, toggled: List<PageStroke>): PageInk {
         val newVersion = if (toggled.isEmpty()) version else version + 1
-        val all = changes + toggled.map { Change(newVersion, it) }
-        val dropped = all.size - MAX_CHANGES
-        // A version is forgotten entirely, or not at all.
-        val from = if (dropped > 0) all[dropped - 1].version else changesFrom
+        val new = toggled.map { Change(newVersion, it) }
+        val all = changes + new
+        val from = lastForgotten(all) ?: changesFrom
+        val isAlone = toggled.all { it.isShown } || toggled.none { it.isShown }
+        val allAlone = if (isAlone) aloneChanges + new else aloneChanges
+        val aloneFrom = lastForgotten(allAlone)
         return PageInk(
             strokes = strokes,
             readOnly = readOnly,
             origin = origin,
             version = newVersion,
-            changes = if (dropped > 0) all.filter { it.version > from } else all,
+            changes = all.filter { it.version > from },
             changesFrom = from,
+            aloneChanges =
+                if (aloneFrom == null) allAlone else allAlone.filter { it.version > aloneFrom },
             lastOrderKey =
                 listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull(),
         )
     }
+
+    /**
+     * The last version to forget when there are too many changes, or null. A version is forgotten
+     * entirely, or not at all.
+     */
+    private fun lastForgotten(changes: List<Change>): Int? =
+        changes.getOrNull(changes.size - MAX_CHANGES - 1)?.version
 
     /**
      * What appeared and disappeared in [area] since [version], or null if that is forgotten. A
@@ -158,33 +173,27 @@ private constructor(
      * forgotten: then an old picture cannot be completed, it must be replaced.
      */
     fun hasReplacedSince(version: Int): Boolean =
-        version < changesFrom || replacingVersions(version).isNotEmpty()
+        version < changesFrom ||
+            changes
+                .filter { it.version > version }
+                .groupBy { it.version }
+                .values
+                .any { edit -> edit.any { it.stroke.isShown } && !edit.all { it.stroke.isShown } }
 
     /**
      * The strokes added since [version] by edits that only add, in drawing order. Those deleted
      * since are left out, unless they were replaced by others, and so are those deleted then
-     * restored: they were there.
+     * restored: they were there. An edit that replaces many strokes does not make it forget them.
      */
     fun addedAloneSince(version: Int): List<PageStroke> {
-        if (version >= this.version || version < changesFrom) return emptyList()
-        val replacing = replacingVersions(version)
         val changed = LinkedHashMap<UUID, PageStroke>()
-        for (change in changes) {
-            if (change.version <= version || change.version in replacing) continue
+        for (change in aloneChanges) {
+            if (change.version <= version) continue
             val id = change.stroke.stroke.id
             if (changed.remove(id) == null) changed[id] = change.stroke
         }
         return changed.values.filter { it.isShown }.sortedWith(PageStroke.DRAWING_ORDER)
     }
-
-    private fun replacingVersions(since: Int): Set<Int> =
-        changes
-            .filter { it.version > since }
-            .groupBy { it.version }
-            .filterValues { edit ->
-                edit.any { it.stroke.isShown } && !edit.all { it.stroke.isShown }
-            }
-            .keys
 }
 
 /** What a part of a page shows now and did not show before. */
