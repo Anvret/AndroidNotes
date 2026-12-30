@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -50,6 +51,8 @@ class PdfExport(
             try {
                 steps.collect { show(it.toUiState()) }
             } catch (e: IOException) {
+                // A write that fails after a cancel: nobody waits for it any more.
+                ensureActive()
                 show(e.toUiState())
             }
         }
