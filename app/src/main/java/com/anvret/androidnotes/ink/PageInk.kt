@@ -90,6 +90,21 @@ private constructor(
         return changed(result, toggled + added.filter { it.isShown })
     }
 
+    /**
+     * Only the strokes that [keep] accepts, as if they were the ink of another page: its pictures
+     * have nothing to do with those of this one.
+     */
+    fun filter(keep: (PageStroke) -> Boolean): PageInk =
+        PageInk(
+            strokes = strokes.filter(keep),
+            readOnly = readOnly,
+            origin = Any(),
+            version = 0,
+            changes = emptyList(),
+            changesFrom = 0,
+            lastOrderKey = lastOrderKey,
+        )
+
     /** The page once the wet layer has given back the strokes [ids]. */
     fun dried(ids: Set<UUID>): PageInk {
         val dried = ArrayList<PageStroke>()

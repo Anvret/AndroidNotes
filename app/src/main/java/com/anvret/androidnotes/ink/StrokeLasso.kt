@@ -1,0 +1,176 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.model.Page
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+private const val NO_POINTER = -1
+
+/** Between two points of the loop. */
+private const val LOOP_STEP_PX = 2f
+
+/** The distances of the gestures of the lasso, in pixels. */
+class LassoSizes(
+    /** See [SelectionFrame]. */
+    val framePadding: Float,
+    val minGrab: Float,
+    /** Before the selection follows the stylus. */
+    val moveSlop: Float,
+    /** A smaller loop is a tap. */
+    val tapSlop: Float,
+)
+
+/**
+ * The gestures of the lasso. The stylus that lands in the [frame] of the selection moves it;
+ * anywhere else, it drops the selection and draws a [loop], which selects strokes once the stylus
+ * is up. A tap selects nothing. Without Android, to test it. Main thread only.
+ *
+ * A move of the stylus allocates nothing, and is only saved at the end.
+ */
+class StrokeLasso(
+    private val session: EditorSession,
+    private val hitTest: StrokeHitTest,
+    private val sizes: LassoSizes,
+) {
+    private val selection = session.selection
+    private val preparations = HitPreparations(session, hitTest)
+
+    /** Of the gesture in progress. Without a gesture, no pointer has this ID. */
+    var pointerId = NO_POINTER
+        private set
+
+    /** The page where the loop is drawn, or null. */
+    var loopPage: Page? = null
+        private set
+
+    val loop = LassoLoop()
+    val frame = SelectionFrame(session, sizes.framePadding, sizes.minGrab)
+
+    // Where the stylus grabbed the selection: on its page, in micrometers, and on screen.
+    private var grabX = 0
+    private var grabY = 0
+    private var grabXPx = 0f
+    private var grabYPx = 0f
+
+    val isActive: Boolean
+        get() = pointerId != NO_POINTER
+
+    /**
+     * Gets the pages on screen ready, see [HitPreparations.prepare]. To call while it is chosen.
+     */
+    fun prepare() {
+        if (!isActive) preparations.prepare()
+    }
+
+    /** The lasso is not chosen any more, or the view goes away. */
+    fun cancelPreparation() = preparations.cancel()
+
+    /**
+     * The stylus lands. Returns false if it is on a page that cannot be written on: nothing starts.
+     */
+    fun start(pointerId: Int, xPx: Float, yPx: Float): Boolean {
+        cancel()
+        if (!xPx.isFinite() || !yPx.isFinite()) return true
+        if (frame.update() && frame.contains(xPx, yPx)) {
+            val index = session.visiblePageIndex(checkNotNull(selection.selected).pageId)
+            grabX = pageX(index, xPx)
+            grabY = pageY(index, yPx)
+            grabXPx = xPx
+            grabYPx = yPx
+            this.pointerId = pointerId
+            return true
+        }
+        selection.clear()
+        val index = session.viewport.pageAt(xPx, yPx)
+        if (index == PageLayout.NO_PAGE) return true
+        val page = session.pages[index]
+        if (session.ink.target(page) == null) return false
+        loopPage = page
+        loop.start(LOOP_STEP_PX / session.viewport.pixelsPerMm.toFloat())
+        this.pointerId = pointerId
+        addPoint(xPx, yPx)
+        return true
+    }
+
+    /** Every point the screen measured, for the loop. */
+    fun addPoint(xPx: Float, yPx: Float) {
+        val index = session.visiblePageIndex((loopPage ?: return).id)
+        if (index == PageLayout.NO_PAGE || !xPx.isFinite() || !yPx.isFinite()) return
+        loop.add(pageX(index, xPx) / MICROMETERS_PER_MM, pageY(index, yPx) / MICROMETERS_PER_MM)
+    }
+
+    /** Where the stylus is now: the end of each event. */
+    fun moveTo(xPx: Float, yPx: Float) {
+        if (!isActive || !xPx.isFinite() || !yPx.isFinite()) return
+        if (loopPage != null) {
+            addPoint(xPx, yPx)
+            return
+        }
+        val selected = selection.selected
+        val index =
+            if (selected == null) PageLayout.NO_PAGE else session.visiblePageIndex(selected.pageId)
+        if (selected == null || index == PageLayout.NO_PAGE) {
+            // Undone, or its page is gone.
+            cancel()
+            return
+        }
+        val isFar = hypot(xPx - grabXPx, yPx - grabYPx) >= sizes.moveSlop
+        if (selected.isMoving || isFar) {
+            selection.moveTo(pageX(index, xPx) - grabX, pageY(index, yPx) - grabY)
+        }
+    }
+
+    /**
+     * A pointer is lifted: the end of the gesture if it is the one of the lasso.
+     *
+     * @param isCanceled the system took the pointer for something else: nothing is done
+     */
+    fun lift(pointerId: Int, xPx: Float, yPx: Float, isCanceled: Boolean) {
+        if (!isActive || pointerId != this.pointerId) return
+        if (isCanceled) {
+            cancel()
+            return
+        }
+        moveTo(xPx, yPx)
+        // The move may have found that there is nothing left to move.
+        if (!isActive) return
+        val page = loopPage
+        end()
+        if (page == null) selection.finishMove() else select(page)
+    }
+
+    private fun select(page: Page) {
+        val scale = session.viewport.pixelsPerMm.toFloat()
+        if (loop.extentMm * scale < sizes.tapSlop) return
+        // Null if the page is still being read, or gone.
+        val ink = session.ink.pageInk(page.id) ?: return
+        if (ink.readOnly != null) return
+        val mode = session.toolSettings.lassoMode
+        selection.select(page, loop.findStrokes(ink, page.size, mode, hitTest))
+    }
+
+    /** The gesture was interrupted: no loop, and the selection is back where it was. */
+    fun cancel() {
+        if (!isActive) return
+        end()
+        selection.cancelMove()
+    }
+
+    private fun end() {
+        pointerId = NO_POINTER
+        loopPage = null
+    }
+
+    /** From the view to a page, in micrometers. */
+    private fun pageX(index: Int, xPx: Float): Int {
+        val viewport = session.viewport
+        val mm = (xPx - viewport.pageLeftPx(index)) / viewport.pixelsPerMm
+        return (mm * MICROMETERS_PER_MM).roundToInt()
+    }
+
+    private fun pageY(index: Int, yPx: Float): Int {
+        val viewport = session.viewport
+        val mm = (yPx - viewport.pageTopPx(index)) / viewport.pixelsPerMm
+        return (mm * MICROMETERS_PER_MM).roundToInt()
+    }
+}
