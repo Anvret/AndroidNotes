@@ -25,6 +25,7 @@ import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
+import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.export.PdfExportError
@@ -123,6 +124,26 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `the toolbar shows the tool of a button, then the last one chosen`() {
+        viewModel.session.tools.updateButtons(eraser = true, lasso = false)
+        assertEquals(Tool.ERASER, state.toolbar.tool)
+        viewModel.selectTool(Tool.HIGHLIGHTER)
+        assertEquals("still held", Tool.ERASER, state.toolbar.tool)
+        viewModel.session.tools.updateButtons(eraser = false, lasso = false)
+        assertEquals(Tool.HIGHLIGHTER, state.toolbar.tool)
+    }
+
+    @Test
+    fun `the buttons follow their setting, even while the notebook is open`() {
+        val tools = viewModel.session.tools
+        assertEquals(StylusButtonMode.HOLD, tools.mode)
+        settings.saved.value = AppSettings(stylusButtonMode = StylusButtonMode.PRESS)
+        tools.updateButtons(eraser = true, lasso = false)
+        tools.updateButtons(eraser = false, lasso = false)
+        assertEquals(Tool.ERASER, state.toolbar.tool)
+    }
+
+    @Test
     fun `a message stays while ink cannot be written`() {
         assertFalse(state.hasUnsavedInk)
         strokes.unsavedPages.value = setOf(pages[3].id)
@@ -158,6 +179,19 @@ class NotebookViewModelTest {
         assertEquals(false, state.toolbar.showRulerButton)
         settings.saved.value = AppSettings(showRulerButton = true)
         assertEquals(true, state.toolbar.showRulerButton)
+    }
+
+    @Test
+    fun `the ruler is shown and hidden by its button, and goes away with it`() {
+        settings.saved.value = AppSettings(showRulerButton = true)
+        viewModel.showRuler(true)
+        assertTrue(state.toolbar.isRulerShown && viewModel.session.ruler.isShown)
+        viewModel.showRuler(false)
+        assertFalse(state.toolbar.isRulerShown || viewModel.session.ruler.isShown)
+
+        viewModel.showRuler(true)
+        settings.saved.value = AppSettings(showRulerButton = false)
+        assertFalse(state.toolbar.isRulerShown || viewModel.session.ruler.isShown)
     }
 
     @Test

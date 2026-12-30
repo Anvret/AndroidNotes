@@ -45,6 +45,7 @@ import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.export.PdfExportDialog
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.pageColors
+import com.anvret.androidnotes.ui.theme.rulerColors
 
 /**
  * An open notebook: its pages, and what floats over them. The state is read only by what shows it:
@@ -128,8 +129,7 @@ private fun NotebookToolbar(
                 onUndo = viewModel::undo,
                 onRedo = viewModel::redo,
                 onSelectTool = viewModel::selectTool,
-                // The ruler itself does not exist yet.
-                onRuler = {},
+                onRuler = viewModel::showRuler,
                 onChangeSettings = viewModel::changeToolSettings,
                 onEdit = { editor = it },
             ),
@@ -157,6 +157,7 @@ private fun PageCanvas(
 ) {
     val colors = AppTheme.colors.pageColors
     val theme = AppTheme.colors.pageTheme
+    val rulerColors = MaterialTheme.colorScheme.rulerColors
     AndroidView(
         factory = { context ->
             val covered = CoveredArea { x, y ->
@@ -172,7 +173,10 @@ private fun PageCanvas(
                 onReadOnlyPage = viewModel::onReadOnlyPageTouched
             }
         },
-        update = { it.setColors(colors, theme) },
+        update = {
+            it.setColors(colors, theme)
+            it.setRulerColors(rulerColors)
+        },
         modifier = modifier.clipToBounds(),
     )
 }

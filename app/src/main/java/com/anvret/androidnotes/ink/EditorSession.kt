@@ -10,6 +10,15 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Pages kept ready on each side of those on screen. */
 private const val LOADED_AROUND = 2
 
+/** What a gesture of the stylus does, from where it lands. */
+enum class Landing {
+    /** What its tool does. */
+    TOOL,
+
+    /** The same, unless it turns out to be a tap: that one was only to drop the selection. */
+    TOOL_UNLESS_TAP,
+}
+
 /**
  * An open notebook: its pages, their [ink], which of them are loaded, the part on screen and the
  * undo [history], and the [selection]. It outlives the [InkCanvasView], which is created again when
@@ -18,18 +27,27 @@ private const val LOADED_AROUND = 2
 class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     val viewport = Viewport()
 
+    /** Keeps its place as long as the notebook is open. */
+    val ruler = Ruler()
+
+    /** Called when the ruler appears or disappears. Set by the view while it is on screen. */
+    var onRulerChanged: (() -> Unit)? = null
+
     /** The strokes chosen with the lasso. */
     val selection = InkSelection(ink)
 
-    /** What the stylus does, to read when it lands. Set by the ViewModel. */
-    var tool = Tool.PEN
+    /** What the stylus does, to read when it lands: a button can give it another tool. */
+    val tools = ToolSwitch()
+
+    /** The tool chosen in the toolbar. Set by the ViewModel. */
+    var tool: Tool
+        get() = tools.chosen
         set(value) {
-            if (value != field) selection.clear()
-            field = value
-            onToolChanged?.invoke()
+            tools.choose(value)
+            if (value != Tool.LASSO) selection.clear()
         }
 
-    /** Called after [tool] is set. Set by the view while it is on screen. */
+    /** Called when the stylus gets another tool. Set by the view while it is on screen. */
     var onToolChanged: (() -> Unit)? = null
 
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
@@ -68,6 +86,8 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     init {
         ink.onStrokesChanged = selection::follow
+        selection.onActiveChanged = { tools.hasSelection = it }
+        tools.onChanged = { onToolChanged?.invoke() }
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
@@ -76,6 +96,7 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         val readId = this.pages.getOrNull(oldIndex)?.id
         val newIndex = pages.indexOfFirst { it.id == readId }
         val layout = PageLayout(pages.map { it.size })
+        moveRuler(pages, layout)
         this.pages = pages
         if (newIndex >= 0) viewport.changeLayout(layout, oldIndex, newIndex)
         else viewport.layout = layout
@@ -84,6 +105,38 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         // The same places can now be other pages.
         loadInk()
         onPagesChanged?.invoke()
+    }
+
+    /** The ruler goes with the page it lies on. In a gap, that is the page below. */
+    private fun moveRuler(newPages: List<Page>, newLayout: PageLayout) {
+        val oldLayout = viewport.layout
+        val oldIndex = oldLayout.firstPageEndingBelow(ruler.centerYMm).coerceAtMost(pages.lastIndex)
+        val id = pages.getOrNull(oldIndex)?.id
+        ruler.followPages(oldLayout, newLayout, oldIndex, newPages.indexOfFirst { it.id == id })
+    }
+
+    fun showRuler(isShown: Boolean) {
+        if (isShown == ruler.isShown) return
+        if (isShown) ruler.show(viewport) else ruler.hide()
+        onRulerChanged?.invoke()
+    }
+
+    /**
+     * The stylus lands. The selection made with a button is dropped by any gesture outside it. The
+     * tool of the gesture is then the one of [tools].
+     *
+     * @param isOnSelection whether it lands on what the selection can be grabbed by
+     * @param isSelectionVisible whether a part of the selection is on screen: nobody taps to drop
+     *   what they do not see
+     */
+    fun land(isOnSelection: Boolean, isSelectionVisible: Boolean): Landing {
+        if (tools.isOnlyForSelection) {
+            if (isOnSelection) return Landing.TOOL
+            selection.clear()
+            return if (isSelectionVisible) Landing.TOOL_UNLESS_TAP else Landing.TOOL
+        }
+        if (tools.tool.value != Tool.LASSO) selection.clear()
+        return Landing.TOOL
     }
 
     /** The index in [pages] of a page on screen, or [PageLayout.NO_PAGE]. Does not allocate. */

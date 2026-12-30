@@ -54,6 +54,21 @@ class ScribbleEraserTest {
     }
 
     @Test
+    fun `a stroke that follows the ruler never erases, the same one without it does`() {
+        val line = line(at = 21)
+        showRuler(edgeAt = 27)
+        // Against the ruler at each pass, then back and forth along its edge.
+        val against = writeWithRuler(List(9) { 40f + it * 0.75f to if (it % 2 == 0) 16f else 28f })
+        val along = writeWithRuler(List(9) { (if (it % 2 == 0) 20f else 60f) to 26f + it % 3 })
+        assertEquals(listOf(line, against, along), left())
+
+        // Near the ruler, but free.
+        showRuler(edgeAt = 29)
+        writeWithRuler(List(9) { 40f + it * 0.75f to if (it % 2 == 0) 16f else 28f })
+        assertFalse(line in left())
+    }
+
+    @Test
     fun `only the pen scribbles, and only while the setting is on`() {
         val line = line(at = 21)
         val highlighter = scribble(at = 20, tool = StrokeTool.HIGHLIGHTER)
@@ -255,8 +270,37 @@ class ScribbleEraserTest {
             tool,
         )
 
+    /** Horizontal, with its upper edge at this height of the page. */
+    private fun showRuler(edgeAt: Int) {
+        session.viewport.resize(2100, 3200, 10.0)
+        session.setPages(listOf(page))
+        session.showRuler(true)
+        val layout = session.viewport.layout
+        session.ruler.moveTo(
+            layout.leftMm(0) + 50,
+            layout.topMm(0) + edgeAt + Ruler.WIDTH_MM / 2,
+        )
+    }
+
+    /** With points in millimeters, one every 100 ms, through the ruler as the stylus does it. */
+    private fun writeWithRuler(points: List<Pair<Float, Float>>): UUID {
+        val viewport = session.viewport
+        val left = viewport.pageLeftPx(0)
+        val top = viewport.pageTopPx(0)
+        val guide = RulerGuide()
+        val recorder = StrokeRecorder().apply { start(left, top, viewport.pixelsPerMm, 0) }
+        for ((index, point) in points.withIndex()) {
+            val x = left + point.first * 10
+            val y = top + point.second * 10
+            if (index == 0) assertTrue(guide.start(session.ruler, viewport, 0.5, x, y))
+            guide.move(x, y)
+            recorder.add(guide.xPx, guide.yPx, index * 100L, 0.5f, 0f, 0f)
+        }
+        return write(recorder.toPoints(), StrokeTool.PEN, guide.isGuided)
+    }
+
     /** As the stylus does it. */
-    private fun write(points: StrokePoints, tool: StrokeTool): UUID {
+    private fun write(points: StrokePoints, tool: StrokeTool, isGuided: Boolean = false): UUID {
         val wetLayer =
             object : WetLayer<Int> {
                 override fun finish(key: Int) = Unit
@@ -266,7 +310,7 @@ class ScribbleEraserTest {
         val scribbles = ScribbleEraser(session) { PolylineHitTest }
         val writer = StrokeWriter(session.ink, wetLayer, scribbles::onStrokeFinished)
         writer.start(1, 0, checkNotNull(session.ink.target(page)), tool, 0, 500)
-        return checkNotNull(writer.finish(points, 1_000)).stroke.id
+        return checkNotNull(writer.finish(points, 1_000, isGuided)).stroke.id
     }
 
     private fun undo() = runBlocking { session.history.undo { session.ink.apply(it as InkEdit) } }

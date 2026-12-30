@@ -78,6 +78,8 @@
     <string name="toolbar_undo">Annuler</string>
     <string name="toolbar_redo">Rétablir</string>
     <string name="toolbar_ruler">Règle</string>
+    <!-- Its angle to the horizontal, in degrees. -->
+    <string name="ruler_angle">%1$d°</string>
     <string name="tool_pen">Stylo</string>
     <string name="tool_highlighter">Surligneur</string>
     <string name="tool_eraser">Gomme</string>

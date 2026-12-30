@@ -73,11 +73,12 @@ data class NotebookUiState(
 
 /** Apart from the rest, so that the toolbar does not recompose when a scroll changes the page. */
 data class ToolbarUiState(
-    /** What the stylus does. */
+    /** What the stylus does: the tool chosen here, or the one its buttons give. */
     val tool: Tool = Tool.PEN,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val showRulerButton: Boolean = false,
+    val isRulerShown: Boolean = false,
     /** How many favorite colors, and how many favorite widths, are shown. */
     val favoriteCount: Int = AppSettings().favoriteCount,
     val toolSettings: ToolSettings = ToolSettings(),
@@ -150,6 +151,9 @@ class NotebookViewModel(
             session.selection.isActive.collect { isActive ->
                 _uiState.update { it.copy(hasSelection = isActive) }
             }
+        }
+        viewModelScope.launch {
+            session.tools.tool.collect { tool -> updateToolbar { it.copy(tool = tool) } }
         }
         viewModelScope.launch { followSettings() }
         viewModelScope.launch { loadToolbar() }
@@ -236,7 +240,6 @@ class NotebookViewModel(
 
     fun selectTool(tool: Tool) {
         session.tool = tool
-        updateToolbar { it.copy(tool = tool) }
     }
 
     // Strokes selected with the lasso. Nothing happens if there are none any more.
@@ -276,6 +279,11 @@ class NotebookViewModel(
         }
     }
 
+    fun showRuler(isShown: Boolean) {
+        session.showRuler(isShown)
+        updateToolbar { it.copy(isRulerShown = isShown) }
+    }
+
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
         updateToolbar { it.copy(position = position) }
@@ -313,6 +321,7 @@ class NotebookViewModel(
     private suspend fun followSettings() {
         try {
             settingsRepository.settings.collect { settings ->
+                session.tools.mode = settings.stylusButtonMode
                 session.scribbleToErase = settings.scribbleToErase
                 updateToolbar {
                     it.copy(
@@ -320,6 +329,8 @@ class NotebookViewModel(
                         favoriteCount = settings.favoriteCount,
                     )
                 }
+                // Without its button, nothing could hide it.
+                if (!settings.showRulerButton) showRuler(false)
             }
         } catch (_: IOException) {
             // The toolbar keeps what it shows: a notebook can be used without the settings.

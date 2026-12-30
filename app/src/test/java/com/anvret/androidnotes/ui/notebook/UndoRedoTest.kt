@@ -361,11 +361,12 @@ class UndoRedoTest {
         assertNull(strokes.strokes.getValue(pages[0].id).single().deletedAt)
         assertFalse(state.hasSelection)
 
+        viewModel.selectTool(Tool.LASSO)
         session.selection.select(
             pages[0],
             checkNotNull(session.ink.pageInk(pages[0].id)).strokes,
         )
-        viewModel.selectTool(Tool.PEN)
+        viewModel.selectTool(Tool.LASSO)
         assertTrue("already the tool", state.hasSelection)
         viewModel.selectTool(Tool.ERASER)
         assertFalse(state.hasSelection)

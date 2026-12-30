@@ -68,6 +68,8 @@
     <dimen name="selection_turn_distance">32dp</dimen>
     <!-- Before the selection follows the stylus. -->
     <dimen name="selection_move_slop">3dp</dimen>
+    <!-- Outside the selection made with a button: a short gesture smaller than this only drops it. -->
+    <dimen name="selection_drop_tap_slop">3dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
     <!-- Background left open past the last page by a first swipe. -->
     <dimen name="new_page_overscroll">40dp</dimen>
@@ -89,6 +91,14 @@
     <dimen name="color_swatch_disc">28dp</dimen>
     <dimen name="width_mark_length">28dp</dimen>
     <dimen name="eraser_mark_stroke">2.5dp</dimen>
+
+    <!-- Ruler. Its size is in millimeters of the page, see Ruler. -->
+    <dimen name="ruler_text_size">12dp</dimen>
+    <dimen name="ruler_text_gap">2dp</dimen>
+    <!-- A mark of a centimeter stops growing with the zoom here. -->
+    <dimen name="ruler_longest_mark">12dp</dimen>
+    <!-- The end that changes the length, on a ruler long enough. -->
+    <dimen name="ruler_handle_touch">48dp</dimen>
 
     <!-- Options of the tools. -->
     <dimen name="option_row_height">48dp</dimen>

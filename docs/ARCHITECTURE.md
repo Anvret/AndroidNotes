@@ -170,6 +170,21 @@ hand-over    → the stroke is not wet any more → dry stroke
   multi-touch event to the view as soon as one pointer is on it.
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
   nor zoom from pen down to the hand-over (1 s at most after pen up).
+- **Ruler** (`Ruler`): it lies in the millimeters of `PageLayout`, like the pages: x from their common
+  axis, y from the top. So it scrolls and zooms with them, may lie over two pages of different widths,
+  and follows the page under its center when the list changes. It belongs to the session, in memory
+  only. `RulerLayer` draws it over the dry layer and takes the fingers that land on it; for the
+  pages, those are ignored pointers. While the stylus is down, even if it only rests on the ruler,
+  the fingers move neither the ruler nor the pages, and must land again: one may be the palm.
+- **Strokes and the ruler** (`RulerGuide`): it gives each point its place before the recorder, one for
+  one and without allocating, and does the same to the predicted points from a copy of its state. The
+  side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
+  draws nothing until pen up. One that starts within 3 mm of a long edge, or 1 mm inside it, stays on
+  that line until pen up, unless the line would start outside the page. Another one slides along the
+  side it reaches, until it passes the end or comes back more than 3 mm away. A stroke that the ruler
+  held, even for one point, is never a scribble. The eraser and the lasso ignore the ruler, whether
+  they come from the toolbar or from a button. The frame of the selection, its handles and the circle
+  of the eraser are drawn over the ruler.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function, `PageTheme.shown`, maps a real color to its displayed color, for wet
   and dry strokes, backgrounds, thumbnails and the favorites of the toolbar. It inverts the
@@ -238,8 +253,20 @@ hand-over    → the stroke is not wet any more → dry stroke
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
   inside, as the option says. A tap selects nothing. Landing on a handle of the selection resizes or
   turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
+- **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
+  `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
+  (held, or pressed once, as the setting says), else the lasso while strokes are selected, else the
+  one chosen in the toolbar (`EditorSession.tool`). `StylusButtonReader`
+  reads the buttons in every event of the stylus, so a missed press or release is found at the next
+  one. Hover events are not believed while the button events of the stylus say otherwise: Compose
+  sends old ones again when the layout changes. A gesture
+  keeps its tool until pen up. The toolbar shows `ToolSwitch.tool`, which only changes with the tool.
+- **After the lasso button**: the selection can still be changed without the button. A gesture outside
+  it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
+  and the gesture is a tap: short and in place for the pen, in place for the eraser.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
-  deleted), with any of its strokes (undo, redo) and with another tool. A rotation of the
+  deleted), with any of its strokes (undo, redo), when another tool is chosen in the toolbar and when
+  a gesture starts with another tool. A rotation of the
   tablet keeps it. The strokes that an action makes become the selection. New actions on it go through
   `InkSelection.replace`, which is `NotebookInk.replace`: one edit, one journal record.
 - **Moving, resizing or turning a selection** saves nothing before pen up, and nothing at all if it
@@ -334,13 +361,11 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
-  the loaded pages (`NotebookInk`), the viewport, the selection and the undo history.
+  the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  eraser gesture with `startErasing`, an action on a selection with `replace` or `delete`, a paste
-  with `add`, an undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves on a
-  read-only page.
-  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an undo or a redo with
-  `apply`. It keeps the memory, the files and the screen equal, and never saves on a read-only page.
+  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
+  `replace` or `delete`, a paste with `add`, an undo or a redo with `apply`. It keeps the memory, the
+  files and the screen equal, and never saves on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows

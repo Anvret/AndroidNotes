@@ -483,6 +483,8 @@ class NotebookInk(
         return checkNotNull(pageInk(pageId)?.find(added.map { it.id }))
     }
 
+    // Scribble
+
     /**
      * Deletes the stroke [scribbleId], just finished on [page], with all those it touches: one edit
      * and one record, apart from those of the stroke itself. So the first undo brings back

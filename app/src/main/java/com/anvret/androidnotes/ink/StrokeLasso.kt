@@ -48,8 +48,8 @@ class StrokeLasso(
     var loopPage: Page? = null
         private set
 
-    /** When the gesture started: with another one, it is given up. */
-    private var tool = session.tool
+    /** What the stylus had when the gesture started: with another one, it is given up. */
+    private var tool = Tool.LASSO
 
     val loop = LassoLoop()
     val frame = SelectionFrame(session, sizes.frame, isCovered)
@@ -77,22 +77,29 @@ class StrokeLasso(
     /** The lasso is not chosen any more, or the view goes away. */
     fun cancelPreparation() = preparations.cancel()
 
+    /** Whether the selection can be grabbed there: in its frame, or by a handle. */
+    fun isOnSelection(xPx: Float, yPx: Float): Boolean =
+        frame.update() && (frame.handleAt(xPx, yPx) != null || frame.contains(xPx, yPx))
+
+    /** Whether a part of the selection is on screen. */
+    val isSelectionVisible: Boolean
+        get() = frame.update() && frame.hasHandles
+
     /**
      * The stylus lands. Returns false if it is on a page that cannot be written on: nothing starts.
      */
     fun start(pointerId: Int, xPx: Float, yPx: Float): Boolean {
         cancel()
         if (!xPx.isFinite() || !yPx.isFinite()) return true
-        tool = session.tool
-        val hasFrame = frame.update()
-        handle = if (hasFrame) frame.handleAt(xPx, yPx) else null
-        if (hasFrame && (handle != null || frame.contains(xPx, yPx))) {
+        if (isOnSelection(xPx, yPx)) {
+            handle = frame.handleAt(xPx, yPx)
             val index = session.visiblePageIndex(checkNotNull(selection.selected).pageId)
             grabX = pageX(index, xPx)
             grabY = pageY(index, yPx)
             grabXPx = xPx
             grabYPx = yPx
             keepsWidths = !session.toolSettings.lassoScalesWidths
+            tool = session.tools.tool.value
             this.pointerId = pointerId
             return true
         }
@@ -101,8 +108,12 @@ class StrokeLasso(
         if (index == PageLayout.NO_PAGE) return true
         val page = session.pages[index]
         if (session.ink.target(page) == null) return false
+        // No frame may have been drawn since a button gave the lasso.
+        prepare()
         loopPage = page
         loop.start(LOOP_STEP_PX / session.viewport.pixelsPerMm.toFloat())
+        // Now that the selection is gone, which can change it.
+        tool = session.tools.tool.value
         this.pointerId = pointerId
         addPoint(xPx, yPx)
         return true
@@ -118,7 +129,7 @@ class StrokeLasso(
     /** Where the stylus is now: the end of each event. */
     fun moveTo(xPx: Float, yPx: Float) {
         if (!isActive) return
-        if (session.tool != tool) {
+        if (session.tools.tool.value != tool) {
             cancel()
             return
         }
