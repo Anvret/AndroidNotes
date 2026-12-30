@@ -12,11 +12,13 @@ import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.RoomNotebookRepository
+import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
+import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
@@ -59,5 +61,12 @@ class AppContainer(context: Context) {
             strokeRepository,
             // Thumbnails are light in both modes for now.
             WebpThumbnailPainter(appColorsFor(dark = false).pageColors),
+        )
+
+    val trashPurge: TrashPurge =
+        RoomTrashPurge(
+            database.trashDao(),
+            strokeRepository,
+            thumbnailsDirectory = File(context.cacheDir, "thumbnails"),
         )
 }

@@ -44,6 +44,13 @@ class FakeNotebookRepository : NotebookRepository {
             }
             .onStart { failIfAsked() }
 
+    override val trashedNotebooks: Flow<List<Notebook>> =
+        allNotebooks
+            .map { all ->
+                all.filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }
+            }
+            .onStart { failIfAsked() }
+
     override fun pages(notebookId: UUID): Flow<List<Page>> =
         allPages
             .map { all ->

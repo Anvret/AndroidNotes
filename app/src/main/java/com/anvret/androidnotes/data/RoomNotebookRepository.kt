@@ -28,6 +28,9 @@ class RoomNotebookRepository(
     override val notebooks: Flow<List<Notebook>> =
         dao.notebooks().map { rows -> rows.map { it.toModel() } }.withIOExceptions()
 
+    override val trashedNotebooks: Flow<List<Notebook>> =
+        dao.trashedNotebooks().map { rows -> rows.map { it.toModel() } }.withIOExceptions()
+
     override fun pages(notebookId: UUID): Flow<List<Page>> =
         dao.pages(notebookId).map { rows -> rows.map { it.toModel() } }.withIOExceptions()
 
@@ -248,7 +251,7 @@ private fun newPage(
     )
 
 /** SQLite reports a full or broken disk with its own unchecked exceptions. */
-private inline fun <T> withIOExceptions(block: () -> T): T =
+internal inline fun <T> withIOExceptions(block: () -> T): T =
     try {
         block()
     } catch (e: SQLException) {
