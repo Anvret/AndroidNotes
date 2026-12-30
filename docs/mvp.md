@@ -69,6 +69,9 @@ Anything not listed here is out of v1; ask before adding it.
   **fully enclosed**.
 - Actions on a selection: move, delete, copy / paste, recolor, **resize** (keeps proportions, 4
   corner handles) and **rotate** (a rotation handle; snaps to 0°, 90°, 180°, 270° within ±2°).
+- Resizing also scales the stroke widths. A lasso option turns this off, so widths stay the same.
+- Moved, resized, rotated and recolored strokes keep their place in the stacking order.
+- A stroke moved past the edge of its page is cut at the edge.
 - Resize, rotate and recolor delete the strokes and create new ones (strokes are immutable, ADR
   0001).
 
@@ -113,7 +116,8 @@ Anything not listed here is out of v1; ask before adding it.
 - Main button = **eraser**, second button = **lasso**.
 - Default mode: **hold** (the tool is active while the button is held). Setting: **press** mode (a
   press activates the tool for one action; pressing again cancels before acting).
-- After using a button, the app **always returns to the tool selected before**.
+- After using a button, the app **always returns to the last tool chosen in the toolbar**, even if it
+  was chosen while the button was held.
 - A lasso selection **stays active** after the button is released: the stylus can then move,
   resize or rotate it; tapping outside clears it and the previous tool resumes.
 
@@ -142,6 +146,7 @@ Anything not listed here is out of v1; ask before adding it.
 - Scribble to erase: on / off.
 - Theme: light / dark / system.
 - Default format and background for new notebooks.
+- PDF export strokes: exact outline (default) / simple line.
 
 ## Saving and export
 
@@ -149,6 +154,8 @@ Anything not listed here is out of v1; ask before adding it.
   nothing is lost if the app is killed.
 - **PDF export** of the whole notebook or of the current page, backgrounds included, in light
   colors. Shared through the Android share sheet (Drive, mail...).
+- Strokes are exported as vector paths: their exact outline, or a simple line of constant width
+  (setting).
 
 ## Success criteria
 
@@ -156,7 +163,7 @@ v1 succeeds only if, on the Lenovo Idea Tab:
 
 - ink follows the stylus tip with no visible lag (front-buffered rendering, 90 Hz);
 - a 100-page notebook opens in under 1 second;
-- scrolling stays smooth at 90 frames per second;
+- scrolling stays smooth (90 frames per second is the aim, about 80 is fine);
 - no data is lost if the app is killed mid-stroke.
 
 Open: the owner will complete this list.

@@ -82,6 +82,8 @@ export use them directly (PDF points = mm × 72 / 25.4).
 - Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
 - Fractional indexes are base-62 ASCII strings compared byte by byte.
 - `deviceId` is a UUID created at first launch.
+- The page file carries a CRC32 of its content, like each journal record. If it does not match, the
+  page opens read-only (ADR 0002).
 
 **Files**, in the app's internal storage:
 
@@ -158,6 +160,13 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 - **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
   these pages only.
 - A cancelled stylus event (`ACTION_CANCEL`, `FLAG_CANCELED`) cancels the stroke: nothing is saved.
+- **Tile updates**: a tile is out of date when a stroke that touches it is added, deleted or
+  restored. Counting the strokes, as the prototype does, only works for added ones. A new highlighter
+  stroke may show above pen ink until its tiles are redrawn.
+- **Finished but not handed over**: for up to 500 ms a finished stroke is still in the wet layer. It
+  already counts as ink: leaving the notebook, removing its empty last pages, undo and going to the
+  background must all take it into account. Ink's `flush()` and `requestHandoff()` are restricted to
+  the library, so they cannot be used for this.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
 
 ## Undo and redo
@@ -177,6 +186,7 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   place on screen.
 - A page created then filled with ink is only soft-deleted by an undo: redo brings its ink back.
 - A lasso selection moves inside its page; copy / paste takes strokes to another page.
+- The strokes a lasso action creates take the `orderKey` of the strokes they replace.
 
 ## Modules and layers
 
@@ -232,8 +242,16 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
 `androidx.input:input-motionprediction`. Anything else needs the owner's OK.
 
+`ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
+
 **PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
-`FileProvider`. No library.
+`FileProvider`. No library. A setting chooses how a stroke becomes a path:
+
+- **Exact outline** (default): the filled outline of the stroke as `androidx.ink` shapes it, from
+  `ink-geometry`.
+- **Simple line**: a line through its points with a constant width, as in the thumbnails.
+
+In both, the highlighter is transparent and under pen ink.
 
 ## Screens and navigation
 

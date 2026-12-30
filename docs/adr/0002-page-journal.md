@@ -23,7 +23,8 @@ page fills up, while v1 requires each stroke to be on disk within a second (`doc
 ## Failure cases
 - Incomplete or corrupted record: keep everything before it. Copy the journal to
   `<pageId>.journal.corrupt` before truncating it, unless only the last record is incomplete.
-- Unreadable page file: never overwrite it. The page opens read-only with an error message.
+- Unreadable page file, or one whose CRC32 does not match (added 2026-12-30): never overwrite it.
+  The page opens read-only with an error message.
 - `schemaVersion` newer than the app: same, read-only.
 - Write failure (full disk): the edits stay in memory, the write is retried, and a visible message
   stays on screen until it succeeds.
