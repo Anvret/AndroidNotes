@@ -50,4 +50,8 @@
     <!-- Shared. -->
     <dimen name="border_width">1dp</dimen>
     <dimen name="border_width_selected">2dp</dimen>
+
+    <!-- Settings. -->
+    <dimen name="settings_width">720dp</dimen>
+    <dimen name="settings_row_height">64dp</dimen>
 </resources>
