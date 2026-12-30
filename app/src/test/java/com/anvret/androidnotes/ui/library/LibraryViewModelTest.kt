@@ -167,6 +167,17 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun `the thumbnail of a notebook is in the theme asked for`() = runTest {
+        val notebookId = UUID.randomUUID()
+        val page = testPages(1, notebookId).single()
+        repository.allPages.value = listOf(page)
+
+        val picture = viewModel.thumbnail(notebookId, PageTheme.DARK).first()
+
+        assertEquals("${page.id} dark", picture?.decodeToString())
+    }
+
+    @Test
     fun `a notebook whose pages cannot be read has no thumbnail`() = runTest {
         repository.failure = IOException("unreadable")
 
