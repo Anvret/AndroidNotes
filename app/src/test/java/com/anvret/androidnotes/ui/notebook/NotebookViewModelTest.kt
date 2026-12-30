@@ -151,6 +151,19 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `the ruler is shown and hidden by its button, and goes away with it`() {
+        settings.saved.value = AppSettings(showRulerButton = true)
+        viewModel.showRuler(true)
+        assertTrue(state.toolbar.isRulerShown && viewModel.session.ruler.isShown)
+        viewModel.showRuler(false)
+        assertFalse(state.toolbar.isRulerShown || viewModel.session.ruler.isShown)
+
+        viewModel.showRuler(true)
+        settings.saved.value = AppSettings(showRulerButton = false)
+        assertFalse(state.toolbar.isRulerShown || viewModel.session.ruler.isShown)
+    }
+
+    @Test
     fun `a change of the tools is saved, shown and given to the ink`() {
         val change = { all: ToolSettings ->
             all.withBrush(StrokeTool.HIGHLIGHTER) { it.withFavoriteWidth(1, 6_000) }
