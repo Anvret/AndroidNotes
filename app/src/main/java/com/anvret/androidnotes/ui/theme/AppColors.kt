@@ -6,12 +6,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.anvret.androidnotes.model.PageTheme
 
 /**
  * The Figma colors that have no Material role. Read them with `AppTheme.colors`.
  *
- * Paper and covers are real colors, the same in both modes: how a page looks in dark mode is
- * decided where pages are drawn, not here.
+ * Paper and covers are real colors, the same in both modes. [pageTheme] says how to show the paper
+ * and the ink.
  */
 @Immutable
 data class AppColors(
@@ -24,6 +25,7 @@ data class AppColors(
     val editorTab: Color,
     /** Text and icons on [editorBar] and [editorTab]. */
     val onEditor: Color,
+    val pageTheme: PageTheme,
     val paperCream: Color = Color(0xFFFAF7EC),
     val coverSlate: Color = Color(0xFF373B45),
     val coverKraft: Color = Color(0xFFB39E82),
@@ -155,6 +157,7 @@ private val LightAppColors =
         editorBar = LightEditorBar,
         editorTab = LightEditorTab,
         onEditor = LightOnPrimary,
+        pageTheme = PageTheme.LIGHT,
     )
 
 private val DarkAppColors =
@@ -164,6 +167,7 @@ private val DarkAppColors =
         editorBar = DarkEditorBar,
         editorTab = DarkEditorTab,
         onEditor = DarkText,
+        pageTheme = PageTheme.DARK,
     )
 
 /** The color scheme for the given mode. The wallpaper colors are not used, on purpose. */
