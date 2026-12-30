@@ -1,11 +1,10 @@
 package com.anvret.androidnotes.export
 
-import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-/** Makes a file to share out of a notebook, or of one of its pages. */
+/** Saves a file made out of a notebook, or of one of its pages. */
 interface NotebookExporter {
     /**
      * Exports the page [pageId], or the whole notebook if it is null. The work is done while the
@@ -25,7 +24,8 @@ sealed interface ExportStep {
     /** Every page is drawn: the file is being written. */
     data object Writing : ExportStep
 
-    data class Done(val file: File) : ExportStep
+    /** The file is saved. Other apps can read it at the content URI [uri]. */
+    data class Done(val uri: String) : ExportStep
 }
 
 /** An export that was refused. */
