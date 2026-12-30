@@ -193,7 +193,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   dropped. The same happens if strokes still wait 1 s after pen up. Otherwise the view is kept,
   because ink never stops the thread of an old one. `StrokeWriter` decides this, without Android.
 - **Direct drawing**: at most 64 strokes per frame are drawn over the tiles by the main thread, the
-  topmost ones; the others wait for their tiles. The workers run at a lower priority.
+  topmost of each tile first; the others wait for their tiles. A stroke over several tiles counts
+  once. The few strokes a preview misses (32 at most) are always drawn. The workers run at a lower
+  priority.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
 
 ## Undo and redo

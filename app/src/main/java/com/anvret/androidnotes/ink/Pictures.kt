@@ -139,17 +139,43 @@ fun firstTile(startPx: Float): Int = floor(-startPx / TILE_PX).toInt()
 fun lastTile(startPx: Float, viewPx: Int): Int = floor((viewPx - startPx) / TILE_PX).toInt()
 
 /**
- * Where to start in [strokes] to draw at most [max] of those that touch [area]: the last ones,
- * which are above the others. The rest waits for the workers.
+ * Chooses the strokes that a frame draws itself, over the pictures: at most [max] in all, the last
+ * ones first because they are above the others. The rest waits for the workers. A stroke that
+ * covers several tiles counts once, and is drawn in all of them or in none.
  */
-fun firstToDraw(strokes: List<PageStroke>, area: MmBox, max: Int): Int {
-    var count = 0
-    for (index in strokes.indices.reversed()) {
-        if (!strokes[index].shape.bounds.intersects(area)) continue
-        if (count == max) return index + 1
-        count++
+class DirectStrokes(private val max: Int) {
+    private val chosen = HashSet<StrokeShape>()
+
+    fun startFrame() = chosen.clear()
+
+    /**
+     * Runs [draw] on the chosen [strokes] that touch [area], in their order.
+     *
+     * @param isLimited false for a few strokes that must show whatever the frame already draws
+     */
+    inline fun draw(
+        strokes: List<PageStroke>,
+        area: MmBox,
+        isLimited: Boolean,
+        draw: (StrokeShape) -> Unit,
+    ) {
+        choose(strokes, area, isLimited)
+        for (index in strokes.indices) {
+            val shape = strokes[index].shape
+            if (shape.bounds.intersects(area) && isChosen(shape)) draw(shape)
+        }
     }
-    return 0
+
+    @PublishedApi
+    internal fun choose(strokes: List<PageStroke>, area: MmBox, isLimited: Boolean) {
+        for (index in strokes.indices.reversed()) {
+            if (isLimited && chosen.size >= max) return
+            val shape = strokes[index].shape
+            if (shape.bounds.intersects(area)) chosen += shape
+        }
+    }
+
+    @PublishedApi internal fun isChosen(shape: StrokeShape) = shape in chosen
 }
 
 /**

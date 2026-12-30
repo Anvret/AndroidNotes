@@ -5,6 +5,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokePoints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -98,12 +99,35 @@ class PicturesTest {
     }
 
     @Test
-    fun `a frame draws only the last strokes of a crowd`() {
-        val strokes = List(5) { PageStroke(if (it == 3) far else near, isWet = false) }
-        assertEquals(0, firstToDraw(strokes, picture.area, max = 4))
-        // 4, then 2: the one elsewhere does not count.
-        assertEquals(2, firstToDraw(strokes, picture.area, max = 2))
-        assertEquals(5, firstToDraw(strokes, picture.area, max = 0))
+    fun `a stroke over several tiles counts once and is never cut`() {
+        val tiles = List(3) { MmBox(it * 50f, 0f, (it + 1) * 50f, 300f) }
+        val direct = DirectStrokes(max = 64)
+        val strokes = List(40) { PageStroke(wideStroke(), isWet = false) }
+        val drawn = tiles.map { tile -> drawn(direct, strokes, tile) }
+        assertEquals(List(3) { strokes.map { it.shape } }, drawn)
+    }
+
+    @Test
+    fun `a crowd is limited to the topmost strokes, the same in every tile`() {
+        val direct = DirectStrokes(max = 2)
+        val strokes = List(5) { PageStroke(wideStroke(), isWet = false) }
+        val top = strokes.takeLast(2).map { it.shape }
+        assertEquals(top, drawn(direct, strokes, picture.area))
+        assertEquals(top, drawn(direct, strokes, MmBox(50f, 0f, 100f, 300f)))
+
+        direct.startFrame()
+        assertEquals(1, drawn(direct, strokes.take(1), picture.area).size)
+    }
+
+    @Test
+    fun `the few strokes missing from a preview show even in a full frame`() {
+        val direct = DirectStrokes(max = 1)
+        val first = List(3) { PageStroke(near, isWet = false) }
+        val second = List(3) { PageStroke(near, isWet = false) }
+        assertEquals(3, drawn(direct, first, picture.area, isLimited = false).size)
+        assertEquals(3, drawn(direct, second, picture.area, isLimited = false).size)
+        val elsewhere = PageStroke(far, isWet = false)
+        assertTrue(drawn(direct, listOf(elsewhere), picture.area, isLimited = false).isEmpty())
     }
 
     @Test
@@ -143,6 +167,19 @@ class PicturesTest {
         trimPictures(pictures, maxImages = 1, frame = 6)
         assertEquals(3, pictures.count { it.image != null })
     }
+
+    private fun drawn(
+        direct: DirectStrokes,
+        strokes: List<PageStroke>,
+        area: MmBox,
+        isLimited: Boolean = true,
+    ) = buildList { direct.draw(strokes, area, isLimited) { add(it) } }
+
+    /** Crosses the three tiles of the test. */
+    private fun wideStroke() =
+        near.copy(
+            points = StrokePoints(intArrayOf(5_000, 145_000), intArrayOf(9, 9), intArrayOf(0, 1)),
+        )
 
     private fun draw(ink: PageInk) = picture.deliver(picture.request(ink), "image")
 

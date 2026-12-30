@@ -61,7 +61,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private val oldPreviews = LinkedHashMap<UUID, Bitmap>(MAX_OLD_PREVIEWS, 0.75f, true)
 
     private var frame = 0
-    private var directStrokesLeft = 0
+    private val directStrokes = DirectStrokes(MAX_DIRECT_STROKES)
     private var scale = 0f
 
     /** The zoom changed since the last frame: tiles for this one would be useless at the next. */
@@ -80,7 +80,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
 
     fun beginFrame(pixelsPerMm: Float) {
         frame++
-        directStrokesLeft = MAX_DIRECT_STROKES
+        directStrokes.startFrame()
         isZooming = pixelsPerMm != scale
         if (!isZooming) return
         scale = pixelsPerMm
@@ -153,7 +153,12 @@ class DryLayer(private val requestFrame: () -> Unit) {
         }
         if (drafts.isNotEmpty()) {
             canvas.translate(left, top)
-            drawStrokes(canvas, drafts, MmBox(0f, 0f, size.widthMm, size.heightMm))
+            drawStrokes(
+                canvas,
+                drafts,
+                MmBox(0f, 0f, size.widthMm, size.heightMm),
+                isLimited = false,
+            )
         }
         canvas.restore()
     }
@@ -183,15 +188,59 @@ class DryLayer(private val requestFrame: () -> Unit) {
                     val jobs = if (isVisible) visibleJobs else aheadJobs
                     jobs += tileJob(page, tile, column, row)
                 }
-                if (isVisible) drawTile(canvas, page, pageId, tile, column, row, left, top)
+            }
+        }
+        val visibleRows = maxOf(0, rows.first)..minOf(tiles.rows - 1, rows.last)
+        val visibleColumns = maxOf(0, columns.first)..minOf(tiles.columns - 1, columns.last)
+        drawUnderTiles(canvas, page, pageId, visibleRows, visibleColumns, left, top)
+        for (row in visibleRows) {
+            for (column in visibleColumns) {
+                val tile = tiles.tile(column, row)
+                if (tile.isDrawn) drawTile(canvas, tile, column, row, left, top)
             }
         }
     }
 
-    private fun drawTile(
+    /**
+     * Draws the preview where the tiles are not drawn yet, once for the whole page: during a zoom,
+     * that is everywhere.
+     */
+    private fun drawUnderTiles(
         canvas: Canvas,
         page: DryPage,
         pageId: UUID,
+        rows: IntRange,
+        columns: IntRange,
+        left: Float,
+        top: Float,
+    ) {
+        canvas.save()
+        var isNeeded = false
+        for (row in rows) {
+            for (column in columns) {
+                if (page.tiles.tile(column, row).isDrawn) {
+                    val tileLeft = left + column * TILE_PX
+                    val tileTop = top + row * TILE_PX
+                    canvas.clipOutRect(tileLeft, tileTop, tileLeft + TILE_PX, tileTop + TILE_PX)
+                } else {
+                    isNeeded = true
+                }
+            }
+        }
+        if (isNeeded) {
+            val preview = page.preview
+            val image = if (preview.isDrawn) preview.image else oldPreviews[pageId]
+            image?.let { drawPreview(canvas, it, page.size, left, top) }
+            canvas.translate(left, top)
+            // The preview may miss a few strokes for a long time: they must show.
+            val isLimited = preview.missing.size > MAX_MISSING_IN_PREVIEW
+            drawStrokes(canvas, preview.missing, preview.area, isLimited)
+        }
+        canvas.restore()
+    }
+
+    private fun drawTile(
+        canvas: Canvas,
         tile: Picture<Bitmap>,
         column: Int,
         row: Int,
@@ -200,29 +249,25 @@ class DryLayer(private val requestFrame: () -> Unit) {
     ) {
         val tileLeft = left + column * TILE_PX
         val tileTop = top + row * TILE_PX
-        if (tile.isDrawn) {
-            tile.image?.let { canvas.drawBitmap(it, tileLeft, tileTop, null) }
-            if (tile.missing.isEmpty()) return
-        }
+        tile.image?.let { canvas.drawBitmap(it, tileLeft, tileTop, null) }
+        if (tile.missing.isEmpty()) return
         canvas.save()
         canvas.clipRect(tileLeft, tileTop, tileLeft + TILE_PX, tileTop + TILE_PX)
-        if (!tile.isDrawn) {
-            val preview = if (page.preview.isDrawn) page.preview.image else oldPreviews[pageId]
-            preview?.let { drawPreview(canvas, it, page.size, left, top) }
-        }
         canvas.translate(left, top)
-        drawStrokes(canvas, if (tile.isDrawn) tile.missing else page.preview.missing, tile.area)
+        drawStrokes(canvas, tile.missing, tile.area, isLimited = true)
         canvas.restore()
     }
 
     /** Draws the [strokes] that touch [area] of a page whose corner is at the origin. */
-    private fun drawStrokes(canvas: Canvas, strokes: List<PageStroke>, area: MmBox) {
+    private fun drawStrokes(
+        canvas: Canvas,
+        strokes: List<PageStroke>,
+        area: MmBox,
+        isLimited: Boolean,
+    ) {
         canvas.scale(scale, scale)
-        for (index in firstToDraw(strokes, area, directStrokesLeft) until strokes.size) {
-            val shape = strokes[index].shape
-            if (!shape.bounds.intersects(area)) continue
-            renderer.draw(canvas, shape.ink, strokeToScreen)
-            directStrokesLeft--
+        directStrokes.draw(strokes, area, isLimited) {
+            renderer.draw(canvas, it.ink, strokeToScreen)
         }
     }
 
