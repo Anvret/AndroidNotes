@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.ink
 
+import androidx.ink.geometry.PartitionedMesh
 import com.anvret.androidnotes.model.Stroke
 
 /** Added around the points of a stroke, on top of its width: more than the brush needs. */
@@ -30,7 +31,7 @@ class PageStroke(
 }
 
 /** What the points and the brush of a stroke give, computed once. */
-class StrokeShape(private val stroke: Stroke) {
+class StrokeShape(val stroke: Stroke) {
     /** Contains all the ink of the stroke, maybe a bit more. */
     val bounds: MmBox = boundsOf(stroke)
 
@@ -39,6 +40,12 @@ class StrokeShape(private val stroke: Stroke) {
      * thread as far as possible.
      */
     val ink: androidx.ink.strokes.Stroke by lazy { stroke.toInkStroke() }
+
+    /** The outline to measure. Like [ink], better computed off the main thread, before its use. */
+    val hitMesh: PartitionedMesh by lazy {
+        // Otherwise the first measure pays for it, and two threads could do it at once.
+        ink.shape.apply { initializeSpatialIndex() }
+    }
 }
 
 private fun boundsOf(stroke: Stroke): MmBox {
