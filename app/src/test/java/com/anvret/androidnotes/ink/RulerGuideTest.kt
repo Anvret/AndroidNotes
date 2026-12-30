@@ -79,6 +79,22 @@ class RulerGuideTest {
     }
 
     @Test
+    fun `a stroke is not snapped to a line outside its page`() {
+        // Just under the page, which goes from 8 to 305 mm.
+        ruler.moveTo(5.0, 306 + EDGE)
+        assertTrue(start(0.0, -EDGE - 2))
+        assertPoint(0.0, -EDGE - 2, move(0.0, -EDGE - 2))
+        assertPoint(5.0, -EDGE - 4, move(5.0, -EDGE - 4))
+
+        // 0.3 mm of the page are left above the ruler: no room for the stroke.
+        ruler.moveTo(5.0, 8.3 + EDGE)
+        assertFalse(start(0.0, -EDGE - 0.1))
+        ruler.moveTo(5.0, 10 + EDGE)
+        assertTrue(start(0.0, -EDGE - 0.1))
+        assertPoint(0.0, -LINE, move(0.0, -EDGE - 0.1))
+    }
+
+    @Test
     fun `a stroke that reaches the ruler slides along its edge`() {
         ruler.turnTo(30.0)
         start(-20.0, 30.0)

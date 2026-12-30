@@ -13,7 +13,9 @@ private const val SNAP_INSIDE_MM = 1.0
  * the stroke touches the edge, not its middle, so that no ink goes under the ruler.
  * - A stroke that starts under the ruler draws nothing, even if it leaves it later.
  * - One that starts within [SNAP_MM] of a long edge, or [SNAP_INSIDE_MM] inside it, stays on the
- *   line of that edge until the pen is up, even past the ends of the ruler.
+ *   line of that edge until the pen is up, even past the ends of the ruler. If that line would
+ *   start outside the page, nobody would see it: the stroke is free, or not drawn if there is no
+ *   room.
  * - Any other one is free until it reaches the ruler. It then slides along that side, wherever the
  *   pen goes under or beyond it, until the pen passes the end of the side, or comes back more than
  *   [SNAP_MM] away from it. The short sides stop it too, but let go as soon as the pen comes back.
@@ -102,7 +104,17 @@ class RulerGuide {
                 else -> Mode.FREE
             }
         side = if ((if (mode == Mode.SNAPPED) across else along) < 0) -1 else 1
-        return true
+        if (mode == Mode.FREE) return true
+
+        val firstAlong = if (mode == Mode.SNAPPED) along else side * limitAlong
+        val firstAcross = if (mode == Mode.SNAPPED) side * limitAcross else across
+        val page = viewport.pageAt(startXPx, startYPx)
+        if (viewport.pageAt(xOf(firstAlong, firstAcross), yOf(firstAlong, firstAcross)) == page) {
+            return true
+        }
+        val hasRoom = abs(along) >= limitAlong || abs(across) >= limitAcross
+        mode = if (hasRoom) Mode.FREE else Mode.OFF
+        return hasRoom
     }
 
     /** Gives a point of the pen its place, in [xPx] and [yPx]. */
@@ -129,8 +141,8 @@ class RulerGuide {
             yPx = penYPx
             return
         }
-        xPx = (originXPx + (along * directionX - across * directionY) * pixelsPerMm).toFloat()
-        yPx = (originYPx + (along * directionY + across * directionX) * pixelsPerMm).toFloat()
+        xPx = xOf(along, across)
+        yPx = yOf(along, across)
     }
 
     /** The points until [rewind] are only predicted. */
@@ -227,6 +239,12 @@ class RulerGuide {
         this.along = along
         this.across = across
     }
+
+    private fun xOf(along: Double, across: Double) =
+        (originXPx + (along * directionX - across * directionY) * pixelsPerMm).toFloat()
+
+    private fun yOf(along: Double, across: Double) =
+        (originYPx + (along * directionY + across * directionX) * pixelsPerMm).toFloat()
 
     private fun alongOf(xPx: Float, yPx: Float) =
         ((xPx - originXPx) * directionX + (yPx - originYPx) * directionY) / pixelsPerMm
