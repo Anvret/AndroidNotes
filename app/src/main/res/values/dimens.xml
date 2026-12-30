@@ -34,6 +34,14 @@
     <dimen name="cover_height">212dp</dimen>
     <dimen name="cover_band_width">8dp</dimen>
 
+    <!-- Sidebar of the library and the trash. -->
+    <dimen name="sidebar_width">260dp</dimen>
+    <dimen name="sidebar_top">96dp</dimen>
+
+    <!-- Trash. -->
+    <dimen name="empty_illustration_size">120dp</dimen>
+    <dimen name="empty_illustration_icon_size">56dp</dimen>
+
     <!-- New notebook dialog. -->
     <dimen name="create_dialog_width">660dp</dimen>
     <dimen name="title_field_width">280dp</dimen>

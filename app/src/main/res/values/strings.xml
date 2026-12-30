@@ -37,6 +37,23 @@
     <string name="rename_notebook_error">Le carnet n\'a pas pu être renommé. Vérifiez l\'espace disponible.</string>
     <string name="delete_notebook_error">Le carnet n\'a pas pu être mis à la corbeille. Vérifiez l\'espace disponible.</string>
 
+    <!-- Sidebar. The first item is library_title. -->
+    <string name="trash_title">Corbeille</string>
+
+    <!-- Trash -->
+    <string name="trash_empty_title">La corbeille est vide</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%d jour restant</item>
+        <item quantity="other">%d jours restants</item>
+    </plurals>
+    <string name="trash_restore">Restaurer</string>
+    <string name="trash_empty">Vider la corbeille</string>
+    <string name="trash_empty_confirm_title">Vider la corbeille ?</string>
+    <string name="trash_empty_confirm_message">Tous les carnets de la corbeille seront supprimés définitivement. Cette action est irréversible.</string>
+    <string name="trash_empty_confirm">Supprimer définitivement</string>
+    <string name="trash_restore_error">Le carnet n\'a pas pu être restauré. Vérifiez l\'espace disponible.</string>
+    <string name="trash_empty_error">La corbeille n\'a pas pu être vidée entièrement. Toute suppression commencée reprendra au prochain démarrage.</string>
+
     <!-- Notebook -->
     <string name="notebook_back">Retour à la bibliothèque</string>
     <!-- The page on screen, then the number of pages. -->
