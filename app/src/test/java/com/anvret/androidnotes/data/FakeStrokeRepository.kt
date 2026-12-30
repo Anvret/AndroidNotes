@@ -29,6 +29,9 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
     val loadedPages = mutableListOf<UUID>()
     val compactedPages = mutableListOf<UUID>()
 
+    /** Called by each compaction. */
+    var onCompact: () -> Unit = {}
+
     override val unsavedPages = MutableStateFlow(emptySet<UUID>())
 
     override suspend fun hasInk(page: Page): Boolean {
@@ -57,6 +60,7 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
 
     override fun compact(page: Page) {
         compactedPages += page.id
+        onCompact()
     }
 
     override suspend fun saveNewPage(page: Page, strokes: List<Stroke>): Unit = notFaked()

@@ -197,11 +197,12 @@ hand-over    → the stroke is not wet any more → dry stroke
   crosses. It tests the way between the points, not only the points. The events come once per frame:
   the eraser does not need the unbuffered ones. The pages stay in place meanwhile. A page read-only
   or still being read keeps its strokes. A stroke erased while wet stays visible until the hand-over.
-- **An eraser gesture is saved as it goes**: one journal record per event that deletes something, and
-  one edit in the undo history when it ends. This is the only edit with several records: a long
-  gesture must not come back after a crash, and it only deletes, so a part of it leaves nothing
-  inconsistent. An interrupted gesture (`ACTION_CANCEL`, rotation, background) keeps what it erased,
-  as one edit that can be undone.
+- **An eraser gesture is one edit**: the strokes leave the screen as soon as they are touched, but are
+  deleted in memory only (`NotebookInk.Erasing`). At pen up, the gesture is saved as one journal
+  record for each page it touched, and enters the undo history. An interrupted gesture
+  (`ACTION_CANCEL`, rotation, background, notebook left) ends there and is saved the same way, before
+  any compaction. If the app is killed with the eraser down, the unfinished gesture is dropped: its
+  strokes come back. A page read again during the gesture gets its deletions again.
 - **Hit testing**: `HitTesting.kt` for every tool. `TipPath.findTouched` finds the strokes of a page
   that a round tip touches along a path: bounding boxes first, then `StrokeHitTest`. The real one,
   `InkHitTest`, measures the outline of ink with `ink-geometry`; unit tests use another. Its spatial
@@ -251,8 +252,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  eraser gesture with `startErasing`, an undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves
-  on a read-only page.
+  eraser gesture with `startErasing`, an undo or a redo with `apply`. It keeps the memory, the files
+  and the screen equal, and never saves on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows

@@ -5,13 +5,16 @@ import com.anvret.androidnotes.data.FakeStrokeRepository
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.decodeJournal
 import com.anvret.androidnotes.model.EraserSettings
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -38,7 +41,7 @@ class StrokeEraserTest {
     private val eraser = StrokeEraser(session, PolylineHitTest)
 
     @Test
-    fun `a stroke goes away as soon as it is touched, and is already saved`() {
+    fun `a stroke goes away as soon as it is touched, and is saved at pen up`() {
         val near = write(at = 20)
         val far = write(at = 60)
         assertEquals(listOf(near, far), shown())
@@ -49,6 +52,8 @@ class StrokeEraserTest {
         eraser.moveTo(50f, 22f)
 
         assertEquals(listOf(far), shown())
+        assertEquals("one edit, not finished", emptyList<UUID>(), deleted())
+        eraser.finish()
         assertEquals(listOf(near), deleted())
     }
 
@@ -57,6 +62,7 @@ class StrokeEraserTest {
         val strokes = listOf(write(at = 20), write(at = 60), write(at = 100))
         eraser.start(50f, 5f)
         eraser.moveTo(50f, 120f)
+        eraser.finish()
         assertEquals(strokes, deleted())
     }
 
@@ -67,6 +73,7 @@ class StrokeEraserTest {
         eraser.start(80f, 5f)
         eraser.addPoint(80f, 80f)
         eraser.moveTo(12f, 80f)
+        eraser.finish()
         assertEquals(listOf(beside), shown())
         assertEquals(listOf(corner), deleted())
     }
@@ -80,6 +87,7 @@ class StrokeEraserTest {
         eraser.moveTo(100f, 2f * 9)
         assertEquals(listOf(stroke), shown())
         eraser.moveTo(100f, 2f * 11)
+        eraser.finish()
         assertEquals(listOf(stroke), deleted())
     }
 
@@ -182,6 +190,7 @@ class StrokeEraserTest {
         eraser.moveTo(240f, 40f)
         assertEquals(listOf(stroke), shown())
         eraser.moveTo(205f, 20f)
+        eraser.finish()
         assertEquals(listOf(stroke), deleted())
     }
 
@@ -223,6 +232,7 @@ class StrokeEraserTest {
         gate.complete(Unit)
         assertTrue(deleted().isEmpty())
         eraser.moveTo(50f, 10f)
+        eraser.finish()
         assertEquals(listOf(stored.id), deleted())
     }
 
@@ -252,23 +262,130 @@ class StrokeEraserTest {
     }
 
     @Test
-    fun `the app killed with the eraser down does not bring the strokes back`() = runBlocking {
-        val files = JournalStrokeRepository(folder.root)
-        val session = testSession(files).also { it.showPages() }
-        while (session.ink.pageInk(pages[0].id) == null) delay(1)
-        val target = checkNotNull(session.ink.target(pages[0]))
-        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(20))
-        val eraser = StrokeEraser(session, PolylineHitTest)
+    fun `a page unloaded and read again during the gesture keeps what is erased`() {
+        val stroke = write(at = 20)
+        val other = write(at = 60)
         eraser.start(50f, 10f)
         eraser.moveTo(50f, 30f)
-        // Waits for the writes. The gesture has not ended.
-        while (reopened().none { it.deletedAt != null }) delay(1)
-
-        assertTrue(eraser.isErasing)
-        assertTrue("it has received ink", JournalStrokeRepository(folder.root).hasInk(pages[0]))
+        session.ink.keepLoaded(emptyList())
+        session.ink.keepLoaded(pages.take(1))
+        assertEquals(listOf(other), shown())
+        eraser.moveTo(50f, 80f)
+        eraser.finish()
+        assertEquals(setOf(stroke, other), deleted().toSet())
+        undo()
+        assertEquals(listOf(stroke, other), shown())
     }
 
-    private suspend fun reopened() = JournalStrokeRepository(folder.root).load(pages[0]).strokes
+    @Test
+    fun `a gesture that ends while its page is read again, or not loaded, is saved`() {
+        val stroke = write(at = 20)
+        eraser.start(50f, 10f)
+        eraser.moveTo(50f, 30f)
+        session.ink.keepLoaded(emptyList())
+        val gate = CompletableDeferred<Unit>().also { storage.loadGate = it }
+        session.ink.keepLoaded(pages.take(1))
+        eraser.finish()
+        assertEquals(listOf(stroke), deleted())
+        gate.complete(Unit)
+        assertEquals(emptyList<UUID>(), shown())
+
+        undo()
+        eraser.start(50f, 10f)
+        eraser.moveTo(50f, 30f)
+        session.ink.keepLoaded(emptyList())
+        eraser.finish()
+        assertEquals(listOf(stroke), deleted())
+    }
+
+    @Test
+    fun `a page that turns out to be damaged during the gesture gets its strokes back`() {
+        val stroke = write(at = 20)
+        var refused = 0
+        session.ink.onStrokeRefused = { refused++ }
+        eraser.start(50f, 10f)
+        eraser.moveTo(50f, 30f)
+        session.ink.keepLoaded(emptyList())
+        storage.readOnlyPages[pages[0].id] = ReadOnlyReason.UNREADABLE
+        session.ink.keepLoaded(pages.take(1))
+        // Would fail if something was saved.
+        eraser.finish()
+        assertEquals(listOf(stroke), shown())
+        assertEquals(1, refused)
+        // The only edit is the stroke: the history is not blocked.
+        assertThrows(IOException::class.java) { undo() }
+    }
+
+    @Test
+    fun `the time of a stroke always increases`() {
+        write(at = 20)
+        // The clock of the test never moves.
+        val times = mutableListOf(updatedAt())
+        repeat(2) {
+            sweep()
+            times += updatedAt()
+            undo()
+            times += updatedAt()
+        }
+        assertEquals(times.distinct().sorted(), times)
+    }
+
+    @Test
+    fun `leaving or stopping saves the gesture before the compaction`() {
+        val stroke = write(at = 20)
+        for (leave in listOf(session.ink::compact, session.ink::close)) {
+            eraser.start(50f, 10f)
+            eraser.moveTo(50f, 30f)
+            storage.compactedPages.clear()
+            storage.onCompact = { assertEquals(listOf(stroke), deleted()) }
+            leave()
+            assertTrue(pages[0].id in storage.compactedPages)
+            storage.onCompact = {}
+            // The view says it later.
+            eraser.finish()
+            undo()
+            assertEquals(emptyList<UUID>(), deleted())
+        }
+    }
+
+    @Test
+    fun `a gesture is one record for each page, and is not on disk before its end`() = runBlocking {
+        val files = JournalStrokeRepository(folder.root)
+        val session = testSession(files).also { it.showPages() }
+        while (session.loadedPages.any { session.ink.pageInk(pages[it].id) == null }) delay(1)
+        for ((page, at) in listOf(0 to 270, 0 to 280, 1 to 10, 1 to 20)) {
+            val target = checkNotNull(session.ink.target(pages[page]))
+            session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(at))
+        }
+        val eraser = StrokeEraser(session, PolylineHitTest)
+        eraser.start(50f, 260f)
+        for (y in 265..335 step 5) eraser.moveTo(50f, y.toFloat())
+        while (journal(pages[0]).size < 2 || journal(pages[1]).size < 2) delay(1)
+        delay(50)
+        // What an app killed now finds.
+        for (page in pages.take(2)) {
+            assertEquals(2, journal(page).size)
+            val reopened = JournalStrokeRepository(folder.root).load(page).strokes
+            assertTrue(reopened.size == 2 && reopened.all { it.deletedAt == null })
+        }
+
+        eraser.finish()
+        while (journal(pages[0]).size < 3 || journal(pages[1]).size < 3) delay(1)
+
+        for (page in pages.take(2)) {
+            assertEquals(2, journal(page).drop(2).single().deletionChanges.size)
+            val reopened = JournalStrokeRepository(folder.root)
+            assertTrue(reopened.load(page).strokes.all { it.deletedAt != null })
+            assertTrue("it has received ink", reopened.hasInk(page))
+        }
+    }
+
+    private fun journal(page: Page): List<StrokeEdit> {
+        val file = File(folder.root, "${page.notebookId}/${page.id}.journal")
+        return if (file.exists()) decodeJournal(file.readBytes()).edits else emptyList()
+    }
+
+    private fun updatedAt() = storage.strokes.getValue(pages[0].id).single().updatedAt
 
     private fun EditorSession.showPages() {
         viewport.resize(210, 600, 1.0)

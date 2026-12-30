@@ -93,8 +93,8 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     }
 
     /**
-     * The eraser is up, or was interrupted. What it erased stays erased, and is one edit for the
-     * undo. Does nothing if it is already up.
+     * The eraser is up, or was interrupted. What it erased is saved, as one edit for the undo. Does
+     * nothing if it is already up.
      */
     fun finish() {
         val erasing = erasing ?: return
