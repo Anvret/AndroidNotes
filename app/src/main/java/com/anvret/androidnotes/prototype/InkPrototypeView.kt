@@ -16,7 +16,6 @@ import android.widget.OverScroller
 import androidx.ink.authoring.InProgressStrokeId
 import androidx.ink.authoring.InProgressStrokesFinishedListener
 import androidx.ink.authoring.InProgressStrokesView
-import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
 import com.anvret.androidnotes.R
@@ -59,7 +58,7 @@ class InkPrototypeView(context: Context) : FrameLayout(context), InProgressStrok
     private class WetStroke(val page: PrototypePage, val tool: PrototypeTool)
 
     private var pages = emptyPages()
-    private val renderer = CanvasStrokeRenderer.create()
+    private val dryLayer = DryLayer(onTileReady = ::onTileReady)
     private val wetView = InProgressStrokesView(context)
     private val predictor = MotionEventPredictor.newInstance(this)
     private val pageToView = Matrix()
@@ -85,7 +84,6 @@ class InkPrototypeView(context: Context) : FrameLayout(context), InProgressStrok
 
     private val frameStats = FrameStats()
     private var lastReadoutNanos = 0L
-    private var recordMillis = 0.0
     private var penUpNanos = 0L
     private var handoffMillis = 0L
     private var systemPrediction: Boolean? = null
@@ -159,27 +157,23 @@ class InkPrototypeView(context: Context) : FrameLayout(context), InProgressStrok
             endScroll()
         }
 
-        val start = System.nanoTime()
-        var recorded = false
-        // Pages off screen too: a scroll must not pay for the first recording of a page.
-        for (page in pages) recorded = page.record(renderer, pixelsPerMm) || recorded
-        if (recorded) {
-            recordMillis = (System.nanoTime() - start) / 1e6
-            post { publishReadout() }
-        }
-
+        dryLayer.beginFrame(pixelsPerMm)
         for ((index, page) in pages.withIndex()) {
             val top = pageTop(index)
-            if (top > height || top + PAGE_HEIGHT_MM * pixelsPerMm < 0) continue
-            canvas.save()
-            canvas.translate(pageLeft(), top)
-            page.draw(canvas)
-            canvas.restore()
+            // One tile around the view is asked for in advance.
+            if (top > height + TILE_PX || top + PAGE_HEIGHT_MM * pixelsPerMm < -TILE_PX) continue
+            dryLayer.drawPage(canvas, page, pageLeft(), top, width, height)
         }
+        dryLayer.endFrame()
 
         // Draw at every vsync while scrolling, even if the finger pauses: a gap between two frames
         // is then always a missed frame.
         if (scrolling) postInvalidateOnAnimation()
+    }
+
+    private fun onTileReady() {
+        invalidate()
+        if (!scrolling) publishReadout()
     }
 
     /** Pen up: the strokes join the dry layer and leave the wet one in the same frame. */
@@ -401,6 +395,7 @@ class InkPrototypeView(context: Context) : FrameLayout(context), InProgressStrok
 
     private fun showPages(newPages: List<PrototypePage>) {
         pages = newPages
+        dryLayer.reset()
         wetStrokes.clear()
         invalidate()
     }
@@ -423,7 +418,7 @@ class InkPrototypeView(context: Context) : FrameLayout(context), InProgressStrok
             resources.getString(
                 R.string.prototype_readout_dry,
                 pages.sumOf { it.strokeCount },
-                recordMillis,
+                dryLayer.lastTileMillis,
                 handoffMillis,
             )
         val device =

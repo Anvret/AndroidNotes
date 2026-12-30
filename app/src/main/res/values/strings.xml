@@ -16,6 +16,6 @@
     <string name="prototype_no">non</string>
     <string name="prototype_unknown">?</string>
     <string name="prototype_readout_scroll">Défilement : %1$.1f i/s · pire image %2$.1f ms · images en retard %3$d / %4$d · écran %5$.0f Hz</string>
-    <string name="prototype_readout_dry">Traits : %1$d · couche sèche réenregistrée en %2$.1f ms · passage humide → sec %3$d ms</string>
+    <string name="prototype_readout_dry">Traits : %1$d · dernière tuile en %2$.1f ms · passage humide → sec %3$d ms</string>
     <string name="prototype_readout_device">Tampon avant : %1$s · prédiction système : %2$s · Android API %3$d</string>
 </resources>
