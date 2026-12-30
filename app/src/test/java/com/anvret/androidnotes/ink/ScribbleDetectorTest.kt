@@ -115,9 +115,9 @@ class ScribbleDetectorTest {
     @Test
     fun `a stroke without a shape is ink`() {
         fun same(size: Int) = StrokePoints(IntArray(size) { 9 }, IntArray(size), IntArray(size))
-        for (size in listOf(0, 1, 2, 500)) assertFalse(isScribble(same(size)))
+        for (size in listOf(0, 1, 2, 500)) assertFalse(findScribble(same(size)) != null)
         val far = StrokePoints(intArrayOf(0, 200_000), intArrayOf(0, 0), intArrayOf(0, 0))
-        assertFalse(isScribble(far))
+        assertFalse(findScribble(far) != null)
     }
 
     // The strokes
@@ -227,12 +227,12 @@ class ScribbleDetectorTest {
 
     private fun assertScribble(name: String, stroke: (Random) -> StrokePoints) =
         forEachHand(name, 240, stroke) { message, points ->
-            assertTrue(message, isScribble(points))
+            assertTrue(message, (findScribble(points) != null))
         }
 
     private fun assertInk(name: String, hands: Int = 240, stroke: (Random) -> StrokePoints) =
         forEachHand(name, hands, stroke) { message, points ->
-            assertFalse(message, isScribble(points))
+            assertFalse(message, (findScribble(points) != null))
         }
 
     private fun forEachHand(

@@ -26,7 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The scribbles are 20 mm wide, from 40 to 60 mm, and 6 mm high. */
+/** The lines go across the page. The scribbles go up and down, 12 mm high, from 40 to 46 mm. */
 class ScribbleEraserTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -74,10 +74,37 @@ class ScribbleEraserTest {
     @Test
     fun `ink hidden beyond the page is not touched`() {
         val hidden = line(at = -5)
-        val shown = line(at = 2)
+        val shown = line(at = 1)
         val scribble = scribble(at = -4)
         assertTrue(hidden in left())
         assertFalse(shown in left() || scribble in left())
+    }
+
+    @Test
+    fun `a scribble that only touches ink with its ends fills a shape, and stays`() {
+        val ground = line(at = 28)
+        val grass = scribble(at = 20)
+        assertEquals(listOf(ground, grass), left())
+    }
+
+    @Test
+    fun `a scribble also erases what it only touches with its ends`() {
+        val touched = line(at = 28)
+        val target = line(at = 21)
+        scribble(at = 20)
+        assertFalse(touched in left() || target in left())
+    }
+
+    @Test
+    fun `a second scribble goes away too when the first one erased all before it`() {
+        line(at = 21)
+        worker.isHeld = true
+        scribble(at = 20)
+        scribble(at = 20)
+        worker.finish()
+        assertEquals(emptyList<UUID>(), left())
+        undo()
+        assertEquals("the second", 1, left().size)
     }
 
     @Test
@@ -158,7 +185,7 @@ class ScribbleEraserTest {
         assertEquals(listOf(line, scribble), left())
     }
 
-    @Test
+    @Test(timeout = 20_000)
     fun `the scribble is on disk as ink before the search, and the erasure is one record`() =
         runBlocking {
             session = openOn(JournalStrokeRepository(folder.root))
@@ -217,12 +244,12 @@ class ScribbleEraserTest {
             tool,
         )
 
-    /** 4 back-and-forths, from [at] millimeters. */
+    /** 4 back-and-forths, from 4 mm above [at] to 8 mm below. */
     private fun scribble(at: Int, tool: StrokeTool = StrokeTool.PEN): UUID =
         write(
             StrokePoints(
-                IntArray(9) { if (it % 2 == 0) 40_000 else 60_000 },
-                IntArray(9) { at * 1_000 + it * 750 },
+                IntArray(9) { 40_000 + it * 750 },
+                IntArray(9) { at * 1_000 + if (it % 2 == 0) -4_000 else 8_000 },
                 IntArray(9) { it * 100 },
             ),
             tool,

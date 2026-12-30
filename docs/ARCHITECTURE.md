@@ -214,10 +214,12 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Scribble to erase**: a pen stroke is saved at pen up like any other, as ordinary ink. Then
   `isScribble` looks at its shape on the main thread (in page units, so the zoom changes nothing);
   its limits are together in `ScribbleLimits`. Only for a scribble, `ScribbleEraser` searches on a
-  worker for the pen and highlighter strokes it touches, and `NotebookInk.eraseScribble` deletes them
-  and the scribble in one journal record. The next stroke never waits. If the app is killed in
-  between, the scribble is still there as ink. A scribble that touches nothing stays ink, and so does
-  one on a page still being read. The setting is read at pen up from `EditorSession.scribbleToErase`,
+  worker for the pen and highlighter strokes it touches. `Scribble.isOver` then tells a scribble from
+  the filling of a shape: the middle of several passes in a row must go over ink, because the outline
+  of a shape is at their ends. If so, `NotebookInk.eraseScribble` deletes all that is touched and the
+  scribble in one journal record. The next stroke never waits. If the app is killed in between, the
+  scribble is still there as ink. A scribble that is over nothing stays ink, and so does one on a
+  page still being read. The setting is read at pen up from `EditorSession.scribbleToErase`,
   which is off until it is known.
 - **Tiles while erasing**: only those on screen are drawn again, neither those around nor the
   previews. A request that waits for a worker follows the ink (`PictureRequest.update`); one being
