@@ -26,7 +26,7 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
-| Scribble | A tight zigzag of the pen that erases the ink it touches, and itself. | Scratch, Gesture |
+| Scribble | A zigzag of the pen, tight or not, that erases the ink it touches, and itself. | Scratch, Gesture |
 | Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
 | Viewport | The part of the pages on screen: position and zoom. | Camera, Window |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
@@ -308,9 +308,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Scribble to erase**: a pen stroke is saved at pen up like any other, as ordinary ink. Then
   `isScribble` looks at its shape on the main thread (in page units, so the zoom changes nothing);
   its limits are together in `ScribbleLimits`. Only for a scribble, `ScribbleEraser` searches on a
-  worker for the pen and highlighter strokes it touches. `Scribble.isOver` then tells a scribble from
-  the filling of a shape: the middle of several passes in a row must go over ink, because the outline
-  of a shape is at their ends. If so, `NotebookInk.eraseScribble` deletes all that is touched and the
+  worker for the pen and highlighter strokes it touches. Two back-and-forths are enough, so large
+  letters have the shape too: `Scribble.isOver` tells a scribble from them and from the filling of a
+  shape. The middle of at least 3 passes must go over ink that is already there. If so, `NotebookInk.eraseScribble` deletes all that is touched and the
   scribble in one journal record. The next stroke never waits. If the app is killed in between, the
   scribble is still there as ink. A scribble that is over nothing stays ink, and so does one on a
   page still being read. The setting is read at pen up from `EditorSession.scribbleToErase`,

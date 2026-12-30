@@ -74,6 +74,23 @@ class ScribbleOverTest {
                         listOf(pen(cursive(r, 3.0))),
                     )
                 },
+            "two back-and-forths over a word" to
+                { r ->
+                    Drawing(over(r, 4, 22.0, 0.8), listOf(pen(cursive(r, 3.0))))
+                },
+            "two back-and-forths over letters" to
+                { r ->
+                    Drawing(over(r, 4, 22.0, 0.8), letters(r))
+                },
+            "loose, up and down along a word" to
+                { r ->
+                    val word = cursive(r, 3.0).turned(PI / 2)
+                    Drawing(over(r, 6, 12.0, 3.0), listOf(pen(word)))
+                },
+            "in place" to
+                { r ->
+                    Drawing(over(r, 6, 22.0, 0.05), listOf(pen(cursive(r, 3.0))))
+                },
         )
 
     private val ordinaryInk =
@@ -114,13 +131,7 @@ class ScribbleOverTest {
                     val ground = lines(r, x to -30.0, x to 30.0)
                     Drawing(over(r, 14, length, 1.0), listOf(pen(ground)))
                 },
-            "thick underline" to
-                { r ->
-                    // The tail of a "p" comes down into it.
-                    val tail = lines(r, 3.0 to -6.0, 3.0 to 0.0)
-                    val word = cursive(r, 3.0).moved(0.0, -5.0)
-                    Drawing(over(r, 8, 40.0, 0.37), listOf(pen(word), pen(tail)))
-                },
+            // A line made thicker over the tail of a "p" does erase: a scribble may be in place.
             "circled word" to
                 { r ->
                     val loops =
@@ -140,24 +151,36 @@ class ScribbleOverTest {
                 { r ->
                     Drawing(over(r, 14, 10.0, 0.7), listOf(pen(over(r, 14, 10.0, 0.7))))
                 },
+            "word after a word" to
+                { r ->
+                    val word = cursive(r, r.nextDouble(3.0, 7.0))
+                    Drawing(word, lettersAfter(r, word))
+                },
+            "word under the tails of a line" to
+                { r ->
+                    val height = r.nextDouble(3.0, 7.0)
+                    // They come down to the middle of the word.
+                    val tails =
+                        List(4) {
+                            val x = -8.0 + 5 * it
+                            pen(lines(r, x to -height * 2, x + 0.3 to 0.0))
+                        }
+                    Drawing(cursive(r, height), tails)
+                },
             "slanted vvv" to { r -> slanted(r, 0.0).let { Drawing(it, lettersAfter(r, it)) } },
             "slanted uuu" to { r -> slanted(r, 0.12).let { Drawing(it, lettersAfter(r, it)) } },
         )
 
     @Test
     fun `a scribble over ink erases it`() {
-        for ((name, draw) in scribbles) {
-            val rate = rate(draw)
-            assertTrue("$name: $rate", rate >= 0.97)
-        }
+        val rates = scribbles.mapValues { rate(it.value) }
+        assertTrue("$rates", rates.values.all { it >= 0.97 })
     }
 
     @Test
     fun `filling a shape, or writing beside other ink, erases nothing`() {
-        for ((name, draw) in ordinaryInk) {
-            val rate = rate(draw)
-            assertTrue("$name: $rate", rate <= 0.01)
-        }
+        val rates = ordinaryInk.mapValues { rate(it.value) }
+        assertTrue("$rates", rates.values.all { it <= 0.01 })
     }
 
     /** The share of the drawings that erase. */
