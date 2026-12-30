@@ -143,6 +143,9 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   allocating; only a change of current page reaches `uiState`.
 - **Long press**: one finger held in place on a page opens the page menu (`LongPressGesture`). Until
   the next touch, the fingers then do nothing else. Any other pointer cancels it.
+- **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
+  leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
+  lifted. A fling, a pinch or a zoom never does.
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
   pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
   as soon as one pointer is on it.
@@ -198,6 +201,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
   screen, because the bar may have changed size in between. The bar then keeps its left edge as far
   as it fits in the window.
+- `OpenNotebooks` removes the empty pages at the end of a notebook (never its first page) when its
+  `NotebookViewModel` is cleared, in a scope of the application. If the app is killed first, the
+  pages stay until the notebook is left again. Opening a notebook waits for this removal.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
 - The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
