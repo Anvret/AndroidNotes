@@ -26,7 +26,12 @@ class ScribbleEraser(
         session.ink.eraseScribble(page, stroke.id) { ink ->
             val touched = findTouched(page, scribble, ink)
             // All that it touches goes away, but only if it was really drawn over some of it.
-            if (shape.isOver(touched)) touched.mapTo(HashSet()) { it.id } else emptySet()
+            if (shape.isOver(touched)) {
+                val ids = touched.mapTo(HashSet()) { it.id }
+                ids + findOrphanMarks(ink, ids, ignoredId = stroke.id)
+            } else {
+                emptySet()
+            }
         }
     }
 

@@ -310,7 +310,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   its limits are together in `ScribbleLimits`. Only for a scribble, `ScribbleEraser` searches on a
   worker for the pen and highlighter strokes it touches. Two back-and-forths are enough, so large
   letters have the shape too: `Scribble.isOver` tells a scribble from them and from the filling of a
-  shape. The middle of at least 3 passes must go over ink that is already there. If so, `NotebookInk.eraseScribble` deletes all that is touched and the
+  shape. The middle of at least 3 passes must go over ink that is already there.
+  The dots and accents of the erased letters go away too, even untouched (`findOrphanMarks`): those
+  whose closest letter is erased. If so, `NotebookInk.eraseScribble` deletes all that is touched and the
   scribble in one journal record. The next stroke never waits. If the app is killed in between, the
   scribble is still there as ink. A scribble that is over nothing stays ink, and so does one on a
   page still being read. The setting is read at pen up from `EditorSession.scribbleToErase`,

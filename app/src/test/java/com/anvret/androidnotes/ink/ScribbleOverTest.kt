@@ -87,6 +87,12 @@ class ScribbleOverTest {
                     val word = cursive(r, 3.0).turned(PI / 2)
                     Drawing(over(r, 6, 12.0, 3.0), listOf(pen(word)))
                 },
+            "very loose, along separate letters" to
+                { r ->
+                    // Half of the passes are between two letters.
+                    val word = letters(r).map { pen(it.points.turned(PI / 2)) }
+                    Drawing(over(r, 12, 12.0, 1.7), word)
+                },
             "in place" to
                 { r ->
                     Drawing(over(r, 6, 22.0, 0.05), listOf(pen(cursive(r, 3.0))))

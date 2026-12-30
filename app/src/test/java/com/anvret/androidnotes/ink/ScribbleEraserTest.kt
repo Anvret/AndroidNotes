@@ -11,6 +11,9 @@ import com.anvret.androidnotes.model.StrokeTool
 import java.io.File
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -75,6 +78,27 @@ class ScribbleEraserTest {
         session.scribbleToErase = false
         val pen = scribble(at = 20)
         assertEquals(setOf(line, highlighter, pen), left().toSet())
+    }
+
+    @Test
+    fun `the dot of an erased letter goes away with it, and comes back with it`() {
+        val letter = line(at = 21)
+        val dot = dot(x = 60.0, y = 16.0)
+        val scribble = scribble(at = 20)
+        assertEquals(emptyList<UUID>(), left())
+        undo()
+        assertEquals(setOf(letter, dot, scribble), left().toSet())
+    }
+
+    @Test
+    fun `a dot closer to a letter that stays, far away, or a small letter stays`() {
+        line(at = 21)
+        val other = line(at = 32)
+        val dotOfOther = dot(x = 60.0, y = 29.0)
+        val far = dot(x = 60.0, y = 10.0)
+        val small = write(circle(x = 70.0, y = 18.0, radius = 1.0), StrokeTool.PEN)
+        scribble(at = 20)
+        assertEquals(setOf(other, dotOfOther, far, small), left().toSet())
     }
 
     @Test
@@ -257,6 +281,22 @@ class ScribbleEraserTest {
                 intArrayOf(0, 300),
             ),
             tool,
+        )
+
+    /** A dot is a very small line. */
+    private fun dot(x: Double, y: Double): UUID {
+        val xs = IntArray(5) { (x * 1_000).toInt() + it * 100 }
+        return write(
+            StrokePoints(xs, IntArray(5) { (y * 1_000).toInt() }, IntArray(5) { it * 4 }),
+            StrokeTool.PEN,
+        )
+    }
+
+    private fun circle(x: Double, y: Double, radius: Double) =
+        StrokePoints(
+            IntArray(25) { ((x + radius * cos(it * PI / 12)) * 1_000).toInt() },
+            IntArray(25) { ((y + radius * sin(it * PI / 12)) * 1_000).toInt() },
+            IntArray(25) { it * 4 },
         )
 
     /** 4 back-and-forths, from 4 mm above [at] to 8 mm below. */

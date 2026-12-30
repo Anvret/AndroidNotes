@@ -22,7 +22,7 @@ private object ScribbleLimits {
     const val MIN_PASS_MM = 5.0
 
     /** Every pass, compared with the median one. */
-    const val MIN_PASS_RATIO = 0.4
+    const val MIN_PASS_RATIO = 0.2
 
     /** The length of the passes, compared with that of the whole stroke. Below, it is a circle. */
     const val MIN_STRAIGHTNESS = 0.7
@@ -42,8 +42,12 @@ private object ScribbleLimits {
     /** So many passes in a row over one stroke. The edge of a shape being filled gets 1 or 2. */
     const val MIN_PASSES_OVER_STROKE = 3
 
-    /** Or so many over any ink, for example small letters, if they are half of the passes. */
+    /**
+     * Or so many over any ink, for example small letters, if they are half of the passes. A third
+     * is enough over several strokes: a loose zigzag along a word has passes between the letters.
+     */
     const val MIN_PASSES_OVER_INK = 3
+    const val MIN_STROKES = 3
 
     /** A stroke up to twice this width is a line: a pass must cross it, not only touch it. */
     const val LINE_HALF_WIDTH_MM = 0.5
@@ -148,24 +152,30 @@ class Scribble(private val passes: List<PassLine>) {
      */
     fun isOver(strokes: List<Stroke>): Boolean {
         val isOverInk = BooleanArray(passes.size)
+        var strokesUnder = 0
         for (stroke in strokes) {
             // A second layer of shading goes over the first one, and must not erase it.
             if (measureScribble(stroke.points)?.isShading == true) continue
             val halfWidth = stroke.width / MICROMETERS_PER_MM.toDouble() / 2
             val reach = maxOf(0.0, halfWidth - ScribbleLimits.LINE_HALF_WIDTH_MM)
             var inRow = 0
+            var isUnder = false
             for ((index, pass) in passes.withIndex()) {
                 if (pass.isNear(stroke.points, reach)) {
                     isOverInk[index] = true
+                    isUnder = true
                     inRow++
                     if (inRow >= ScribbleLimits.MIN_PASSES_OVER_STROKE) return true
                 } else {
                     inRow = 0
                 }
             }
+            if (isUnder) strokesUnder++
         }
         val over = isOverInk.count { it }
-        return over >= ScribbleLimits.MIN_PASSES_OVER_INK && 2 * over >= passes.size
+        return over >= ScribbleLimits.MIN_PASSES_OVER_INK &&
+            (2 * over >= passes.size ||
+                (3 * over >= passes.size && strokesUnder >= ScribbleLimits.MIN_STROKES))
     }
 }
 
@@ -238,7 +248,7 @@ private fun side(ax: Double, ay: Double, bx: Double, by: Double, x: Double, y: D
     (bx - ax) * (y - ay) - (by - ay) * (x - ax)
 
 /** From a point to the segment ab. */
-private fun pointDistance(
+internal fun pointDistance(
     x: Double,
     y: Double,
     ax: Double,
