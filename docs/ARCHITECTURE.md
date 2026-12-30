@@ -93,10 +93,11 @@ files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
+cache/thumbnails/<pageId>-dark.webp the same page in dark mode
 cache/export/                       PDFs being shared
 ```
 
-- **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
+- **Thumbnails** (`ThumbnailRepository`): one per page and theme, drawn when it is shown, off the main thread
   and one at a time. After the image, the file holds what it was drawn from (background, format,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
 - **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
@@ -166,8 +167,15 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
   nor zoom from pen down to the hand-over (1 s at most after pen up).
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
-- **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
-  backgrounds. The export does not use it. For the strokes, it belongs in `drawnColor`.
+- **Dark mode**: one function, `PageTheme.shown`, maps a real color to its displayed color, for wet
+  and dry strokes, backgrounds, thumbnails and the favorites of the toolbar. It inverts the
+  lightness and keeps the hue: black shows as white, white as a dark gray, so that a page stands out
+  from what is behind it. A color still too dark to read (pure blue, red) is made lighter, until it
+  is as readable as on paper. The highlighter goes through it before it gets its transparency.
+  Everything that draws takes a `PageTheme`; the default, `LIGHT`, is the real colors, which the
+  export uses. `StrokeShape.ink(theme)` gives a stroke as shown; both share one outline.
+- **Theme change**: `DryLayer.setTheme` forgets every tile and preview, and refuses those the workers
+  are still drawing. A stroke that is wet at that moment keeps its look until it is dry.
 - **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
   these pages only. The journal of a page is merged when the page is unloaded, and those of the
   loaded pages when the app goes to the background.
@@ -224,7 +232,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 | Package | Contains | May use |
 | --- | --- | --- |
-| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
+| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`, `PageTheme`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
