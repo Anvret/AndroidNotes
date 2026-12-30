@@ -28,6 +28,9 @@ class RoomNotebookRepository(
     override val notebooks: Flow<List<Notebook>> =
         dao.notebooks().map { rows -> rows.map { it.toModel() } }.withIOExceptions()
 
+    override val trashedNotebooks: Flow<List<Notebook>> =
+        dao.trashedNotebooks().map { rows -> rows.map { it.toModel() } }.withIOExceptions()
+
     override fun pages(notebookId: UUID): Flow<List<Page>> =
         dao.pages(notebookId).map { rows -> rows.map { it.toModel() } }.withIOExceptions()
 
@@ -120,12 +123,15 @@ class RoomNotebookRepository(
         update(page, page.copy(deletedAt = now()))
     }
 
-    override suspend fun deleteEmptyLastPage(notebookId: UUID): PageEdit? = pageAction {
+    override suspend fun deleteEmptyLastPages(notebookId: UUID): List<PageEdit> = pageAction {
         liveNotebook(notebookId)
         val pages = dao.allPages(notebookId).filter { it.deletedAt == null }
-        if (pages.size < 2) return@pageAction null
-        val last = pages.last().toModel()
-        updateIfNoInk(last, last.copy(deletedAt = now()))
+        val deleted = ArrayList<PageEdit>()
+        for (entity in pages.drop(1).asReversed()) {
+            val page = entity.toModel()
+            deleted += updateIfNoInk(page, page.copy(deletedAt = now())) ?: break
+        }
+        deleted
     }
 
     override suspend fun movePage(pageId: UUID, afterPageId: UUID?): PageEdit? = pageAction {
@@ -248,7 +254,7 @@ private fun newPage(
     )
 
 /** SQLite reports a full or broken disk with its own unchecked exceptions. */
-private inline fun <T> withIOExceptions(block: () -> T): T =
+internal inline fun <T> withIOExceptions(block: () -> T): T =
     try {
         block()
     } catch (e: SQLException) {

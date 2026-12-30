@@ -21,6 +21,10 @@ data class ToolbarBounds(
     private val roomX = (areaWidth - barWidth - 2 * margin).coerceAtLeast(0)
     private val roomY = (areaHeight - barHeight - 2 * margin).coerceAtLeast(0)
 
+    /** Whether only the size of the bar differs. */
+    fun hasSameArea(other: ToolbarBounds): Boolean =
+        areaWidth == other.areaWidth && areaHeight == other.areaHeight && margin == other.margin
+
     /** The top left corner of the bar at [position]. */
     fun offsetOf(position: ToolbarPosition) =
         Offset(margin + position.x * roomX, margin + position.y * roomY)

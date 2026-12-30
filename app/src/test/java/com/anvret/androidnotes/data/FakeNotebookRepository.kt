@@ -44,6 +44,13 @@ class FakeNotebookRepository : NotebookRepository {
             }
             .onStart { failIfAsked() }
 
+    override val trashedNotebooks: Flow<List<Notebook>> =
+        allNotebooks
+            .map { all ->
+                all.filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }
+            }
+            .onStart { failIfAsked() }
+
     override fun pages(notebookId: UUID): Flow<List<Page>> =
         allPages
             .map { all ->
@@ -124,13 +131,14 @@ class FakeNotebookRepository : NotebookRepository {
         return update(page, page.copy(deletedAt = clock + 1))
     }
 
-    override suspend fun deleteEmptyLastPage(notebookId: UUID): PageEdit? {
+    override suspend fun deleteEmptyLastPages(notebookId: UUID): List<PageEdit> {
         failIfAsked()
         liveNotebook(notebookId)
-        val pages = livePages(notebookId)
-        val last = pages.lastOrNull()
-        if (last == null || pages.size < 2 || last.id in inkedPages) return null
-        return update(last, last.copy(deletedAt = clock + 1))
+        return livePages(notebookId)
+            .drop(1)
+            .asReversed()
+            .takeWhile { it.id !in inkedPages }
+            .map { update(it, it.copy(deletedAt = clock + 1)) }
     }
 
     override suspend fun movePage(pageId: UUID, afterPageId: UUID?): PageEdit? {

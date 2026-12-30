@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -59,12 +57,11 @@ private const val LIFTED_SCALE = 1.05f
 
 /**
  * The thumbnails of all the pages, in a panel over the notebook, to reorder them and to go to one.
- * Shows nothing while it is closed, except that a move failed.
+ * Shows nothing while it is closed.
  */
 @Composable
 internal fun PageOverview(uiState: State<NotebookUiState>, viewModel: NotebookViewModel) {
     val overview by remember(uiState) { derivedStateOf { uiState.value.pageOverview } }
-    val moveFailed by remember(uiState) { derivedStateOf { uiState.value.pageMoveFailed } }
 
     BackHandler(enabled = overview != null, onBack = viewModel::closePageOverview)
     Box(Modifier.fillMaxSize()) {
@@ -81,11 +78,6 @@ internal fun PageOverview(uiState: State<NotebookUiState>, viewModel: NotebookVi
             )
             PagePanel(shown, viewModel)
         }
-        MoveErrorHost(
-            failed = moveFailed,
-            onShown = viewModel::onPageMoveErrorShown,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
     }
 }
 
@@ -262,17 +254,4 @@ private fun PageCell(
         }
         Text(text = number.toString(), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
     }
-}
-
-@Composable
-private fun MoveErrorHost(failed: Boolean, onShown: () -> Unit, modifier: Modifier = Modifier) {
-    val snackbar = remember { SnackbarHostState() }
-    val message = stringResource(R.string.pages_move_error)
-    LaunchedEffect(failed) {
-        if (failed) {
-            snackbar.showSnackbar(message)
-            onShown()
-        }
-    }
-    SnackbarHost(snackbar, modifier)
 }

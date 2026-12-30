@@ -4,6 +4,8 @@
 
     <!-- Shared -->
     <string name="action_cancel">Annuler</string>
+    <string name="action_confirm">Valider</string>
+    <string name="action_apply">Appliquer</string>
     <string name="action_retry">Réessayer</string>
     <string name="format_a4">Format A4</string>
     <string name="format_a5">Format A5</string>
@@ -36,17 +38,34 @@
     <string name="rename_notebook_error">Le carnet n\'a pas pu être renommé. Vérifiez l\'espace disponible.</string>
     <string name="delete_notebook_error">Le carnet n\'a pas pu être mis à la corbeille. Vérifiez l\'espace disponible.</string>
 
+    <!-- Sidebar. The first item is library_title. -->
+    <string name="trash_title">Corbeille</string>
+
+    <!-- Trash -->
+    <string name="trash_empty_title">La corbeille est vide</string>
+    <plurals name="trash_days_left">
+        <item quantity="one">%d jour restant</item>
+        <item quantity="other">%d jours restants</item>
+    </plurals>
+    <string name="trash_restore">Restaurer</string>
+    <string name="trash_empty">Vider la corbeille</string>
+    <string name="trash_empty_confirm_title">Vider la corbeille ?</string>
+    <string name="trash_empty_confirm_message">Tous les carnets de la corbeille seront supprimés définitivement. Cette action est irréversible.</string>
+    <string name="trash_empty_confirm">Supprimer définitivement</string>
+    <string name="trash_restore_error">Le carnet n\'a pas pu être restauré. Vérifiez l\'espace disponible.</string>
+    <string name="trash_empty_error">La corbeille n\'a pas pu être vidée entièrement. Toute suppression commencée reprendra au prochain démarrage.</string>
+
     <!-- Thumbnail view of the pages of a notebook -->
     <string name="pages_show">Afficher toutes les pages</string>
     <string name="pages_title">Pages</string>
     <string name="pages_close">Fermer la vue des pages</string>
     <string name="pages_page">Page %1$d</string>
-    <string name="pages_move_error">La page n\'a pas pu être déplacée.</string>
 
     <!-- Notebook -->
     <string name="notebook_back">Retour à la bibliothèque</string>
     <!-- The page on screen, then the number of pages. -->
     <string name="notebook_page_counter">%1$d sur %2$d</string>
+    <string name="notebook_new_page_invitation">Glissez encore pour créer une page</string>
     <string name="notebook_load_error">Impossible de lire ce carnet</string>
 
     <!-- Toolbar of the notebook -->
@@ -58,6 +77,35 @@
     <string name="tool_highlighter">Surligneur</string>
     <string name="tool_eraser">Gomme</string>
     <string name="tool_lasso">Lasso</string>
+    <!-- In millimeters. -->
+    <string name="toolbar_favorite_width">Épaisseur %1$.2f mm</string>
+    <!-- Its place in the toolbar, from 1. -->
+    <string name="toolbar_favorite_color">Couleur favorite %1$d</string>
+
+    <!-- Options of the tools -->
+    <string name="favorite_color_title">Couleur favorite</string>
+    <string name="favorite_width_title">Épaisseur favorite</string>
+    <string name="color_wheel">Roue des couleurs</string>
+    <string name="color_lightness">Luminosité</string>
+    <string name="option_width">Épaisseur</string>
+    <string name="option_eraser_size">Taille</string>
+    <string name="option_millimeters">%1$.2f mm</string>
+    <string name="option_highlighter_only">Surligneur seulement</string>
+    <string name="lasso_touched">Traits touchés par le lasso</string>
+    <string name="lasso_enclosed">Traits entièrement entourés</string>
+
+    <!-- Page menu -->
+    <string name="page_menu_title">Page %1$d</string>
+    <string name="page_menu_format">Changer de format</string>
+    <string name="page_menu_background">Changer de fond</string>
+    <string name="page_menu_insert_before">Insérer une page avant</string>
+    <string name="page_menu_insert_after">Insérer une page après</string>
+    <string name="page_menu_duplicate">Dupliquer la page</string>
+    <string name="page_menu_delete">Supprimer la page</string>
+    <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
+    <string name="page_error_missing">Cette page n\'existe plus.</string>
+    <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
+    <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
 
     <!-- Settings -->
     <string name="settings_title">Paramètres</string>

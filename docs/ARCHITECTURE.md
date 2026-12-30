@@ -100,11 +100,14 @@ cache/export/                       PDFs being shared
   Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
+  "Empty the trash" is the same purge, for every notebook of the trash. A purge first sets
+  `deletedAt` to 0: the notebook leaves the trash and can no longer be restored, whatever happens
+  next. `RoomTrashPurge` is the only code that deletes rows or whole folders.
 - **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
 
 ## Ink pipeline
 
-Engine: ADR 0003 (proposed until the prototype passes).
+Engine: ADR 0003.
 
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
@@ -114,25 +117,35 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
    covering the viewport.
-2. Pen down picks the page under the tip. The stroke belongs to that page until pen up, and is
-   clipped to its edges.
+2. Pen down picks the page under the tip. The stroke belongs to that page until pen up. While wet it
+   may cross the page edge or the toolbar (no `maskPath`); dry, it is clipped to its page.
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
-4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
+4. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
+   the dry layer and leaves the wet layer **in the same frame**.
 5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
    thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
 
 - **Predicted points** are only displayed, never stored.
-- **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
-  recorded again only when its content changes. Scroll and zoom only change the transform.
+- **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
+  tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
+  worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
+  is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
+  directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
+  `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
   The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
 - **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths
-  until ADR 0003 is accepted.
+  until the ink engine of ADR 0003 is built.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
   size, from the density the screen reports. It is kept by the session, so a rotation keeps the
   place. When the page list changes, the page being read stays where it is on screen.
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
+- **Long press**: one finger held in place on a page opens the page menu (`LongPressGesture`). Until
+  the next touch, the fingers then do nothing else. Any other pointer cancels it.
+- **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
+  leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
+  lifted. A fling, a pinch or a zoom never does.
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
   pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
   as soon as one pointer is on it.
@@ -162,7 +175,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 | Package | Contains | May use |
 | --- | --- | --- |
-| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`. Pure Kotlin. | nothing |
+| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
@@ -172,12 +185,25 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   pages, the viewport, the selection and the undo history.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
+- Every page action of the notebook screen goes through `NotebookViewModel.editPages`, which receives
+  its `PageEdit`. `EditorSession.showPage` scrolls to a new page once it is in the list.
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
 - `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
 - `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
   in each direction), so that it is valid in any window. It is saved when a drag ends.
+- `ToolSettingsRepository` keeps the brush of the pen and of the highlighter, their favorites, and
+  the options of the eraser and the lasso. Six favorites are always stored, whatever the number
+  shown. Colors are opaque: the transparency of the highlighter belongs to its look.
+- The ViewModel puts these settings in `EditorSession.toolSettings` too, where the ink reads them
+  without going through `uiState`.
+- A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
+  screen, because the bar may have changed size in between. The bar then keeps its left edge as far
+  as it fits in the window.
+- `OpenNotebooks` removes the empty pages at the end of a notebook (never its first page) when its
+  `NotebookViewModel` is cleared, in a scope of the application. If the app is killed first, the
+  pages stay until the notebook is left again. Opening a notebook waits for this removal.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
 - The thumbnail view of the pages (`PageOverview`) is a panel over the notebook, open while
@@ -218,5 +244,4 @@ block it either:
 
 ## Not decided yet
 
-- Ink engine confirmation: the prototype of ADR 0003.
 - After v1: PDF import (`PdfRenderer` or PDFium), backup format.

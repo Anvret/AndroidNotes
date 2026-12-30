@@ -20,7 +20,7 @@ class AndroidNotesApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, scope)
         scope.launch {
             try {
                 container.deviceIdStore.get()
@@ -30,6 +30,14 @@ class AndroidNotesApp : Application() {
             }
         }
         scope.launch { followThemeSetting() }
+        scope.launch {
+            try {
+                container.trashPurge.purgeExpired()
+            } catch (e: IOException) {
+                // Not fatal: the next start tries again.
+                Log.w("AndroidNotesApp", "Could not purge the trash", e)
+            }
+        }
     }
 
     /**

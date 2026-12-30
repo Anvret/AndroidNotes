@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -31,7 +35,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
-import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.InkCanvasView
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
@@ -50,6 +53,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
     Scaffold(
         containerColor = AppTheme.colors.canvas,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        snackbarHost = { PageErrorHost(uiState, viewModel::onPageErrorShown) },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             if (loadFailed) {
@@ -59,7 +63,8 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                     }
                 }
             } else {
-                PageCanvas(viewModel.session, toolbarPlacement, Modifier.fillMaxSize())
+                PageCanvas(viewModel, toolbarPlacement, Modifier.fillMaxSize())
+                NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
                 PageCounter(
                     uiState = uiState,
                     onClick = viewModel::openPageOverview,
@@ -69,6 +74,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                 )
             }
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
+            PageMenu(uiState, viewModel)
             PageOverview(uiState, viewModel)
         }
     }
@@ -82,6 +88,7 @@ private fun NotebookToolbar(
     onBack: () -> Unit,
 ) {
     val toolbar by remember(uiState) { derivedStateOf { uiState.value.toolbar } }
+    var editor by rememberSaveable { mutableStateOf<ToolEditor?>(null) }
     FloatingToolbar(
         uiState = toolbar,
         placement = placement,
@@ -94,24 +101,59 @@ private fun NotebookToolbar(
                 onSelectTool = viewModel::selectTool,
                 // The ruler itself does not exist yet.
                 onRuler = {},
+                onChangeSettings = viewModel::changeToolSettings,
+                onEdit = { editor = it },
             ),
         onMoved = viewModel::moveToolbar,
     )
+    val shownEditor = editor
+    // Without a position, the settings are not loaded yet.
+    if (shownEditor != null && toolbar.position != null) {
+        ToolEditorDialog(
+            editor = shownEditor,
+            settings = toolbar.toolSettings,
+            onChange = viewModel::changeToolSettings,
+            onDismiss = { editor = null },
+        )
+    }
 }
 
 /** The View that draws the pages. Scroll and zoom happen inside it, without recomposition. */
 @Composable
 private fun PageCanvas(
-    session: EditorSession,
+    viewModel: NotebookViewModel,
     toolbarPlacement: ToolbarPlacement,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
     AndroidView(
-        factory = { context -> InkCanvasView(context, session, toolbarPlacement::covers) },
+        factory = { context ->
+            InkCanvasView(context, viewModel.session, toolbarPlacement::covers).apply {
+                onNewPageInvitation = viewModel::showNewPageInvitation
+                onNewPage = viewModel::createPage
+                onPageLongPress = viewModel::openPageMenu
+            }
+        },
         update = { it.setColors(colors) },
         modifier = modifier.clipToBounds(),
     )
+}
+
+/** Fills the background that a first swipe past the last page leaves open. */
+@Composable
+private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifier = Modifier) {
+    val isShown by remember(uiState) { derivedStateOf { uiState.value.invitesToCreatePage } }
+    if (!isShown) return
+    Box(
+        modifier = modifier.height(dimensionResource(R.dimen.new_page_overscroll)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = stringResource(R.string.notebook_new_page_invitation),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** Says which page is on screen. Also the button that shows the thumbnails of all the pages. */

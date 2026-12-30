@@ -34,6 +34,14 @@
     <dimen name="cover_height">212dp</dimen>
     <dimen name="cover_band_width">8dp</dimen>
 
+    <!-- Sidebar of the library and the trash. -->
+    <dimen name="sidebar_width">260dp</dimen>
+    <dimen name="sidebar_top">96dp</dimen>
+
+    <!-- Trash. -->
+    <dimen name="empty_illustration_size">120dp</dimen>
+    <dimen name="empty_illustration_icon_size">56dp</dimen>
+
     <!-- New notebook dialog. -->
     <dimen name="create_dialog_width">660dp</dimen>
     <dimen name="title_field_width">280dp</dimen>
@@ -46,6 +54,8 @@
     <dimen name="page_shadow_radius">6dp</dimen>
     <dimen name="page_shadow_offset">2dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
+    <!-- Background left open past the last page by a first swipe. -->
+    <dimen name="new_page_overscroll">40dp</dimen>
 
     <!-- Toolbar of the notebook. -->
     <dimen name="toolbar_height">56dp</dimen>
@@ -55,6 +65,20 @@
     <dimen name="toolbar_grip_mark_height">20dp</dimen>
     <dimen name="tool_button_width">48dp</dimen>
     <dimen name="tool_button_height">44dp</dimen>
+    <!-- Between the two taps of a double tap. Less than between two favorites. -->
+    <dimen name="double_tap_slop">20dp</dimen>
+    <dimen name="color_swatch_size">40dp</dimen>
+    <dimen name="color_swatch_disc">28dp</dimen>
+    <dimen name="width_mark_length">28dp</dimen>
+    <dimen name="eraser_mark_stroke">2.5dp</dimen>
+
+    <!-- Options of the tools. -->
+    <dimen name="option_row_height">48dp</dimen>
+    <dimen name="color_wheel_size">240dp</dimen>
+    <dimen name="color_marker_radius">10dp</dimen>
+
+    <!-- Page menu. -->
+    <dimen name="page_menu_width">382dp</dimen>
 
     <!-- Thumbnail view of the pages. -->
     <dimen name="page_panel_width">360dp</dimen>

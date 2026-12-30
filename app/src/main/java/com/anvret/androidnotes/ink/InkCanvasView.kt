@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
@@ -13,9 +14,11 @@ import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Page
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 private const val MM_PER_INCH = 25.4
 private const val SHADOW_COLOR = 0x1F000000
+private const val OVERSCROLL_ANIMATION_MS = 200
 
 /** The parts of the canvas under something that floats over it. */
 fun interface CoveredArea {
@@ -56,7 +59,25 @@ class InkCanvasView(
     private var flingX = 0
     private var flingY = 0
 
+    // Swipes past the last page.
+    private val newPageSwipe =
+        NewPageSwipe(resources.getDimensionPixelSize(R.dimen.new_page_overscroll).toFloat())
+    private val overscroller = OverScroller(context)
+    private var showsInvitation = false
+
+    /** Called when the invitation to swipe again for a new page has to appear or disappear. */
+    var onNewPageInvitation: ((isShown: Boolean) -> Unit)? = null
+
+    /** Called when a swipe asks for a new page at the end. */
+    var onNewPage: (() -> Unit)? = null
+
     private val ignoredPointers = PointerSet()
+
+    private val longPress = LongPressGesture(configuration.scaledTouchSlop.toFloat())
+    private val longPressTimeout = Runnable { onLongPressTimeout() }
+
+    /** Called when a finger is held on a page, with its place in view pixels. */
+    var onPageLongPress: ((page: Page, xPx: Float, yPx: Float) -> Unit)? = null
 
     /** Set by [readFingers]. */
     private var fingerCount = 0
@@ -85,7 +106,7 @@ class InkCanvasView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        session.onPagesChanged = ::invalidate
+        session.onPagesChanged = ::resetNewPageSwipe
         session.onPageShown = { scroller.forceFinished(true) }
         invalidate()
     }
@@ -94,6 +115,9 @@ class InkCanvasView(
         session.onPagesChanged = null
         session.onPageShown = null
         scroller.forceFinished(true)
+        longPress.cancel()
+        removeCallbacks(longPressTimeout)
+        resetNewPageSwipe()
         releasePages()
         super.onDetachedFromWindow()
     }
@@ -101,6 +125,7 @@ class InkCanvasView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         viewport.resize(w, h, resources.displayMetrics.xdpi / MM_PER_INCH)
+        resetNewPageSwipe()
         onViewportChanged()
     }
 
@@ -157,10 +182,17 @@ class InkCanvasView(
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
             ignoredPointers.clear()
+            // The pages must not slide under the stylus.
+            if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) finishOverscroll()
         }
-        if (isIgnoredChange(event)) return true
+        val isIgnored = isIgnoredChange(event)
+        followLongPress(event, isIgnored)
+        // After a long press, the fingers neither scroll nor fling.
+        if (isIgnored || longPress.isDone) return true
         if (action == MotionEvent.ACTION_CANCEL) {
             velocityTracker.clear()
+            newPageSwipe.cancel()
+            animateOverscroll()
             return true
         }
         if (action == MotionEvent.ACTION_MOVE) {
@@ -168,6 +200,9 @@ class InkCanvasView(
             if (fingerCount > 0) onFingersMoved(event)
         } else if (event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER) {
             onFingersChanged(event)
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // The finger already there may be the palm of the hand that now writes.
+            newPageSwipe.ignoreTouch()
         }
         return true
     }
@@ -189,6 +224,35 @@ class InkCanvasView(
         }
     }
 
+    /** Any other pointer cancels the long press, even an ignored one. */
+    private fun followLongPress(event: MotionEvent, isIgnored: Boolean) {
+        val wasPending = longPress.isPending
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val isFinger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+                longPress.start(event.x, event.y, canPress = isFinger && !isIgnored)
+                removeCallbacks(longPressTimeout)
+                if (longPress.isPending) {
+                    postDelayed(longPressTimeout, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+            }
+            MotionEvent.ACTION_MOVE -> longPress.move(event.x, event.y)
+            else -> longPress.cancel()
+        }
+        if (wasPending && !longPress.isPending) removeCallbacks(longPressTimeout)
+    }
+
+    private fun onLongPressTimeout() {
+        val index = viewport.pageAt(longPress.x, longPress.y)
+        if (!longPress.timeout(isOnPage = index != PageLayout.NO_PAGE)) return
+        velocityTracker.clear()
+        // The rest of this touch is ignored: nothing else would close the overscroll.
+        newPageSwipe.cancel()
+        animateOverscroll()
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onPageLongPress?.invoke(session.pages[index], longPress.x, longPress.y)
+    }
+
     private fun onFingersChanged(event: MotionEvent) {
         val lifted =
             event.actionMasked == MotionEvent.ACTION_UP ||
@@ -201,13 +265,29 @@ class InkCanvasView(
                 val canceled = event.flags and MotionEvent.FLAG_CANCELED != 0
                 // With the stylus still down, the pages must not slide under it.
                 val isLast = event.actionMasked == MotionEvent.ACTION_UP
-                if (isLast && !canceled && gesture.canFling(event.eventTime)) {
+                if (canceled) {
+                    newPageSwipe.cancel()
+                } else if (!isLast) {
+                    newPageSwipe.ignoreTouch()
+                } else if (gesture.canFling(event.eventTime)) {
                     fling(event.getPointerId(event.actionIndex))
                 }
+                if (newPageSwipe.release()) onNewPage?.invoke()
+                animateOverscroll()
             }
-            fingerCount == 1 && !lifted -> gesture.start(centerX, centerY)
+            fingerCount == 1 && !lifted -> {
+                gesture.start(centerX, centerY)
+                overscroller.forceFinished(true)
+                newPageSwipe.start()
+                // Not the first pointer: the stylus may be writing.
+                if (event.actionMasked != MotionEvent.ACTION_DOWN) newPageSwipe.ignoreTouch()
+            }
             lifted -> gesture.liftFinger(centerX, centerY, span, event.eventTime)
-            else -> gesture.changeFingers(centerX, centerY, span)
+            else -> {
+                gesture.changeFingers(centerX, centerY, span)
+                newPageSwipe.cancel()
+                animateOverscroll()
+            }
         }
         // The speed is the one since the last change: the end of a pinch must not fling.
         velocityTracker.clear()
@@ -216,9 +296,11 @@ class InkCanvasView(
     private fun onFingersMoved(event: MotionEvent) {
         velocityTracker.addMovement(event)
         if (!gesture.move(centerX, centerY, span)) return
-        viewport.scrollBy(-gesture.stepX, -gesture.stepY)
+        val scrolledY = newPageSwipe.drag(-gesture.stepY, viewport.roomBelowPx)
+        viewport.scrollBy(-gesture.stepX, scrolledY)
         if (gesture.stepZoom != 1f) viewport.zoomBy(gesture.stepZoom, centerX, centerY)
         onViewportChanged()
+        onOverscrollChanged()
     }
 
     /** Finds the center and the span of the fingers, without the one being lifted. */
@@ -248,6 +330,41 @@ class InkCanvasView(
             event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER &&
             event.getPointerId(index) !in ignoredPointers
 
+    // Overscroll, for a new page
+
+    private fun onOverscrollChanged() {
+        viewport.overscrollPx = newPageSwipe.overscrollPx
+        invalidate()
+        if (newPageSwipe.isInviting == showsInvitation) return
+        showsInvitation = newPageSwipe.isInviting
+        onNewPageInvitation?.invoke(showsInvitation)
+    }
+
+    /** Lets go of the pages: they rest on the invitation, or come back to their end. */
+    private fun animateOverscroll() {
+        val from = newPageSwipe.overscrollPx.roundToInt()
+        val distance = newPageSwipe.targetPx.roundToInt() - from
+        overscroller.forceFinished(true)
+        if (distance == 0) {
+            finishOverscroll()
+        } else {
+            overscroller.startScroll(0, from, 0, distance, OVERSCROLL_ANIMATION_MS)
+            onOverscrollChanged()
+        }
+    }
+
+    private fun finishOverscroll() {
+        overscroller.forceFinished(true)
+        newPageSwipe.animateTo(newPageSwipe.targetPx)
+        onOverscrollChanged()
+    }
+
+    private fun resetNewPageSwipe() {
+        overscroller.forceFinished(true)
+        newPageSwipe.reset()
+        onOverscrollChanged()
+    }
+
     // Fling
 
     private fun fling(pointerId: Int) {
@@ -259,6 +376,8 @@ class InkCanvasView(
         val velocityY = velocityTracker.getYVelocity(pointerId)
         val minimum = configuration.scaledMinimumFlingVelocity
         if (abs(velocityX) < minimum && abs(velocityY) < minimum) return
+        // Back over the pages: they must not rest past their end.
+        if (velocityY > minimum) newPageSwipe.cancel()
         flingX = 0
         flingY = 0
         // Relative to where the pages are now.
@@ -276,6 +395,11 @@ class InkCanvasView(
     }
 
     override fun computeScroll() {
+        if (overscroller.computeScrollOffset()) {
+            newPageSwipe.animateTo(overscroller.currY.toFloat())
+            onOverscrollChanged()
+            postInvalidateOnAnimation()
+        }
         if (!scroller.computeScrollOffset()) return
         viewport.scrollBy(
             (scroller.currX - flingX).toFloat(),
