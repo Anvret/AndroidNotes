@@ -63,10 +63,11 @@ interface NotebookRepository {
     suspend fun deletePage(pageId: UUID): PageEdit
 
     /**
-     * Deletes the last page if it never received ink and is not the only one. Returns null if there
-     * was nothing to delete. To call once the user can no longer draw on the page.
+     * Deletes the pages at the end of the notebook that never received ink, from the last one back,
+     * but never the first page. Returns the deletions, last page first, empty if there was nothing
+     * to delete. To call once the user can no longer draw on the pages.
      */
-    suspend fun deleteEmptyLastPage(notebookId: UUID): PageEdit?
+    suspend fun deleteEmptyLastPages(notebookId: UUID): List<PageEdit>
 
     /**
      * Moves a page right after [afterPageId], a page of the same notebook, or to the start if it is
