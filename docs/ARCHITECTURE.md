@@ -100,6 +100,9 @@ cache/export/                       PDFs being shared
   Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
+  "Empty the trash" is the same purge, for every notebook of the trash. A purge first sets
+  `deletedAt` to 0: the notebook leaves the trash and can no longer be restored, whatever happens
+  next. `RoomTrashPurge` is the only code that deletes rows or whole folders.
 - **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
 
 ## Ink pipeline

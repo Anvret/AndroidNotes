@@ -11,6 +11,8 @@ import java.util.UUID
 @TypeConverters(UuidConverter::class)
 abstract class NotesDatabase : RoomDatabase() {
     abstract fun notebookDao(): NotebookDao
+
+    abstract fun trashDao(): TrashDao
 }
 
 /** Stores UUIDs as text, as in the file names, rather than as Room's default bytes. */

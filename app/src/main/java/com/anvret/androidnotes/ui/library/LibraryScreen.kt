@@ -130,7 +130,7 @@ private fun EmptyLibrary() {
 }
 
 @Composable
-private fun LoadError(onRetry: () -> Unit) {
+internal fun LoadError(onRetry: () -> Unit) {
     CenteredMessage(stringResource(R.string.library_load_error)) {
         OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
     }

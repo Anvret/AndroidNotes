@@ -6,6 +6,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.AccessDeniedException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption.CREATE
@@ -33,8 +34,11 @@ internal interface FileLayer {
     /** Renames [source] to [target], replacing it atomically. */
     fun replace(source: File, target: File)
 
-    /** Does nothing if [file] does not exist. */
+    /** Deletes a file or an empty directory. Does nothing if [file] does not exist. */
     fun delete(file: File)
+
+    /** Returns what [directory] contains, or nothing if it is not a directory but a link to one. */
+    fun list(directory: File): List<File>
 }
 
 internal object DiskFileLayer : FileLayer {
@@ -67,6 +71,11 @@ internal object DiskFileLayer : FileLayer {
 
     override fun delete(file: File) {
         Files.deleteIfExists(file.toPath())
+    }
+
+    override fun list(directory: File): List<File> {
+        if (!Files.isDirectory(directory.toPath(), NOFOLLOW_LINKS)) return emptyList()
+        return directory.listFiles()?.toList() ?: throw IOException("Cannot list $directory")
     }
 
     private fun createDirectory(directory: File?) {
