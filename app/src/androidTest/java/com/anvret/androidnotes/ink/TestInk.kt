@@ -25,12 +25,17 @@ fun testPage(background: PageBackground) =
         deviceId = UUID.randomUUID(),
     )
 
-/** A stroke through [pointsMm], in millimeters from the top left of the page. */
+/**
+ * A stroke through [pointsMm], in millimeters from the top left of the page.
+ *
+ * @param stepMs the time between two points
+ */
 fun testStroke(
     vararg pointsMm: Pair<Int, Int>,
     color: Int,
     widthMm: Int = 2,
     tool: StrokeTool = StrokeTool.PEN,
+    stepMs: Int = 0,
 ) =
     Stroke(
         id = UUID.randomUUID(),
@@ -47,6 +52,6 @@ fun testStroke(
             StrokePoints(
                 x = IntArray(pointsMm.size) { pointsMm[it].first * 1000 },
                 y = IntArray(pointsMm.size) { pointsMm[it].second * 1000 },
-                t = IntArray(pointsMm.size),
+                t = IntArray(pointsMm.size) { it * stepMs },
             ),
     )

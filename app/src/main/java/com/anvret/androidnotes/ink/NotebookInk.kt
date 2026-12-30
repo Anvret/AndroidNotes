@@ -106,6 +106,11 @@ class NotebookInk(
         onInkChanged?.invoke()
     }
 
+    /** Waits until the page is read, and the strokes finished meanwhile are given to be saved. */
+    suspend fun awaitLoaded(pageId: UUID) {
+        loadedPages[pageId]?.loading?.join()
+    }
+
     // Loading
 
     /** Loads [pages] and unloads all the others. */

@@ -20,6 +20,7 @@ private val THEME = stringPreferencesKey("theme")
 private val DEFAULT_FORMAT = stringPreferencesKey("defaultFormat")
 private val DEFAULT_ORIENTATION = stringPreferencesKey("defaultOrientation")
 private val DEFAULT_BACKGROUND = stringPreferencesKey("defaultBackground")
+private val PDF_STROKE_STYLE = stringPreferencesKey("pdfStrokeStyle")
 
 /** Keeps the settings in [preferences]. A missing or unknown value is read as its default. */
 class DataStoreSettingsRepository(private val preferences: DataStore<Preferences>) :
@@ -45,6 +46,7 @@ private fun Preferences.toAppSettings(): AppSettings {
         defaultFormat = enumOf(DEFAULT_FORMAT, defaults.defaultFormat),
         defaultOrientation = enumOf(DEFAULT_ORIENTATION, defaults.defaultOrientation),
         defaultBackground = enumOf(DEFAULT_BACKGROUND, defaults.defaultBackground),
+        pdfStrokeStyle = enumOf(PDF_STROKE_STYLE, defaults.pdfStrokeStyle),
     )
 }
 
@@ -57,6 +59,7 @@ private fun MutablePreferences.write(settings: AppSettings) {
     this[DEFAULT_FORMAT] = settings.defaultFormat.name
     this[DEFAULT_ORIENTATION] = settings.defaultOrientation.name
     this[DEFAULT_BACKGROUND] = settings.defaultBackground.name
+    this[PDF_STROKE_STYLE] = settings.pdfStrokeStyle.name
 }
 
 private inline fun <reified T : Enum<T>> Preferences.enumOf(

@@ -6,6 +6,7 @@ import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ThemeMode
 import java.io.IOException
@@ -34,6 +35,7 @@ class SettingsViewModelTest {
         viewModel.setDefaultFormat(PageFormat.A5)
         viewModel.setDefaultOrientation(PageOrientation.LANDSCAPE)
         viewModel.setDefaultBackground(PageBackground.GRID)
+        viewModel.setPdfStrokeStyle(PdfStrokeStyle.LINE)
 
         val expected =
             AppSettings(
@@ -45,6 +47,7 @@ class SettingsViewModelTest {
                 defaultFormat = PageFormat.A5,
                 defaultOrientation = PageOrientation.LANDSCAPE,
                 defaultBackground = PageBackground.GRID,
+                pdfStrokeStyle = PdfStrokeStyle.LINE,
             )
         assertEquals(expected, repository.saved.value)
         assertEquals(SettingsUiState(expected), state)

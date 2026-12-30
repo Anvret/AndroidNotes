@@ -14,6 +14,7 @@ import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
+import com.anvret.androidnotes.export.NotebookExporter
 import com.anvret.androidnotes.ink.EditHistory
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.NotebookInk
@@ -25,6 +26,8 @@ import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
+import com.anvret.androidnotes.ui.export.PdfExport
+import com.anvret.androidnotes.ui.export.PdfExportUiState
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -34,7 +37,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -60,6 +65,8 @@ data class NotebookUiState(
     val hasSelection: Boolean = false,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
     val pageError: PageError? = null,
+    /** The PDF export of a page, or null if there is none. */
+    val export: PdfExportUiState? = null,
 )
 
 /** Apart from the rest, so that the toolbar does not recompose when a scroll changes the page. */
@@ -85,6 +92,7 @@ class NotebookViewModel(
     private val toolSettingsRepository: ToolSettingsRepository,
     private val strokeRepository: StrokeRepository,
     private val openNotebooks: OpenNotebooks,
+    private val exporter: NotebookExporter,
     deviceId: suspend () -> UUID,
     computing: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
@@ -107,6 +115,9 @@ class NotebookViewModel(
 
     /** In the order the user made them. */
     private val pendingMoves = mutableListOf<PendingMove>()
+
+    private val export =
+        PdfExport(viewModelScope) { state -> _uiState.update { it.copy(export = state) } }
 
     private var loading: Job? = null
     private var inkCheck: Job? = null
@@ -349,6 +360,21 @@ class NotebookViewModel(
         val isOnlyPage = repository.pages(notebookId).first().singleOrNull()?.id == pageId
         if (isOnlyPage) null else repository.deletePage(pageId)
     }
+
+    /** Makes a PDF of one page, then shares it. */
+    fun exportPage(pageId: UUID) {
+        closePageMenu()
+        export.start(
+            flow {
+                // Strokes written while the page was being read are saved at the end of the read.
+                session.ink.awaitLoaded(pageId)
+                emitAll(exporter.export(notebookId, pageId))
+            },
+        )
+    }
+
+    /** Cancels the export, or ends it once it is shared or its error is read. */
+    fun closeExport() = export.close()
 
     fun onPageErrorShown() = _uiState.update { it.copy(pageError = null) }
 

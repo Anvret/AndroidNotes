@@ -6,6 +6,7 @@
     <string name="action_cancel">Annuler</string>
     <string name="action_confirm">Valider</string>
     <string name="action_apply">Appliquer</string>
+    <string name="action_close">Fermer</string>
     <string name="action_retry">Réessayer</string>
     <string name="format_a4">Format A4</string>
     <string name="format_a5">Format A5</string>
@@ -27,6 +28,7 @@
     <string name="notebook_date_pattern">d MMM yyyy \'à\' HH:mm</string>
     <string name="notebook_options">Options du carnet</string>
     <string name="notebook_rename">Renommer</string>
+    <string name="notebook_export">Exporter en PDF</string>
     <string name="notebook_delete">Mettre à la corbeille</string>
     <string name="notebook_untitled">Carnet sans titre</string>
     <string name="create_notebook_title">Nouveau carnet</string>
@@ -107,12 +109,25 @@
     <string name="page_menu_insert_before">Insérer une page avant</string>
     <string name="page_menu_insert_after">Insérer une page après</string>
     <string name="page_menu_duplicate">Dupliquer la page</string>
+    <string name="page_menu_export">Exporter la page en PDF</string>
     <string name="page_menu_delete">Supprimer la page</string>
     <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
     <string name="page_error_missing">Cette page n\'existe plus.</string>
     <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
     <string name="page_error_not_writable">Cette page est en lecture seule.</string>
     <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
+
+    <!-- PDF export -->
+    <string name="export_title">Export en PDF</string>
+    <string name="export_preparing">Préparation…</string>
+    <!-- The pages done, then the number of pages. -->
+    <string name="export_progress">Pages exportées : %1$d sur %2$d</string>
+    <string name="export_writing">Écriture du fichier…</string>
+    <!-- Name of the file of one page: the title of the notebook, then the page number. -->
+    <string name="export_page_file_name">%1$s - page %2$d</string>
+    <string name="export_error_missing">Il n\'y a plus rien à exporter : ce carnet ou cette page n\'existe plus.</string>
+    <string name="export_error_read_only">La page %1$d n\'est pas entièrement lisible. Le PDF n\'a pas été créé, car il manquerait des traits.</string>
+    <string name="export_error_storage">Le PDF n\'a pas pu être créé. Vérifiez l\'espace disponible.</string>
 
     <!-- Settings -->
     <string name="settings_title">Paramètres</string>
@@ -132,6 +147,10 @@
     <string name="settings_new_notebooks">Nouveaux carnets</string>
     <string name="settings_default_format">Format par défaut</string>
     <string name="settings_default_background">Fond de page par défaut</string>
+    <string name="settings_export">Export en PDF</string>
+    <string name="settings_pdf_strokes">Tracé des traits</string>
+    <string name="pdf_strokes_outline">Contour exact</string>
+    <string name="pdf_strokes_line">Ligne simple</string>
     <string name="settings_load_error">Impossible de lire les paramètres</string>
     <string name="settings_save_error">Le paramètre n\'a pas pu être enregistré. Vérifiez l\'espace disponible.</string>
 </resources>
