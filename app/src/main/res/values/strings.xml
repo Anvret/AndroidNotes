@@ -55,6 +55,12 @@
     <string name="trash_restore_error">Le carnet n\'a pas pu être restauré. Vérifiez l\'espace disponible.</string>
     <string name="trash_empty_error">La corbeille n\'a pas pu être vidée entièrement. Toute suppression commencée reprendra au prochain démarrage.</string>
 
+    <!-- Thumbnail view of the pages of a notebook -->
+    <string name="pages_show">Afficher toutes les pages</string>
+    <string name="pages_title">Pages</string>
+    <string name="pages_close">Fermer la vue des pages</string>
+    <string name="pages_page">Page %1$d</string>
+
     <!-- Notebook -->
     <string name="notebook_back">Retour à la bibliothèque</string>
     <!-- The page on screen, then the number of pages. -->

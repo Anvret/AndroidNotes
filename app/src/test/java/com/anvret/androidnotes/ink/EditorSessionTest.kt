@@ -81,10 +81,13 @@ class EditorSessionTest {
     @Test
     fun `a page to show is scrolled to at once, or when it arrives`() {
         var notified = 0
+        var shown = 0
         session.onPagesChanged = { notified++ }
+        session.onPageShown = { shown++ }
 
         session.showPage(session.pages[30].id)
         assertEquals(1, notified)
+        assertEquals(1, shown)
         assertEquals(30, session.currentPage.value)
         assertEquals(28..32, session.loadedPages)
         assertEquals(80f, session.viewport.pageTopPx(30), 0.01f)
@@ -92,8 +95,10 @@ class EditorSessionTest {
         val added = testPages(1).single()
         session.showPage(added.id)
         assertEquals(30, session.currentPage.value)
+        assertEquals(1, shown)
         session.setPages(session.pages.take(50) + added + session.pages.drop(50))
         assertEquals(50, session.currentPage.value)
+        assertEquals(2, shown)
     }
 
     @Test

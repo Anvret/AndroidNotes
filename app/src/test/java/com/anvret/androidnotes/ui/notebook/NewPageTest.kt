@@ -8,6 +8,7 @@ import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
+import com.anvret.androidnotes.data.FakeThumbnailRepository
 import com.anvret.androidnotes.data.FakeToolSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.NotebookRepository
@@ -166,6 +167,7 @@ class NewPageTest {
                 NotebookViewModel(
                     notebookId,
                     repository,
+                    FakeThumbnailRepository(),
                     FakeSettingsRepository(),
                     FakeToolbarRepository(),
                     FakeToolSettingsRepository(),
