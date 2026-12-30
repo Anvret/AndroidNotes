@@ -26,6 +26,7 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
+| Scribble | A tight zigzag of the pen that erases the ink it touches, and itself. | Scratch, Gesture |
 | Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
 | Viewport | The part of the pages on screen: position and zoom. | Camera, Window |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
@@ -179,9 +180,10 @@ hand-over    → the stroke is not wet any more → dry stroke
   side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
   draws nothing until pen up. One that starts within 3 mm of a long edge, or 1 mm inside it, stays on
   that line until pen up, unless the line would start outside the page. Another one slides along the
-  side it reaches, until it passes the end or comes back more than 3 mm away. The eraser and the
-  lasso ignore the ruler, whether they come from the toolbar or from a button. The frame of the
-  selection, its handles and the circle of the eraser are drawn over the ruler.
+  side it reaches, until it passes the end or comes back more than 3 mm away. A stroke that the ruler
+  held, even for one point, is never a scribble. The eraser and the lasso ignore the ruler, whether
+  they come from the toolbar or from a button. The frame of the selection, its handles and the circle
+  of the eraser are drawn over the ruler.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it. For the strokes, it belongs in `drawnColor`.
@@ -288,6 +290,16 @@ hand-over    → the stroke is not wet any more → dry stroke
   strokes are always at the right place, and their details a bit late.
 - **Bar of the selection** (`SelectionBar`): the canvas tells the place of the frame at each draw,
   and only the placement phase of the bar reads it. It is hidden during a move.
+- **Scribble to erase**: a pen stroke is saved at pen up like any other, as ordinary ink. Then
+  `isScribble` looks at its shape on the main thread (in page units, so the zoom changes nothing);
+  its limits are together in `ScribbleLimits`. Only for a scribble, `ScribbleEraser` searches on a
+  worker for the pen and highlighter strokes it touches. `Scribble.isOver` then tells a scribble from
+  the filling of a shape: the middle of several passes in a row must go over ink, because the outline
+  of a shape is at their ends. If so, `NotebookInk.eraseScribble` deletes all that is touched and the
+  scribble in one journal record. The next stroke never waits. If the app is killed in between, the
+  scribble is still there as ink. A scribble that is over nothing stays ink, and so does one on a
+  page still being read. The setting is read at pen up from `EditorSession.scribbleToErase`,
+  which is off until it is known.
 - **Tiles while erasing**: only those on screen are drawn again, neither those around nor the
   previews. A request that waits for a worker follows the ink (`PictureRequest.update`); one being
   drawn is finished and shown, so that changes that never stop do not starve a tile.
@@ -312,6 +324,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   `perform` once the pen is up and the stroke is given to `StrokeRepository.save`, never before. An
   eraser gesture holds the queue from its first deletion to its end: an undo asked meanwhile waits,
   then undoes all of it.
+- A scribble is two edits: its own stroke, then the erasure, which holds the queue during the search.
+  One undo brings back all the ink, scribble included; the next one removes the scribble.
 - Undoing an edit on a page that is off screen scrolls to it (`EditorSession.revealPage`, which waits
   for the page list that contains the change). If the undo removes the page, the next one takes its
   place on screen.
@@ -335,9 +349,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  eraser gesture with `startErasing`, an action on a selection with `replace` or `delete`, a paste
-  with `add`, an undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves on a
-  read-only page.
+  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
+  `replace` or `delete`, a paste with `add`, an undo or a redo with `apply`. It keeps the memory, the
+  files and the screen equal, and never saves on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows

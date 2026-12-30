@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 
@@ -19,8 +20,15 @@ interface WetLayer<K> {
  * The life of the strokes of the stylus, from the pen down to the hand-over by the wet layer: which
  * pointer writes, when a stroke is saved, and whether the wet layer can still be trusted. Without
  * Android, to test it. Times are those of the events. Main thread only.
+ *
+ * @param onFreeStroke called with each finished stroke that followed no ruler, once it is saved and
+ *   the wet layer knows
  */
-class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLayer<K>) {
+class StrokeWriter<K>(
+    private val ink: NotebookInk,
+    private val wetLayer: WetLayer<K>,
+    private val onFreeStroke: (Page, PageStroke) -> Unit = { _, _ -> },
+) {
     private class Writing<K>(
         val key: K,
         val pointerId: Int,
@@ -81,8 +89,10 @@ class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLay
     /**
      * The pen is up. Saved first: whatever the wet layer does next, the stroke is safe. Returns
      * null if its page turned out to be read-only.
+     *
+     * @param isGuided whether the ruler moved some of its points: it is a line, never a scribble
      */
-    fun finish(points: StrokePoints, timeMs: Long): PageStroke? {
+    fun finish(points: StrokePoints, timeMs: Long, isGuided: Boolean = false): PageStroke? {
         val writing = checkNotNull(writing) { "No stroke is being drawn" }
         val stroke =
             ink.addWetStroke(
@@ -101,6 +111,7 @@ class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLay
         lastFinishMs = timeMs
         lastWorkMs = timeMs
         wetLayer.finish(writing.key)
+        if (!isGuided) onFreeStroke(writing.target.page, stroke)
         return stroke
     }
 

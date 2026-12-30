@@ -53,6 +53,12 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
     var toolSettings = ToolSettings()
 
+    /**
+     * Whether a scribble of the pen erases, to read when it is lifted. Set by the ViewModel. Off
+     * until the setting is known: the user may have turned it off.
+     */
+    var scribbleToErase = false
+
     var pages: List<Page> = emptyList()
         private set
 

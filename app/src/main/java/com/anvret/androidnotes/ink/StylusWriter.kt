@@ -49,7 +49,8 @@ class StylusWriter(
     /** Moves the points before they are recorded, and the predicted ones in the same way. */
     private val rulerGuide = RulerGuide()
 
-    private val strokes = StrokeWriter(session.ink, this)
+    private val scribbles = ScribbleEraser(session, ::InkHitTest)
+    private val strokes = StrokeWriter(session.ink, this, scribbles::onStrokeFinished)
     private val eraser = StylusEraser(parent, session)
     private val lasso = StylusLasso(parent, session, isCovered)
     private val tools = session.tools
@@ -353,7 +354,7 @@ class StylusWriter(
             cancelStroke(event)
             return
         }
-        val stroke = strokes.finish(recorder.toPoints(), event.eventTime)
+        val stroke = strokes.finish(recorder.toPoints(), event.eventTime, rulerGuide.isGuided)
         if (stroke == null) {
             onReadOnlyPage?.invoke()
             return

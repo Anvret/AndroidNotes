@@ -304,6 +304,7 @@ class NotebookViewModel(
         try {
             settingsRepository.settings.collect { settings ->
                 session.tools.mode = settings.stylusButtonMode
+                session.scribbleToErase = settings.scribbleToErase
                 updateToolbar {
                     it.copy(
                         showRulerButton = settings.showRulerButton,

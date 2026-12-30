@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
 
 /**
  * Measures the outline that ink draws (ADR 0003). Its points are already in page millimeters, like
- * those of our strokes. Main thread only, except where told.
+ * those of our strokes. One thread at a time for each instance, except where told.
  */
 class InkHitTest : StrokeHitTest {
     // Used again for every measure.

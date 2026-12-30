@@ -56,6 +56,11 @@ class RulerGuide {
     private var along = 0.0
     private var across = 0.0
 
+    /** Whether the ruler held a point of the stroke. The predicted points do not count. */
+    var isGuided = false
+        private set
+
+    private var markedIsGuided = false
     private var markedMode = Mode.OFF
     private var markedSide = 0
     private var markedAlong = 0.0
@@ -80,6 +85,7 @@ class RulerGuide {
         startYPx: Float,
     ): Boolean {
         mode = Mode.OFF
+        isGuided = false
         if (!ruler.isShown) return true
         originXPx = viewport.xPxOf(ruler.centerXMm).toDouble()
         originYPx = viewport.yPxOf(ruler.centerYMm).toDouble()
@@ -128,6 +134,7 @@ class RulerGuide {
         val penAlong = alongOf(penXPx, penYPx)
         val penAcross = acrossOf(penXPx, penYPx)
         if (mode == Mode.FREE) hit(penAlong, penAcross)
+        if (mode != Mode.FREE) isGuided = true
         when (mode) {
             Mode.SNAPPED -> put(penAlong, side * limitAcross)
             Mode.SLIDING -> slide(penAlong, penAcross)
@@ -147,6 +154,7 @@ class RulerGuide {
 
     /** The points until [rewind] are only predicted. */
     fun mark() {
+        markedIsGuided = isGuided
         markedMode = mode
         markedSide = side
         markedAlong = along
@@ -154,6 +162,7 @@ class RulerGuide {
     }
 
     fun rewind() {
+        isGuided = markedIsGuided
         mode = markedMode
         side = markedSide
         along = markedAlong
