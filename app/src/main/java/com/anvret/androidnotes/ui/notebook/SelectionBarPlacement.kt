@@ -20,8 +20,14 @@ import com.anvret.androidnotes.ink.SelectionFrame
  */
 @Stable
 class SelectionBarPlacement(private val toolbar: ToolbarPlacement) {
-    /** Around the selected strokes, in the area. Null if they are not on screen, or moving. */
+    /**
+     * Around the selected strokes and the handles of their frame, in the area. Null if they are not
+     * on screen, or moving.
+     */
     private var frame by mutableStateOf<Rect?>(null)
+
+    /** Around the handle that turns them. */
+    private var turnHandle by mutableStateOf(Rect.Zero)
 
     /** The bar at its last place, or null if it was not on screen. */
     private var bounds: Rect? = null
@@ -29,23 +35,32 @@ class SelectionBarPlacement(private val toolbar: ToolbarPlacement) {
     /** Takes the place of the selection. Cheap if it did not change. */
     fun follow(frame: SelectionFrame?) {
         val last = this.frame
-        if (frame == null) {
+        // Without handles, it is not on screen.
+        if (frame == null || !frame.hasHandles) {
             if (last != null) this.frame = null
             return
         }
+        val radius = frame.handleRadius
+        if (turnHandle.center.x != frame.turnX || turnHandle.center.y != frame.turnY) {
+            turnHandle = Rect(Offset(frame.turnX, frame.turnY), radius)
+        }
+        val left = frame.left - radius
+        val top = minOf(frame.top, frame.turnY) - radius
+        val right = frame.right + radius
+        val bottom = maxOf(frame.bottom, frame.turnY) + radius
         val isSame =
             last != null &&
-                last.left == frame.left &&
-                last.top == frame.top &&
-                last.right == frame.right &&
-                last.bottom == frame.bottom
-        if (!isSame) this.frame = Rect(frame.left, frame.top, frame.right, frame.bottom)
+                last.left == left &&
+                last.top == top &&
+                last.right == right &&
+                last.bottom == bottom
+        if (!isSame) this.frame = Rect(left, top, right, bottom)
     }
 
     /** Returns the top left corner of the bar, or null to hide it. */
     fun place(area: IntSize, bar: IntSize, margin: Int): IntOffset? {
         val offset = frame?.let {
-            selectionBarOffset(it, area, bar, margin, toolbar.barBounds())?.round()
+            selectionBarOffset(it, area, bar, margin, toolbar.barBounds(), turnHandle)?.round()
         }
         bounds = offset?.let { Rect(it.toOffset(), bar.toSize()) }
         return offset
@@ -63,7 +78,7 @@ class SelectionBarPlacement(private val toolbar: ToolbarPlacement) {
 /**
  * The place of a [bar] for the strokes in [frame]: above them, or below them, or over them at the
  * top or at the bottom of what is on screen. The first one that is entirely in the [area] and not
- * under the [toolbar]. Null if the strokes are not on screen.
+ * under the [toolbar] nor over the [turnHandle]. Null if the strokes are not on screen.
  */
 internal fun selectionBarOffset(
     frame: Rect,
@@ -71,6 +86,7 @@ internal fun selectionBarOffset(
     bar: IntSize,
     margin: Int,
     toolbar: Rect?,
+    turnHandle: Rect? = null,
 ): Offset? {
     val visible = frame.intersect(Rect(Offset.Zero, area.toSize()))
     if (visible.width <= 0 || visible.height <= 0) return null
@@ -83,10 +99,13 @@ internal fun selectionBarOffset(
     for (y in places) {
         val place = Rect(Offset(x, y), bar.toSize())
         val fits = y >= margin && y <= maxY
-        if (fits && toolbar?.overlaps(place) != true) return place.topLeft
+        val isFree = toolbar?.overlaps(place) != true && turnHandle?.overlaps(place) != true
+        if (fits && isFree) return place.topLeft
     }
-    // The toolbar covers the whole selection: right below it, or above it if there is no room.
-    val belowToolbar = checkNotNull(toolbar).bottom + margin
+    // No free place in the selection: at its bottom, over the handle.
+    if (toolbar == null) return Offset(x, bottom)
+    // The toolbar covers all of it: right below it, or above it if there is no room.
+    val belowToolbar = toolbar.bottom + margin
     val y = if (belowToolbar <= maxY) belowToolbar else toolbar.top - margin - bar.height
     return Offset(x, y.coerceIn(margin.toFloat(), maxY))
 }

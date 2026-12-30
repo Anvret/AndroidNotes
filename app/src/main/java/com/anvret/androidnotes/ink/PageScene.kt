@@ -1,5 +1,7 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.Similarity
+
 /** The pictures of the ink of a page, or of a part of it that can go past its edges. */
 class InkPictures<B : Any>(
     val area: MmBox,
@@ -63,15 +65,34 @@ class SelectionParts<B : Any>(area: MmBox, pixelsPerMm: Float, selected: Selecte
     /** The ink of the page they were lifted from. A move does not count: they show it too. */
     val version: Int = selected.ink.version
 
-    fun baseLayer() = SceneLayer(base, 0f, 0f)
+    /** The [strokes] as a resize or a rotation makes them, if their tiles do not show it. */
+    val live = LiveStrokes<B>()
 
-    /** Where the strokes are now, even if no frame showed them there yet. */
-    fun strokesLayer() = SceneLayer(strokes, source.xMm, source.yMm)
+    fun baseLayer() = SceneLayer(base)
+
+    /** The strokes as they are now, even if no frame showed them so yet. */
+    fun strokesLayer() = SceneLayer(strokes, source.change(), live)
 }
 
-/** Pictures as they are now, at a distance of their place on the page. A zoom keeps them. */
-class SceneLayer<B : Any>(val ink: InkPictures<B>, val xMm: Float, val yMm: Float) {
+/**
+ * Pictures as they are now, with the [change] to draw them with, in millimeters. A zoom keeps them.
+ */
+class SceneLayer<B : Any>(
+    val ink: InkPictures<B>,
+    val change: Similarity = Similarity(),
+    private val live: LiveStrokes<B>? = null,
+) {
     val tiles: PageTiles<B> = ink.tiles
+
+    val xMm: Float
+        get() = change.x.toFloat()
+
+    val yMm: Float
+        get() = change.y.toFloat()
+
+    /** What to draw instead of the tiles, with what is left of the change since. */
+    val livePicture: LiveStrokes.Picture<B>?
+        get() = if (change.isMove) null else live?.picture
 }
 
 /** What to draw for a page, from the bottom to the top. */
@@ -84,7 +105,7 @@ class SceneView<B : Any>(
 )
 
 /**
- * Chooses the pictures to draw for a page. A change that replaces strokes (a move, any action on a
+ * Chooses the pictures to draw for a page. A change that replaces strokes (any action on a
  * selection, its undo) is shown in one frame, once all its tiles on screen are drawn. Until then,
  * what was on screen stays there, whatever else happens: no stroke is shown twice, nor disappears.
  * What only adds or only deletes strokes does not wait.
@@ -138,12 +159,13 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
 
     fun select(selected: SelectedStrokes?) {
         val current = parts
-        parts =
-            when {
-                selected == null -> null
-                current != null && current.source === selected.lifted -> current
-                else -> SelectionParts(area, pixelsPerMm, selected)
-            }
+        if (selected != null && current?.source === selected.lifted) {
+            // The strokes are back to what their tiles show.
+            if (!selected.isMoving) current.live.forget()
+            return
+        }
+        current?.live?.cancel()
+        parts = selected?.let { SelectionParts(area, pixelsPerMm, it) }
     }
 
     /**
@@ -203,7 +225,7 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
     }
 
     private fun InkPictures<B>.view() =
-        SceneView(listOf(SceneLayer(this, 0f, 0f)), latestInk.version, parts = null)
+        SceneView(listOf(SceneLayer(this)), latestInk.version, parts = null)
 
     private fun SelectionParts<B>.view() =
         SceneView(listOf(baseLayer(), strokesLayer()), version, parts = this)

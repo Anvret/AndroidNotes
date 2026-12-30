@@ -1,0 +1,269 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.Similarity
+import com.anvret.androidnotes.model.StrokeTool
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Near a multiple of [QUARTER_TURN], in degrees, a selection takes exactly this direction. */
+private const val SNAP_ANGLE = 2.0
+private const val QUARTER_TURN = 90.0
+private const val WHOLE_TURN = 360.0
+
+/** [degrees], or the multiple of 90 within [SNAP_ANGLE] of it. From 0 to 360, 360 excluded. */
+internal fun snappedAngle(degrees: Double): Double {
+    val angle = degrees.mod(WHOLE_TURN)
+    val quarter = (angle / QUARTER_TURN).roundToInt() * QUARTER_TURN
+    return (if (abs(angle - quarter) <= SNAP_ANGLE) quarter else angle).mod(WHOLE_TURN)
+}
+
+/**
+ * Where a selection is compared with where it was made: how it is on screen now. It is the same
+ * object from move to move, although each one makes new strokes, and whatever happens to the rest
+ * of the page. Once the strokes are resized, turned or recolored, the selection gets another one,
+ * and this one stays as it was at the end of the change.
+ */
+class SelectionPosition internal constructor() {
+    /** In micrometers. */
+    internal val change = Similarity()
+}
+
+/**
+ * The ink of a page in two parts, so that a change of the selection draws none of it again: what
+ * stays in place, and the strokes that change. [strokes] are as they were when they were lifted.
+ */
+class LiftedInk
+internal constructor(
+    ink: PageInk,
+    ids: Set<UUID>,
+    val position: SelectionPosition,
+    // The [position] of [strokes], in micrometers.
+    private val startX: Int,
+    private val startY: Int,
+) {
+    // How far [strokes] are from where they are on screen, in millimeters, if they only moved.
+    val xMm: Float
+        get() = ((position.change.x - startX) / MICROMETERS_PER_MM).toFloat()
+
+    val yMm: Float
+        get() = ((position.change.y - startY) / MICROMETERS_PER_MM).toFloat()
+
+    val base: PageInk = ink.filter { it.stroke.id !in ids }
+    val strokes: PageInk = ink.filter { it.stroke.id in ids }
+
+    /** Around [strokes]. */
+    val bounds: MmBox = boundsOf(strokes.strokes) { it.bounds }
+
+    /** From [strokes] to what they are on screen now, in millimeters. */
+    fun change(): Similarity {
+        val start = Similarity(x = -startX.toDouble(), y = -startY.toDouble())
+        return start.then(position.change).inUnits(1.0 / MICROMETERS_PER_MM, 0.0, 0.0)
+    }
+}
+
+private inline fun boundsOf(strokes: List<PageStroke>, bounds: (StrokeShape) -> MmBox): MmBox {
+    val boxes = strokes.map { bounds(it.shape) }
+    return MmBox(
+        boxes.minOf { it.left },
+        boxes.minOf { it.top },
+        boxes.maxOf { it.right },
+        boxes.maxOf { it.bottom },
+    )
+}
+
+/**
+ * How much a selection was turned since it was made, and around what, in micrometers. So it can
+ * come back exactly to its first direction, although its frame does not turn with it.
+ */
+internal class SelectionTurn(val degrees: Double, val centerX: Double, val centerY: Double) {
+    fun changedBy(change: Similarity, degrees: Double) =
+        SelectionTurn(degrees, change.mapX(centerX, centerY), change.mapY(centerX, centerY))
+}
+
+/**
+ * Selected strokes, all on one page. Only the change in progress (a move, a resize or a rotation)
+ * is not fixed: anything else makes another object.
+ */
+class SelectedStrokes
+internal constructor(
+    val pageId: UUID,
+    internal val pageSize: PageSize,
+    /** As they are saved, in drawing order. */
+    val strokes: List<PageStroke>,
+    /** The ink of the page they were taken from. */
+    val ink: PageInk,
+    val lifted: LiftedInk,
+    // Their position without the change in progress, in micrometers.
+    internal val savedX: Int,
+    internal val savedY: Int,
+    turn: SelectionTurn?,
+) {
+    internal val ids: Set<UUID> = strokes.mapTo(HashSet()) { it.stroke.id }
+
+    /** Around the ink of the [strokes], without the change in progress. */
+    val bounds: MmBox = boundsOf(strokes) { it.inkBounds }
+
+    /** The part of [bounds] that is on the page. */
+    val visibleBounds: MmBox = bounds.cutAt(pageSize)
+    private val limits = PageLimits(strokes, pageSize, bounds)
+    private val hasHighlighter = strokes.any { it.stroke.tool == StrokeTool.HIGHLIGHTER }
+
+    internal val maxWidthMm = strokes.maxOf { it.stroke.width } / MICROMETERS_PER_MM
+
+    internal val turn: SelectionTurn =
+        turn
+            ?: SelectionTurn(
+                degrees = 0.0,
+                centerX = (visibleBounds.left + visibleBounds.right) / 2.0 * MICROMETERS_PER_MM,
+                centerY = (visibleBounds.top + visibleBounds.bottom) / 2.0 * MICROMETERS_PER_MM,
+            )
+
+    /** The stylus is moving, resizing or turning them. Nothing is saved until it is up. */
+    var isMoving = false
+        private set
+
+    /** The change in progress, in micrometers. */
+    internal val change = Similarity()
+
+    /** How much [change] turns them, in degrees. */
+    internal var turnedBy = 0.0
+        private set
+
+    /** The widths of the strokes do not follow the size. */
+    internal var keepsWidths = false
+        private set
+
+    // Used again for each event.
+    private val saved = Similarity(x = savedX.toDouble(), y = savedY.toDouble())
+    private val turned = Similarity()
+
+    /**
+     * Whether pictures of the strokes, resized and turned, are not what they will be: their widths
+     * stay the same, or the tip of the highlighter, which is not round, does not turn with them.
+     */
+    val looksDifferent: Boolean
+        get() = !change.isMove && (keepsWidths || (hasHighlighter && turnedBy != 0.0))
+
+    init {
+        show()
+    }
+
+    /** Other strokes, which look like [lifted] once moved this far. */
+    internal fun with(strokes: List<PageStroke>, ink: PageInk, dx: Int, dy: Int) =
+        SelectedStrokes(
+            pageId,
+            pageSize,
+            strokes,
+            ink,
+            lifted,
+            savedX + dx,
+            savedY + dy,
+            turn.changedBy(Similarity(x = dx.toDouble(), y = dy.toDouble()), turn.degrees),
+        )
+
+    /** The same selection, but [lifted] is not what the page shows any more. */
+    internal fun liftedAgain(strokes: List<PageStroke>, ink: PageInk, dx: Int, dy: Int) =
+        selectionOf(
+            pageId,
+            pageSize,
+            strokes,
+            ink,
+            lifted.position,
+            savedX + dx,
+            savedY + dy,
+            turn.changedBy(Similarity(x = dx.toDouble(), y = dy.toDouble()), turn.degrees),
+        )
+
+    /** Goes on with the change in progress of the same strokes. */
+    internal fun goOnWith(other: SelectedStrokes) {
+        isMoving = other.isMoving
+        keepsWidths = other.keepsWidths
+        turnedBy = other.turnedBy
+        change.set(other.change)
+        show()
+    }
+
+    /** This far from where they are, in micrometers. */
+    internal fun moveTo(dx: Int, dy: Int) {
+        isMoving = true
+        change.setMove(limits.clampX(dx).toDouble(), limits.clampY(dy).toDouble())
+        show()
+    }
+
+    /**
+     * Resizes them as if their [corner] had moved this far, in micrometers. The opposite corner
+     * stays in place. Past it, they stay at their smallest size.
+     */
+    internal fun resizeBy(corner: SelectionHandle, dx: Int, dy: Int, keepsWidths: Boolean) {
+        isMoving = true
+        this.keepsWidths = keepsWidths
+        val box = visibleBounds
+        val cornerX = (if (corner.isRight) box.right else box.left).toDouble()
+        val cornerY = (if (corner.isBottom) box.bottom else box.top).toDouble()
+        val anchorX = (if (corner.isRight) box.left else box.right).toDouble()
+        val anchorY = (if (corner.isBottom) box.top else box.bottom).toDouble()
+        val diagonalX = (cornerX - anchorX) * MICROMETERS_PER_MM
+        val diagonalY = (cornerY - anchorY) * MICROMETERS_PER_MM
+        val square = diagonalX * diagonalX + diagonalY * diagonalY
+        if (square == 0.0) return
+        // Only what goes along the diagonal counts.
+        val scale = 1 + (dx * diagonalX + dy * diagonalY) / square
+        val x = anchorX * MICROMETERS_PER_MM
+        val y = anchorY * MICROMETERS_PER_MM
+        change.setScale(limits.clampScale(scale, x, y, keepsWidths), x, y)
+        show()
+    }
+
+    /**
+     * Turns them by [degrees], clockwise, or by a bit more or less to give them a multiple of 90
+     * degrees since they were selected. They stay as they are where they cannot stay on the page.
+     */
+    internal fun turnBy(degrees: Double) {
+        isMoving = true
+        val by = (snappedAngle(turn.degrees + degrees) - turn.degrees).mod(WHOLE_TURN)
+        turned.setTurn(by, turn.centerX, turn.centerY)
+        if (!limits.bringBack(turned)) return
+        change.set(turned)
+        turnedBy = by
+        show()
+    }
+
+    /** What [turn] is once the change is done. */
+    internal fun turnAfterChange() =
+        turn.changedBy(change, (turn.degrees + turnedBy).mod(WHOLE_TURN))
+
+    internal fun stopMoving() {
+        isMoving = false
+        keepsWidths = false
+        turnedBy = 0.0
+        change.setMove(0.0, 0.0)
+        show()
+    }
+
+    private fun show() = lifted.position.change.setBoth(saved, change)
+}
+
+private fun MmBox.cutAt(page: PageSize) =
+    MmBox(
+        left.coerceIn(0f, page.widthMm),
+        top.coerceIn(0f, page.heightMm),
+        right.coerceIn(0f, page.widthMm),
+        bottom.coerceIn(0f, page.heightMm),
+    )
+
+internal fun selectionOf(
+    pageId: UUID,
+    pageSize: PageSize,
+    strokes: List<PageStroke>,
+    ink: PageInk,
+    position: SelectionPosition = SelectionPosition(),
+    savedX: Int = 0,
+    savedY: Int = 0,
+    turn: SelectionTurn? = null,
+): SelectedStrokes {
+    val ids = strokes.mapTo(HashSet()) { it.stroke.id }
+    val lifted = LiftedInk(ink, ids, position, savedX, savedY)
+    return SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY, turn)
+}

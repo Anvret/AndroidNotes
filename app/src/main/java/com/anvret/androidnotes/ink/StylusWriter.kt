@@ -25,12 +25,14 @@ import com.anvret.androidnotes.model.StrokeTool
  * in [StrokeWriter]; here are the events, the points and ink. The eraser and the lasso have their
  * own classes, [StylusEraser] and [StylusLasso], which are given the events of their gestures.
  *
- * The [parent] shows the wet strokes over everything it draws. Main thread only.
+ * [isCovered] tells what floats over the pages: see [SelectionFrame]. The [parent] shows the wet
+ * strokes over everything it draws. Main thread only.
  */
 class StylusWriter(
     private val parent: ViewGroup,
     private val session: EditorSession,
     private val dryLayer: DryLayer,
+    isCovered: CoveredArea,
 ) : InProgressStrokesFinishedListener, WetLayer<InProgressStrokeId> {
     private var wetView: InProgressStrokesView? = null
     private var predictor = MotionEventPredictor.newInstance(parent)
@@ -38,7 +40,7 @@ class StylusWriter(
 
     private val strokes = StrokeWriter(session.ink, this)
     private val eraser = StylusEraser(parent, session)
-    private val lasso = StylusLasso(parent, session)
+    private val lasso = StylusLasso(parent, session, isCovered)
 
     /** Asked too early when the palm was there first: Android then only takes it from a move. */
     private var needsUnbufferedDispatch = false
