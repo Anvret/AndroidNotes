@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The only folder whose files can be shared with other apps. -->
-<paths>
-    <cache-path
-        name="export"
-        path="export/" />
-</paths>

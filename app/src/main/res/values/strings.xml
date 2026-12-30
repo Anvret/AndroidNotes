@@ -133,6 +133,8 @@
     <!-- The pages done, then the number of pages. -->
     <string name="export_progress">Pages exportées : %1$d sur %2$d</string>
     <string name="export_writing">Écriture du fichier…</string>
+    <string name="export_saved">PDF enregistré dans Téléchargements.</string>
+    <string name="export_share">Partager</string>
     <!-- Name of the file of one page: the title of the notebook, then the page number. -->
     <string name="export_page_file_name">%1$s - page %2$d</string>
     <string name="export_error_missing">Il n\'y a plus rien à exporter : ce carnet ou cette page n\'existe plus.</string>

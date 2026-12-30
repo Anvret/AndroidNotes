@@ -144,7 +144,7 @@ class LibraryViewModel(
             },
         )
 
-    /** Cancels the export, or ends it once it is shared or its error is read. */
+    /** Cancels the export, or ends it once its result is read. */
     fun closeExport() = export.close()
 
     fun onErrorShown() = _uiState.update { it.copy(error = null) }

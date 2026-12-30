@@ -14,7 +14,6 @@ import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
-import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
@@ -28,38 +27,27 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-
-private const val HOUR = 3_600_000L
 
 class PdfNotebookExporterTest {
-    @get:Rule val folder = TemporaryFolder()
-
-    private val directory by lazy { File(folder.root, "export") }
+    private val folder = FakeExportFolder()
     private val notebooks = FakeNotebookRepository()
     private val strokes = FakeStrokeRepository(notebooks.inkedPages)
     private val settings = FakeSettingsRepository()
     private val documents = mutableListOf<FakeDocument>()
-    private var openFile: (File) -> OutputStream = File::outputStream
-    private val exporter by lazy {
+    private val exporter =
         PdfNotebookExporter(
-            directory,
+            folder,
             notebooks,
             strokes,
             settings,
             ExportNames("Sans titre") { title, number -> "$title - page $number" },
             Dispatchers.Unconfined,
-            openFile = openFile,
         ) {
             FakeDocument(it).also { document -> documents += document }
         }
-    }
     private lateinit var notebookId: UUID
     private lateinit var pages: List<Page>
 
@@ -91,10 +79,10 @@ class PdfNotebookExporterTest {
 
         val steps = exporter.export(notebookId).toList()
 
-        val file = (steps.last() as ExportStep.Done).file
+        val uri = (steps.last() as ExportStep.Done).uri
         assertEquals(
             listOf(0, 1, 2, 3).map { ExportStep.Drawing(it, 3) } +
-                listOf(ExportStep.Writing, ExportStep.Done(file)),
+                listOf(ExportStep.Writing, ExportStep.Done(uri)),
             steps,
         )
         val document = documents.single()
@@ -108,16 +96,16 @@ class PdfNotebookExporterTest {
             document.pages,
         )
         assertTrue(document.isClosed)
-        assertEquals("Maths.pdf", file.name)
-        assertEquals(FakeDocument.CONTENT, file.readText())
+        assertEquals(mapOf(uri to "Maths.pdf"), folder.names)
+        assertEquals(FakeDocument.CONTENT, folder.published.getValue(uri))
     }
 
     @Test
     fun `a single page is exported alone, under its number`() = runBlocking {
-        val file = export(pages[1].id)
+        val uri = export(pages[1].id)
 
         assertEquals(listOf(pages[1]), documents.single().pages.map { it.first })
-        assertEquals("Maths - page 2.pdf", file.name)
+        assertEquals("Maths - page 2.pdf", folder.names[uri])
     }
 
     @Test
@@ -153,7 +141,7 @@ class PdfNotebookExporterTest {
         assertEquals(Reason.PAGE_READ_ONLY to 2, failure.reason to failure.pageNumber)
         assertNothingLeft()
         // The other pages can still be exported alone.
-        assertTrue(export(pages[0].id).exists())
+        assertTrue(export(pages[0].id) in folder.published)
     }
 
     @Test
@@ -185,7 +173,7 @@ class PdfNotebookExporterTest {
 
     @Test
     fun `a full disk is an error and leaves no truncated file`() = runBlocking {
-        openFile = { FullDiskStream(it.outputStream(), roomFor = 5) }
+        folder.wrapOutput = { FullDiskStream(it, roomFor = 5) }
 
         assertEquals("No space left on device", failureOf(null)?.message)
         assertNothingLeft()
@@ -213,9 +201,9 @@ class PdfNotebookExporterTest {
             launch(start = CoroutineStart.LAZY) {
                 exporter.export(notebookId).collect()
             }
-        openFile = { file ->
+        folder.wrapOutput = { output ->
             job.cancel()
-            file.outputStream()
+            output
         }
         job.start()
         job.join()
@@ -225,28 +213,24 @@ class PdfNotebookExporterTest {
     }
 
     @Test
-    fun `two exports of a notebook are two files`() = runBlocking {
-        val first = export()
-        assertNotEquals(first, export())
-        assertTrue("may still be read by another app", first.exists())
+    fun `a file that cannot be published is an error and is deleted`() = runBlocking {
+        folder.publishFailure = IOException("gone")
+
+        assertEquals("gone", failureOf(null)?.message)
+        assertNothingLeft()
     }
 
     @Test
-    fun `the files of the day before are deleted, the recent ones stay`() = runBlocking {
-        val old = export()
-        val recent = export()
-        old.parentFile!!.setLastModified(System.currentTimeMillis() - 25 * HOUR)
-        recent.parentFile!!.setLastModified(System.currentTimeMillis() - 23 * HOUR)
+    fun `a file that cannot be deleted does not hide why the export failed`() = runBlocking {
+        folder.wrapOutput = { FullDiskStream(it, roomFor = 5) }
+        folder.deleteFailure = IOException("cannot delete")
 
-        export()
-
-        assertFalse(old.parentFile!!.exists())
-        assertTrue(recent.exists())
+        assertEquals("No space left on device", failureOf(null)?.message)
+        assertEquals(emptyMap<String, String>(), folder.published)
     }
 
-    private suspend fun export(pageId: UUID? = null): File =
-        (exporter.export(notebookId, pageId).first { it is ExportStep.Done } as ExportStep.Done)
-            .file
+    private suspend fun export(pageId: UUID? = null): String =
+        (exporter.export(notebookId, pageId).first { it is ExportStep.Done } as ExportStep.Done).uri
 
     private suspend fun failureOf(pageId: UUID?): IOException? =
         try {
@@ -257,7 +241,8 @@ class PdfNotebookExporterTest {
         }
 
     private fun assertNothingLeft() {
-        assertEquals(emptyList<File>(), directory.listFiles().orEmpty().toList())
+        assertEquals(emptyMap<String, String>(), folder.published)
+        assertEquals("pending files", 0, folder.pendingCount)
         assertTrue(documents.all { it.isClosed })
     }
 
