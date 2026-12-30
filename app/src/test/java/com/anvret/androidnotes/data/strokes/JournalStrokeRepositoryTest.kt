@@ -18,6 +18,8 @@ import java.util.zip.CRC32
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -303,6 +305,30 @@ class JournalStrokeRepositoryTest {
         repository.save(PAGE, add(2))
         runCurrent()
         assertEquals(PageStrokes(strokes(0..2)), reload())
+    }
+
+    @Test
+    fun `the ink version changes once an edit is on disk, and survives a restart`() = runTest {
+        val files = FailingFileLayer()
+        val repository = repository(files)
+        val versions = mutableListOf<String>()
+        backgroundScope.launch { repository.inkVersions(PAGE).collect { versions += it } }
+        runCurrent()
+        assertEquals(1, versions.size)
+
+        files.failure = { 0.0 }
+        repository.save(PAGE, add(0))
+        runCurrent()
+        assertEquals(1, versions.size)
+
+        files.failure = { null }
+        advanceTimeBy(2_000)
+        assertEquals(2, versions.size)
+        repository.save(PAGE, add(1))
+        runCurrent()
+
+        assertEquals(3, versions.distinct().size)
+        assertEquals(versions.last(), repository().inkVersions(PAGE).first())
     }
 
     @Test

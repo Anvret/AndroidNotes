@@ -4,17 +4,26 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -38,6 +47,7 @@ enum class LibraryError {
 class LibraryViewModel(
     private val repository: NotebookRepository,
     private val settingsRepository: SettingsRepository,
+    private val thumbnailRepository: ThumbnailRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
@@ -75,6 +85,21 @@ class LibraryViewModel(
             }
         }
     }
+
+    /**
+     * The picture of the first page of a notebook, as the bytes of a WebP image, or null if there
+     * is none. It is not in [uiState], so that the list never waits for it.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun thumbnail(notebookId: UUID): Flow<ByteArray?> =
+        repository
+            .pages(notebookId)
+            .map { it.firstOrNull() }
+            .distinctUntilChanged()
+            .flatMapLatest<Page?, ByteArray?> { page ->
+                if (page == null) flowOf(null) else thumbnailRepository.thumbnail(page)
+            }
+            .catch { if (it is IOException) emit(null) else throw it }
 
     fun createNotebook(
         title: String,
