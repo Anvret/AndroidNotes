@@ -79,6 +79,32 @@ class EditorSessionTest {
     }
 
     @Test
+    fun `a page to show is scrolled to at once, or when it arrives`() {
+        var notified = 0
+        session.onPagesChanged = { notified++ }
+
+        session.showPage(session.pages[30].id)
+        assertEquals(1, notified)
+        assertEquals(30, session.currentPage.value)
+        assertEquals(28..32, session.loadedPages)
+        assertEquals(80f, session.viewport.pageTopPx(30), 0.01f)
+
+        val added = testPages(1).single()
+        session.showPage(added.id)
+        assertEquals(30, session.currentPage.value)
+        session.setPages(session.pages.take(50) + added + session.pages.drop(50))
+        assertEquals(50, session.currentPage.value)
+    }
+
+    @Test
+    fun `a shown page does not hold the scroll afterwards`() {
+        session.showPage(session.pages[30].id)
+        scrollTo(page = 60)
+        session.setPages(session.pages.dropLast(1))
+        assertEquals(60, session.currentPage.value)
+    }
+
+    @Test
     fun `a notebook without pages loads nothing`() {
         session.setPages(emptyList())
         assertTrue(session.loadedPages.isEmpty())
