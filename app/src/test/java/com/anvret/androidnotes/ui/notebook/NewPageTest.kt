@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
+import com.anvret.androidnotes.data.FakeStrokeRepository
+import com.anvret.androidnotes.data.FakeToolSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
@@ -22,8 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -93,10 +94,10 @@ class NewPageTest {
         val viewModel = open(ViewModelStore())
         storage.failure = IOException("full")
         viewModel.createPage()
-        assertTrue(viewModel.uiState.value.createPageFailed)
+        assertEquals(PageError.STORAGE, viewModel.uiState.value.pageError)
 
-        viewModel.onCreatePageErrorShown()
-        assertFalse(viewModel.uiState.value.createPageFailed)
+        viewModel.onPageErrorShown()
+        assertNull(viewModel.uiState.value.pageError)
         assertEquals(1, livePages.size)
     }
 
@@ -167,6 +168,8 @@ class NewPageTest {
                     repository,
                     FakeSettingsRepository(),
                     FakeToolbarRepository(),
+                    FakeToolSettingsRepository(),
+                    FakeStrokeRepository(storage.inkedPages),
                     openNotebooks,
                 )
             }

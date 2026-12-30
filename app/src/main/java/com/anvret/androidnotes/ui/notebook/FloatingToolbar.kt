@@ -1,10 +1,13 @@
 package com.anvret.androidnotes.ui.notebook
 
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,9 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -43,6 +49,8 @@ import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.Constraints
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.model.StrokeTool
+import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.theme.AppTheme
 
@@ -56,6 +64,8 @@ class ToolbarActions(
     val onRedo: () -> Unit,
     val onSelectTool: (Tool) -> Unit,
     val onRuler: () -> Unit,
+    val onChangeSettings: ((ToolSettings) -> ToolSettings) -> Unit,
+    val onEdit: (ToolEditor) -> Unit,
 )
 
 /**
@@ -75,11 +85,12 @@ fun FloatingToolbar(
     val saved = uiState.position ?: return
     val metrics = LocalResources.current.displayMetrics
     val grip = Modifier.toolbarDrag(placement, metrics, onMoved)
+    val taps = rememberDoubleTaps()
     DisposableEffect(placement) { onDispose { placement.remove() } }
 
     FloatingPanel(
         shape = MaterialTheme.shapes.large,
-        modifier = modifier.placedBy(placement, saved),
+        modifier = modifier.placedBy(placement, saved).secondTaps(taps, placement),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Grip(grip)
@@ -96,7 +107,7 @@ fun FloatingToolbar(
                 horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_6)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ToolbarContent(uiState, actions)
+                ToolbarContent(uiState, actions, taps)
             }
             Grip(grip)
         }
@@ -104,14 +115,43 @@ fun FloatingToolbar(
 }
 
 @Composable
-private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions) {
+private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions, taps: DoubleTaps) {
     ActionButton(R.drawable.ic_home, R.string.notebook_back, actions.onBack)
     ActionButton(R.drawable.ic_undo, R.string.toolbar_undo, actions.onUndo, uiState.canUndo)
     ActionButton(R.drawable.ic_redo, R.string.toolbar_redo, actions.onRedo, uiState.canRedo)
     Separator()
-    Tools(uiState.tool, actions.onSelectTool)
+    Tools(uiState.tool) { tool ->
+        actions.onSelectTool(tool)
+        taps.onTap(SystemClock.uptimeMillis()) { actions.onEdit(ToolEditor.Options(tool)) }
+    }
     if (uiState.showRulerButton) {
         ActionButton(R.drawable.ic_ruler, R.string.toolbar_ruler, actions.onRuler)
+    }
+    uiState.tool.strokeTool?.let { Favorites(it, uiState, actions, taps) }
+}
+
+/** The favorites of the active tool. A tap selects one at once, a second tap edits it. */
+@Composable
+private fun Favorites(
+    tool: StrokeTool,
+    uiState: ToolbarUiState,
+    actions: ToolbarActions,
+    taps: DoubleTaps,
+) {
+    val brush = uiState.toolSettings.brush(tool)
+    Separator()
+    FavoriteWidths(tool, brush, uiState.favoriteCount) { index, width ->
+        actions.onChangeSettings { all -> all.withBrush(tool) { it.copy(width = width) } }
+        taps.onTap(SystemClock.uptimeMillis()) {
+            actions.onEdit(ToolEditor.FavoriteWidth(tool, index))
+        }
+    }
+    Separator()
+    FavoriteColors(brush, uiState.favoriteCount) { index, color ->
+        actions.onChangeSettings { all -> all.withBrush(tool) { it.copy(color = color) } }
+        taps.onTap(SystemClock.uptimeMillis()) {
+            actions.onEdit(ToolEditor.FavoriteColor(tool, index))
+        }
     }
 }
 
@@ -253,6 +293,30 @@ private fun Modifier.placedBy(placement: ToolbarPlacement, saved: ToolbarPositio
 }
 
 @Composable
+private fun rememberDoubleTaps(): DoubleTaps {
+    val timeout = LocalViewConfiguration.current.doubleTapTimeoutMillis
+    val slop = with(LocalDensity.current) { dimensionResource(R.dimen.double_tap_slop).toPx() }
+    return remember(timeout, slop) { DoubleTaps(timeout, slop) }
+}
+
+/** Takes the second taps before the buttons see them. */
+private fun Modifier.secondTaps(taps: DoubleTaps, placement: ToolbarPlacement): Modifier =
+    pointerInput(taps, placement) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val action = taps.onDown(placement.toArea(down.position), down.uptimeMillis)
+            if (action != null) {
+                down.consume()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                action()
+            }
+        }
+    }
+
+@Composable
 private fun Modifier.toolbarDrag(
     placement: ToolbarPlacement,
     metrics: DisplayMetrics,
@@ -289,7 +353,7 @@ private val Tool.icon: Int
         }
 
 @get:StringRes
-private val Tool.label: Int
+internal val Tool.label: Int
     get() =
         when (this) {
             Tool.PEN -> R.string.tool_pen
@@ -317,6 +381,8 @@ private fun FloatingToolbarPreview() {
                     onRedo = {},
                     onSelectTool = {},
                     onRuler = {},
+                    onChangeSettings = {},
+                    onEdit = {},
                 ),
             onMoved = {},
         )

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
@@ -72,6 +73,12 @@ class InkCanvasView(
 
     private val ignoredPointers = PointerSet()
 
+    private val longPress = LongPressGesture(configuration.scaledTouchSlop.toFloat())
+    private val longPressTimeout = Runnable { onLongPressTimeout() }
+
+    /** Called when a finger is held on a page, with its place in view pixels. */
+    var onPageLongPress: ((page: Page, xPx: Float, yPx: Float) -> Unit)? = null
+
     /** Set by [readFingers]. */
     private var fingerCount = 0
     private var centerX = 0f
@@ -106,6 +113,8 @@ class InkCanvasView(
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
         scroller.forceFinished(true)
+        longPress.cancel()
+        removeCallbacks(longPressTimeout)
         resetNewPageSwipe()
         releasePages()
         super.onDetachedFromWindow()
@@ -174,7 +183,10 @@ class InkCanvasView(
             // The pages must not slide under the stylus.
             if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) finishOverscroll()
         }
-        if (isIgnoredChange(event)) return true
+        val isIgnored = isIgnoredChange(event)
+        followLongPress(event, isIgnored)
+        // After a long press, the fingers neither scroll nor fling.
+        if (isIgnored || longPress.isDone) return true
         if (action == MotionEvent.ACTION_CANCEL) {
             velocityTracker.clear()
             newPageSwipe.cancel()
@@ -208,6 +220,35 @@ class InkCanvasView(
             MotionEvent.ACTION_POINTER_UP -> ignoredPointers.remove(id)
             else -> false
         }
+    }
+
+    /** Any other pointer cancels the long press, even an ignored one. */
+    private fun followLongPress(event: MotionEvent, isIgnored: Boolean) {
+        val wasPending = longPress.isPending
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val isFinger = event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+                longPress.start(event.x, event.y, canPress = isFinger && !isIgnored)
+                removeCallbacks(longPressTimeout)
+                if (longPress.isPending) {
+                    postDelayed(longPressTimeout, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+            }
+            MotionEvent.ACTION_MOVE -> longPress.move(event.x, event.y)
+            else -> longPress.cancel()
+        }
+        if (wasPending && !longPress.isPending) removeCallbacks(longPressTimeout)
+    }
+
+    private fun onLongPressTimeout() {
+        val index = viewport.pageAt(longPress.x, longPress.y)
+        if (!longPress.timeout(isOnPage = index != PageLayout.NO_PAGE)) return
+        velocityTracker.clear()
+        // The rest of this touch is ignored: nothing else would close the overscroll.
+        newPageSwipe.cancel()
+        animateOverscroll()
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onPageLongPress?.invoke(session.pages[index], longPress.x, longPress.y)
     }
 
     private fun onFingersChanged(event: MotionEvent) {

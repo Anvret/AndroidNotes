@@ -71,6 +71,8 @@ internal class FailingFileLayer(var failure: (operation: Int) -> Double? = { nul
 
     override fun delete(file: File) = attempt(null) { DiskFileLayer.delete(file) }
 
+    override fun list(directory: File) = DiskFileLayer.list(directory)
+
     private fun attempt(bytes: ByteArray?, operation: (ByteArray) -> Unit) {
         val writtenPart = failure(operations++)
         if (writtenPart == null) return operation(bytes ?: ByteArray(0))

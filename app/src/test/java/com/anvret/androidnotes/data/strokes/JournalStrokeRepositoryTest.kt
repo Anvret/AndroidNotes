@@ -18,6 +18,8 @@ import java.util.zip.CRC32
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -306,6 +308,30 @@ class JournalStrokeRepositoryTest {
     }
 
     @Test
+    fun `the ink version changes once an edit is on disk, and survives a restart`() = runTest {
+        val files = FailingFileLayer()
+        val repository = repository(files)
+        val versions = mutableListOf<String>()
+        backgroundScope.launch { repository.inkVersions(PAGE).collect { versions += it } }
+        runCurrent()
+        assertEquals(1, versions.size)
+
+        files.failure = { 0.0 }
+        repository.save(PAGE, add(0))
+        runCurrent()
+        assertEquals(1, versions.size)
+
+        files.failure = { null }
+        advanceTimeBy(2_000)
+        assertEquals(2, versions.size)
+        repository.save(PAGE, add(1))
+        runCurrent()
+
+        assertEquals(3, versions.distinct().size)
+        assertEquals(versions.last(), repository().inkVersions(PAGE).first())
+    }
+
+    @Test
     fun `appends and compactions of a page never overlap`() = runBlocking {
         val count = 60
         val files = OverlapDetector(expectedEdits = count)
@@ -320,6 +346,42 @@ class JournalStrokeRepositoryTest {
 
         assertEquals(PageStrokes(strokes(0 until count)), repository.load(PAGE))
         assertEquals(1, files.maxActive.get())
+    }
+
+    @Test
+    fun `a deleted notebook loses its files and nothing writes them again`() = runTest {
+        val other = PAGE.copy(id = UUID(1, 1), notebookId = UUID(2, 2))
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        repository.save(other, add(1))
+        runCurrent()
+        corruptFile.writeBytes(byteArrayOf(1))
+
+        repository.save(PAGE, add(2))
+        repository.deleteNotebook(PAGE.notebookId)
+        repository.save(PAGE, add(3))
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertFalse(directory.exists())
+        assertEquals(PageStrokes(strokes(1..1)), reload(other))
+    }
+
+    @Test
+    fun `deleting a notebook ends the retries of its unsaved pages`() = runTest {
+        val files = FailingFileLayer()
+        val repository = repository(files)
+        files.failure = { 0.0 }
+        repository.save(PAGE, add(0))
+        runCurrent()
+        assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+        files.failure = { null }
+
+        repository.deleteNotebook(PAGE.notebookId)
+        advanceTimeBy(5_000)
+
+        assertEquals(emptySet<UUID>(), repository.unsavedPages.value)
+        assertFalse(directory.exists())
     }
 
     private fun TestScope.repository(files: FileLayer = DiskFileLayer) =
@@ -394,6 +456,8 @@ class JournalStrokeRepositoryTest {
         }
 
         override fun delete(file: File) = track { DiskFileLayer.delete(file) }
+
+        override fun list(directory: File) = track { DiskFileLayer.list(directory) }
 
         private fun <T> track(operation: () -> T): T {
             val now = active.incrementAndGet()
