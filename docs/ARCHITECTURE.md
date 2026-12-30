@@ -173,8 +173,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   axis, y from the top. So it scrolls and zooms with them, may lie over two pages of different widths,
   and follows the page under its center when the list changes. It belongs to the session, in memory
   only. `RulerLayer` draws it over the dry layer and takes the fingers that land on it; for the
-  pages, those are ignored pointers. While the stylus is down, even if it only rests on the ruler,
-  the fingers move neither the ruler nor the pages, and must land again: one may be the palm.
+  pages, those are ignored pointers. While the stylus is down, even where it draws nothing (under the
+  ruler, on a read-only page, beside the pages), the fingers move neither the ruler nor the pages, and
+  must land again: one may be the palm.
 - **Strokes and the ruler** (`RulerGuide`): it gives each point its place before the recorder, one for
   one and without allocating, and does the same to the predicted points from a copy of its state. The
   side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it

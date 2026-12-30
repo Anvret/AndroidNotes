@@ -88,8 +88,8 @@ class StylusWriter(
     var onReadOnlyPage: (() -> Unit)? = null
 
     /**
-     * Whether the stylus is down, whatever it does: a finger that lands may be the palm. See
-     * [StrokeWriter.isPenDown].
+     * Whether the stylus is down, whatever it does, even nothing: a finger that lands may be the
+     * palm. From its landing to its end: lifted, cancelled, [stopGestures] or [close].
      */
     val isPenDown: Boolean
         get() = eraser.isErasing || lasso.isActive || strokes.isPenDown
@@ -117,7 +117,7 @@ class StylusWriter(
         eraser.cancelPreparation()
         lasso.cancel()
         lasso.cancelPreparation()
-        strokes.endRefusal()
+        strokes.liftPen()
         followEnd(isInterrupted = true)
         parent.removeCallbacks(leaveIfAway)
         buttons.leave()
@@ -151,6 +151,7 @@ class StylusWriter(
 
     /** Removes the wet layer. The unfinished stroke is dropped, the finished ones become dry. */
     fun close() {
+        strokes.liftPen()
         val view = wetView ?: return
         wetView = null
         parent.removeCallbacks(replaceIfStuck)
@@ -215,12 +216,13 @@ class StylusWriter(
                 // The end of the last stroke never came.
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     cancelStroke(event)
-                    strokes.endRefusal()
+                    strokes.liftPen()
                     eraser.stop()
                     lasso.cancel()
                     followEnd(isInterrupted = true)
                 }
                 val isStylus = StylusButtons.isStylus(event.getToolType(index))
+                if (isStylus) strokes.landPen(event.getPointerId(index))
                 val isBusy = eraser.isErasing || lasso.isActive
                 if (strokes.canStart(isStylus, isIgnored) && !isBusy) start(event, index)
             }
@@ -232,7 +234,7 @@ class StylusWriter(
                 }
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_POINTER_UP -> {
-                strokes.endRefusal(event.getPointerId(index))
+                strokes.liftPen(event.getPointerId(index))
                 eraser.finish(event)
                 lasso.finish(event)
                 if (event.getPointerId(index) != strokes.writingPointerId) return
@@ -245,7 +247,7 @@ class StylusWriter(
                 eraser.stop()
                 lasso.cancel()
                 cancelStroke(event)
-                strokes.endRefusal()
+                strokes.liftPen()
             }
         }
     }
@@ -257,16 +259,11 @@ class StylusWriter(
                 lasso.isSelectionVisible,
             )
         ignoresTap = landing == Landing.TOOL_UNLESS_TAP
+        onLand?.invoke()
         val tool = tools.tool.value
         when (tool) {
-            Tool.ERASER -> {
-                onLand?.invoke()
-                startErasing(event, index)
-            }
-            Tool.LASSO -> {
-                onLand?.invoke()
-                if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
-            }
+            Tool.ERASER -> startErasing(event, index)
+            Tool.LASSO -> if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
             else -> startWriting(event, index, tool.strokeTool ?: return)
         }
         if (isInGesture) tools.startGesture()
@@ -274,7 +271,6 @@ class StylusWriter(
 
     private fun startWriting(event: MotionEvent, index: Int, tool: StrokeTool) {
         val wetView = wetView ?: return
-        onLand?.invoke()
         val viewport = session.viewport
         val pageIndex = viewport.pageAt(event.getX(index), event.getY(index))
         if (pageIndex == PageLayout.NO_PAGE) return
@@ -288,10 +284,7 @@ class StylusWriter(
                 event.getX(index),
                 event.getY(index),
             )
-        if (!isDrawn) {
-            strokes.refuse(event.getPointerId(index))
-            return
-        }
+        if (!isDrawn) return
         val page = session.pages[pageIndex]
         val target = session.ink.target(page)
         if (target == null) {
