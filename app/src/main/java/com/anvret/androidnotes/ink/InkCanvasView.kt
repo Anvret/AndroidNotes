@@ -34,13 +34,15 @@ fun interface CoveredArea {
  * [StylusWriter] for them, and [DryLayer] for the finished ones.
  *
  * A pointer that lands in the [coveredArea] is ignored until it is lifted. Compose does not send it
- * alone, but does send it along with a pointer that is already on the canvas.
+ * alone, but does send it along with a pointer that is already on the canvas. The [toolbarArea], a
+ * part of it, does not follow the selection: its handles avoid it.
  */
 @SuppressLint("ViewConstructor") // Only created from Compose, never from XML.
 class InkCanvasView(
     context: Context,
     private val session: EditorSession,
     private val coveredArea: CoveredArea,
+    toolbarArea: CoveredArea,
 ) : FrameLayout(context) {
     private val viewport = session.viewport
 
@@ -57,7 +59,7 @@ class InkCanvasView(
     private val dryLayer = DryLayer(requestFrame = ::postInvalidateOnAnimation)
 
     // Stylus.
-    private val stylus = StylusWriter(this, session, dryLayer)
+    private val stylus = StylusWriter(this, session, dryLayer, toolbarArea)
 
     /** Turning the tablet by 180 degrees changes the surface, but neither the size nor the view. */
     private val onSurfaceTurned = AttachedSurfaceControl.OnBufferTransformHintChangedListener {
@@ -67,6 +69,12 @@ class InkCanvasView(
 
     /** Called when the stylus lands on a page that cannot be written on. */
     var onReadOnlyPage: (() -> Unit)? by stylus::onReadOnlyPage
+
+    /**
+     * Called for each frame with the frame of the selection, or null if there is none on screen or
+     * if it is moving. The same object each time: its values must be read at once.
+     */
+    var onSelectionFrame: ((SelectionFrame?) -> Unit)? = null
 
     // Fingers.
     private val configuration = ViewConfiguration.get(context)
@@ -141,8 +149,10 @@ class InkCanvasView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onPagesChanged = ::resetNewPageSwipe
+        session.onToolChanged = ::invalidate
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
+        session.selection.onChanged = ::invalidate
         stylus.open()
         surfaceControl = rootSurfaceControl?.also {
             it.addOnBufferTransformHintChangedListener(onSurfaceTurned)
@@ -152,11 +162,14 @@ class InkCanvasView(
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
+        session.onToolChanged = null
         session.onPageShown = null
         surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
         surfaceControl = null
+        stylus.stopGestures()
         stylus.close()
         session.ink.onInkChanged = null
+        session.selection.onChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
         removeCallbacks(longPressTimeout)
@@ -169,7 +182,12 @@ class InkCanvasView(
     /** The surface of the wet strokes goes away with the window, and comes back with it. */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) stylus.open() else stylus.onSurfaceLost()
+        if (visibility == VISIBLE) {
+            stylus.open()
+        } else {
+            stylus.stopGestures()
+            stylus.onSurfaceLost()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -196,7 +214,7 @@ class InkCanvasView(
         // Same instances as long as nothing changed.
         if (session.pages !== shownPages || session.loadedPages !== shownRange) loadPages()
         val scale = viewport.pixelsPerMm.toFloat()
-        dryLayer.beginFrame(scale)
+        dryLayer.beginFrame(scale, stylus.isErasing)
         // Those off screen too: a scroll must not pay for the first drawing of a page.
         for (index in backgrounds.indices) {
             val background = backgrounds[index]
@@ -218,9 +236,15 @@ class InkCanvasView(
             canvas.restore()
             val pageId = background.page.id
             val drafts = session.ink.dryDrafts(pageId)
-            dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
+            val selected = session.selection.selected?.takeIf { it.pageId == pageId }
+            dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts, selected)
         }
         dryLayer.endFrame()
+        stylus.prepareTool()
+        val frame = stylus.drawSelection(canvas)
+        val isMoving = session.selection.selected?.isMoving == true
+        onSelectionFrame?.invoke(frame.takeIf { !isMoving })
+        stylus.drawCursor(canvas)
     }
 
     /** Follows the pages to keep loaded. Those already recorded and unchanged are kept. */

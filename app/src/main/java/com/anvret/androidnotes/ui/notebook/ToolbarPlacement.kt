@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
 import com.anvret.androidnotes.model.ToolbarPosition
@@ -63,6 +65,11 @@ class ToolbarPlacement {
 
     /** From a point of the bar to the same point of the area it moves in. */
     fun toArea(pointInBar: Offset): Offset = offset + pointInBar
+
+    /** The bar on screen, or null if there is none. */
+    fun barBounds(): Rect? = bounds?.let {
+        Rect(offset, Size(it.barWidth.toFloat(), it.barHeight.toFloat()))
+    }
 
     /** Whether the bar is over this point. */
     fun covers(x: Float, y: Float): Boolean {

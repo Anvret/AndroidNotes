@@ -56,6 +56,24 @@ class PicturesTest {
     }
 
     @Test
+    fun `a request that waits for a worker follows the ink, not one being drawn`() {
+        val ink = blank.with(added(near))
+        val first = ink.with(deletion(near, 2_000, 2_000))
+        val request = picture.request(ink)
+        picture.updateRequest(first)
+        request.begin()
+        assertEquals(first, request.ink)
+        val second = first.with(deletion(near, null, 3_000))
+        picture.updateRequest(second)
+        assertEquals(first, request.ink)
+
+        // Shown although it is already old: changes that never stop must not starve it.
+        assertTrue(picture.deliver(request, "image"))
+        picture.follow(second)
+        assertEquals(listOf(near.id), picture.missing.map { it.stroke.id })
+    }
+
+    @Test
     fun `a stroke added while the picture is being drawn is missing from it`() {
         val request = picture.request(blank)
         val ink = blank.with(added(near))
@@ -139,6 +157,48 @@ class PicturesTest {
         assertEquals(TILE_PX, tiles.tileHeight(0))
         assertEquals(MmBox(204.8f, 256f, 210f, 297f), tiles.tile(4, 5).area)
         assertTrue("kept", tiles.tile(1, 1) === tiles.tile(1, 1))
+    }
+
+    @Test
+    fun `tiles can start outside the page`() {
+        val tiles = PageTiles<String>(MmBox(-20f, 10f, 80f, 20f), 10f)
+        assertEquals(2, tiles.columns)
+        assertEquals(1, tiles.rows)
+        assertEquals(MmBox(31.2f, 10f, 80f, 20f), tiles.tile(1, 0).area)
+    }
+
+    @Test
+    fun `a new picture takes the image of an old one only where the ink is the same`() {
+        val ink = PageInk(PageStrokes(emptyList()))
+        val old = Picture<String>(picture.area)
+        val request = old.request(ink)
+        old.deliver(request, "old")
+
+        val elsewhere = ink.with(StrokeEdit(added = listOf(far)))
+        val same = Picture<String>(picture.area).apply { takeFrom(old, elsewhere) }
+        assertEquals("old", same.image)
+        assertTrue(same.isRight)
+        val changed = Picture<String>(picture.area)
+        changed.takeFrom(old, elsewhere.with(StrokeEdit(added = listOf(near))))
+        assertFalse(changed.isDrawn)
+    }
+
+    @Test
+    fun `nothing is delivered once the view is gone`() {
+        val request = picture.request(blank)
+        request.isCanceled = true
+        assertFalse(picture.deliver(request, "late"))
+    }
+
+    @Test
+    fun `a borrowed image is not counted`() {
+        val pictures = List(3) { Picture<String>(picture.area).apply { lastFrame = 1 } }
+        val ink = PageInk(PageStrokes(emptyList()))
+        pictures[0].let { it.deliver(it.request(ink), "a") }
+        pictures[1].let { it.deliver(it.request(ink), "b") }
+        pictures[2].borrow("a")
+        trimPictures(pictures, maxImages = 2, frame = 2)
+        assertTrue(pictures.all { it.image != null })
     }
 
     @Test

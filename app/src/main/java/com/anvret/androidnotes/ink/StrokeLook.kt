@@ -97,10 +97,10 @@ fun inkInput(x: Int, y: Int, t: Int): StrokeInput =
     }
 
 /**
- * The stroke as ink draws it, and measures it, in its real color. Slow: it computes the whole
- * outline.
+ * The stroke as ink draws it, and measures it, in its real color by default. Slow: it computes the
+ * whole outline.
  */
-fun Stroke.toInkStroke(): androidx.ink.strokes.Stroke {
+fun Stroke.toInkStroke(theme: PageTheme = PageTheme.LIGHT): androidx.ink.strokes.Stroke {
     val inputs = MutableStrokeInputBatch()
     var lastT = 0
     for (index in 0 until points.size) {
@@ -115,5 +115,5 @@ fun Stroke.toInkStroke(): androidx.ink.strokes.Stroke {
         if (!isRepeated) inputs.addPoint(points.x(index), points.y(index), t)
         lastT = t
     }
-    return androidx.ink.strokes.Stroke(inkBrush(tool, color, width), inputs)
+    return androidx.ink.strokes.Stroke(inkBrush(tool, color, width, theme), inputs)
 }

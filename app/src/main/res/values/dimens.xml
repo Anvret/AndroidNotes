@@ -53,6 +53,21 @@
     <!-- Notebook: the shadow of a page, and the one of what floats over the pages. -->
     <dimen name="page_shadow_radius">6dp</dimen>
     <dimen name="page_shadow_offset">2dp</dimen>
+    <!-- Circle that shows what the eraser touches. -->
+    <dimen name="eraser_cursor_stroke">1.5dp</dimen>
+    <!-- Lasso: its loop, and the frame of the selection. A smaller loop is a tap. -->
+    <dimen name="lasso_stroke">1.5dp</dimen>
+    <dimen name="lasso_tap_slop">8dp</dimen>
+    <dimen name="selection_padding">8dp</dimen>
+    <dimen name="selection_dash">6dp</dimen>
+    <!-- Smallest side of the frame of the selection, so that the stylus can grab it. -->
+    <dimen name="selection_min_grab">48dp</dimen>
+    <!-- Handles of the frame: how near the stylus grabs them, and how far the one that turns is. -->
+    <dimen name="selection_handle_radius">7dp</dimen>
+    <dimen name="selection_handle_reach">20dp</dimen>
+    <dimen name="selection_turn_distance">32dp</dimen>
+    <!-- Before the selection follows the stylus. -->
+    <dimen name="selection_move_slop">3dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
     <!-- Background left open past the last page by a first swipe. -->
     <dimen name="new_page_overscroll">40dp</dimen>

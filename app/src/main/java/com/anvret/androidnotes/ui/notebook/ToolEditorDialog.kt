@@ -122,8 +122,10 @@ private fun OptionsDialog(
             )
         Tool.LASSO ->
             LassoDialog(
-                initial = settings.lassoMode,
-                onConfirm = { mode -> onChange { it.copy(lassoMode = mode) } },
+                initial = settings,
+                onConfirm = { mode, scalesWidths ->
+                    onChange { it.copy(lassoMode = mode, lassoScalesWidths = scalesWidths) }
+                },
                 onDismiss = onDismiss,
             )
     }
@@ -169,15 +171,7 @@ private fun BrushDialog(
     var width by rememberSaveable { mutableStateOf(initialWidth) }
     val theme = AppTheme.colors.pageTheme
     EditorFrame(title, onConfirm = { onConfirm(color?.toArgb(), width) }, onDismiss = onDismiss) {
-        // The real color: the wheel would make no sense with the inverted ones.
-        color?.let { real ->
-            ColorPicker(real, onChange = { color = it })
-            if (theme == PageTheme.DARK) {
-                OptionRow(R.string.option_dark_color) {
-                    ColorSwatch(theme.shown(tool, real.toArgb()))
-                }
-            }
-        }
+        color?.let { real -> RealColorPicker(real, setOf(tool), onChange = { color = it }) }
         width?.let { shown ->
             SizeSlider(
                 label = R.string.option_width,
@@ -224,12 +218,17 @@ private fun EraserDialog(
 
 @Composable
 private fun LassoDialog(
-    initial: LassoMode,
-    onConfirm: (LassoMode) -> Unit,
+    initial: ToolSettings,
+    onConfirm: (LassoMode, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var mode by rememberSaveable { mutableStateOf(initial) }
-    EditorFrame(Tool.LASSO.label, onConfirm = { onConfirm(mode) }, onDismiss = onDismiss) {
+    var mode by rememberSaveable { mutableStateOf(initial.lassoMode) }
+    var scalesWidths by rememberSaveable { mutableStateOf(initial.lassoScalesWidths) }
+    EditorFrame(
+        title = Tool.LASSO.label,
+        onConfirm = { onConfirm(mode, scalesWidths) },
+        onDismiss = onDismiss,
+    ) {
         Column(Modifier.selectableGroup()) {
             for (option in LassoMode.entries) {
                 OptionRow(
@@ -245,6 +244,59 @@ private fun LassoDialog(
                 }
             }
         }
+        OptionRow(
+            label = R.string.option_scale_widths,
+            modifier =
+                Modifier.toggleable(
+                    value = scalesWidths,
+                    role = Role.Switch,
+                    onValueChange = { scalesWidths = it },
+                ),
+        ) {
+            Switch(checked = scalesWidths, onCheckedChange = null)
+        }
+    }
+}
+
+/** Chooses one color for the selected strokes, drawn with these [tools]. */
+@Composable
+internal fun SelectionColorDialog(
+    initialColor: Int,
+    tools: Set<StrokeTool>,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var color by rememberSaveable { mutableStateOf(HsvColor.of(initialColor)) }
+    EditorFrame(
+        title = R.string.selection_color_title,
+        onConfirm = { onConfirm(color.toArgb()) },
+        onDismiss = onDismiss,
+    ) {
+        RealColorPicker(color, tools, onChange = { color = it })
+    }
+}
+
+/**
+ * Chooses a real color: the wheel would make no sense with the inverted ones. On dark pages, shows
+ * below what it becomes with each of the [tools].
+ */
+@Composable
+private fun RealColorPicker(
+    color: HsvColor,
+    tools: Set<StrokeTool>,
+    onChange: (HsvColor) -> Unit,
+) {
+    ColorPicker(color, onChange)
+    val theme = AppTheme.colors.pageTheme
+    if (theme == PageTheme.LIGHT) return
+    for (tool in tools) {
+        val label =
+            when {
+                tools.size == 1 -> R.string.option_dark_color
+                tool == StrokeTool.PEN -> R.string.option_dark_color_pen
+                else -> R.string.option_dark_color_highlighter
+            }
+        OptionRow(label) { ColorSwatch(theme.shown(tool, color.toArgb())) }
     }
 }
 
@@ -343,6 +395,12 @@ private val LassoMode.label: Int
 @Composable
 private fun PenOptionsPreview() {
     AppTheme { ToolEditorDialog(ToolEditor.Options(Tool.PEN), ToolSettings(), {}, {}) }
+}
+
+@PreviewLightDark
+@Composable
+private fun LassoOptionsPreview() {
+    AppTheme { ToolEditorDialog(ToolEditor.Options(Tool.LASSO), ToolSettings(), {}, {}) }
 }
 
 @PreviewLightDark

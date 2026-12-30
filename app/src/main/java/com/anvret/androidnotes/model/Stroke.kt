@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.model
 
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** The tools that leave ink. */
 enum class StrokeTool {
@@ -36,7 +37,25 @@ data class Stroke(
     fun withDeletedAt(deletedAt: Long?, now: Long): Stroke =
         copy(deletedAt = deletedAt, updatedAt = maxOf(now, updatedAt + 1))
 
+    /**
+     * The same ink after [change], which is in micrometers. The width follows the size, unless
+     * [keepsWidth]. The identity of the new stroke is still to be set.
+     */
+    fun changedBy(change: Similarity, keepsWidth: Boolean = false): Stroke =
+        copy(
+            points = points.changedBy(change),
+            width =
+                if (keepsWidth) width
+                else (width * change.scale).roundToInt().coerceAtLeast(minOf(width, MIN_WIDTH)),
+        )
+
     companion object {
+        /**
+         * In micrometers. No stroke is made thinner than this: it would hardly show, and its
+         * rounded width would not come back to what it was.
+         */
+        const val MIN_WIDTH = 20
+
         /** From the bottom to the top: highlighter then pen, each by [orderKey] then [id]. */
         val DRAWING_ORDER: Comparator<Stroke> =
             compareBy<Stroke> { it.tool != StrokeTool.HIGHLIGHTER }

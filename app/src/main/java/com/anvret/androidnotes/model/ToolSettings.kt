@@ -6,6 +6,8 @@ data class ToolSettings(
     val highlighter: BrushSettings = BrushSettings.defaultFor(StrokeTool.HIGHLIGHTER),
     val eraser: EraserSettings = EraserSettings(),
     val lassoMode: LassoMode = LassoMode.TOUCHED,
+    /** Whether resizing a selection also changes the widths of its strokes. */
+    val lassoScalesWidths: Boolean = true,
 ) {
     fun brush(tool: StrokeTool): BrushSettings =
         when (tool) {

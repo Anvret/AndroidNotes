@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.Edit
 import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
@@ -23,6 +24,7 @@ import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PageTheme
+import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
@@ -56,6 +58,8 @@ data class NotebookUiState(
     val readOnly: ReadOnlyReason? = null,
     /** Some ink could not be written: it is only in memory for now, and is tried again. */
     val hasUnsavedInk: Boolean = false,
+    /** Strokes are selected with the lasso. */
+    val hasSelection: Boolean = false,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
     val pageError: PageError? = null,
 )
@@ -129,6 +133,11 @@ class NotebookViewModel(
         viewModelScope.launch {
             session.history.state.collect { history ->
                 updateToolbar { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
+            }
+        }
+        viewModelScope.launch {
+            session.selection.isActive.collect { isActive ->
+                _uiState.update { it.copy(hasSelection = isActive) }
             }
         }
         viewModelScope.launch { followSettings() }
@@ -219,6 +228,43 @@ class NotebookViewModel(
         updateToolbar { it.copy(tool = tool) }
     }
 
+    // Strokes selected with the lasso. Nothing happens if there are none any more.
+
+    /** The color of the selected strokes, to start from when choosing another one. */
+    val selectionColor: Int?
+        get() = session.selection.color
+
+    /** Those of the selected strokes: they do not show the same color alike on a dark page. */
+    val selectionTools: Set<StrokeTool>
+        get() = session.selection.tools
+
+    fun deleteSelection() = session.selection.delete()
+
+    fun recolorSelection(color: Int) = session.selection.recolor(color)
+
+    fun copySelection() = session.selection.copy()
+
+    /**
+     * Pastes what was copied where the page menu was opened, and selects it: the lasso is then the
+     * tool, to move it.
+     */
+    fun paste() {
+        val menu = _uiState.value.pageMenu ?: return
+        closePageMenu()
+        val pageId = menu.page.id
+        val place = session.pointOnPage(pageId, menu.xPx, menu.yPx) ?: return
+        viewModelScope.launch {
+            session.ink.awaitRead(pageId)
+            if (session.ink.pageInk(pageId)?.readOnly != null) {
+                onReadOnlyPageTouched()
+                return@launch
+            }
+            // First, because another tool drops the selection.
+            selectTool(Tool.LASSO)
+            session.selection.paste(menu.page, place.x, place.y)
+        }
+    }
+
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
         updateToolbar { it.copy(position = position) }
@@ -297,6 +343,7 @@ class NotebookViewModel(
                 xPx = xPx,
                 yPx = yPx,
                 canDelete = pages.size > 1,
+                canPaste = session.selection.hasCopy,
             )
         _uiState.update { it.copy(pageMenu = menu) }
         inkCheck?.cancel()
@@ -392,6 +439,10 @@ class NotebookViewModel(
             }
             is InkEdit -> {
                 session.ink.apply(edit)
+                session.revealPage(edit.pageId)
+            }
+            is InkEdits -> {
+                session.ink.apply(edit.edits)
                 session.revealPage(edit.pageId)
             }
         }

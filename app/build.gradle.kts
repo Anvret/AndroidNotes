@@ -60,6 +60,7 @@ dependencies {
     // The ink engine (ADR 0003).
     implementation(libs.androidx.ink.authoring)
     implementation(libs.androidx.ink.brush)
+    implementation(libs.androidx.ink.geometry)
     implementation(libs.androidx.ink.rendering)
     implementation(libs.androidx.ink.strokes)
     implementation(libs.androidx.input.motionprediction)

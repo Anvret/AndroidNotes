@@ -29,6 +29,10 @@ class Picture<B : Any>(val area: MmBox) {
     var isWrong = false
         private set
 
+    /** Whether [image] alone is what must be shown. */
+    val isRight: Boolean
+        get() = isDrawn && !isWrong && missing.isEmpty()
+
     /** The version of the ink in [image]. */
     private var version = 0
 
@@ -61,6 +65,11 @@ class Picture<B : Any>(val area: MmBox) {
             request = it
         }
 
+    /** Keeps the request, if there is one, but makes it draw [ink] if it is not too late. */
+    fun updateRequest(ink: PageInk) {
+        request?.update(ink)
+    }
+
     fun cancelRequest() {
         request?.isCanceled = true
         request = null
@@ -68,10 +77,11 @@ class Picture<B : Any>(val area: MmBox) {
 
     /** Takes the result of [request], unless it was canceled. Returns whether it did. */
     fun deliver(request: PictureRequest<B>, image: B?): Boolean {
-        if (request !== this.request) return false
+        if (request !== this.request || request.isCanceled) return false
         this.request = null
         this.image = image
         isDrawn = true
+        isBorrowed = false
         version = request.ink.version
         followed = version
         missing = emptyList()
@@ -79,11 +89,34 @@ class Picture<B : Any>(val area: MmBox) {
         return true
     }
 
+    /** Its [image] belongs to another picture. */
+    var isBorrowed = false
+        private set
+
+    /** Shows the [image] of another picture, of the same ink there, instead of being drawn. */
+    fun borrow(image: B?) {
+        forget()
+        this.image = image
+        isDrawn = true
+        isBorrowed = true
+    }
+
+    /** Takes the image of an [old] picture of the same area, if [ink] has not changed there. */
+    fun takeFrom(old: Picture<B>, ink: PageInk) {
+        if (!old.isDrawn || ink.changesSince(old.version, area)?.isEmpty != true) return
+        forget()
+        image = old.image
+        isDrawn = true
+        version = ink.version
+        followed = ink.version
+    }
+
     /** Gives its memory back. It has to be drawn again. */
     fun forget() {
         cancelRequest()
         image = null
         isDrawn = false
+        isBorrowed = false
         version = 0
         followed = 0
         missing = emptyList()
@@ -91,33 +124,71 @@ class Picture<B : Any>(val area: MmBox) {
     }
 }
 
-/** What a worker needs to draw a [picture]. Only [isCanceled] changes. */
-class PictureRequest<B : Any>(val picture: Picture<B>, val ink: PageInk) {
+/**
+ * What a worker needs to draw a [picture]. While it waits for a worker, the main thread can still
+ * [update] it: a picture is not drawn from an ink that is already old.
+ */
+class PictureRequest<B : Any>(val picture: Picture<B>, ink: PageInk) {
+    @Volatile private var latest = ink
+
+    /** Set by the worker. */
+    @Volatile private var drawn: PageInk? = null
+
+    /** What the picture shows, or will. It does not change any more once a worker has begun. */
+    val ink: PageInk
+        get() = drawn ?: latest
+
+    fun update(ink: PageInk) {
+        latest = ink
+    }
+
+    /** To call on the worker, before it draws. */
+    fun begin() {
+        drawn = latest
+    }
+
     /** Set by the main thread to spare the worker a useless drawing. */
     @Volatile var isCanceled = false
 }
 
-/** The tiles of a page at one zoom. Those of the last column and row can be smaller. */
-class PageTiles<B : Any>(size: PageSize, val pixelsPerMm: Float) {
-    val widthPx = ceil(size.widthMm * pixelsPerMm).toInt()
-    val heightPx = ceil(size.heightMm * pixelsPerMm).toInt()
+/**
+ * The tiles of an [area] at one zoom: a page, or strokes that can go past its edges. Those of the
+ * last column and row can be smaller.
+ */
+class PageTiles<B : Any>(val area: MmBox, val pixelsPerMm: Float) {
+    val widthPx = ceil((area.right - area.left) * pixelsPerMm).toInt()
+    val heightPx = ceil((area.bottom - area.top) * pixelsPerMm).toInt()
     val columns = (widthPx + TILE_PX - 1) / TILE_PX
     val rows = (heightPx + TILE_PX - 1) / TILE_PX
 
     private val tiles = arrayOfNulls<Picture<B>>(columns * rows)
+
+    constructor(size: PageSize, pixelsPerMm: Float) : this(size.toBox(), pixelsPerMm)
 
     fun tile(column: Int, row: Int): Picture<B> {
         val index = row * columns + column
         return tiles[index]
             ?: Picture<B>(
                     MmBox(
-                        column * TILE_PX / pixelsPerMm,
-                        row * TILE_PX / pixelsPerMm,
-                        (column * TILE_PX + tileWidth(column)) / pixelsPerMm,
-                        (row * TILE_PX + tileHeight(row)) / pixelsPerMm,
+                        area.left + column * TILE_PX / pixelsPerMm,
+                        area.top + row * TILE_PX / pixelsPerMm,
+                        area.left + (column * TILE_PX + tileWidth(column)) / pixelsPerMm,
+                        area.top + (row * TILE_PX + tileHeight(row)) / pixelsPerMm,
                     ),
                 )
                 .also { tiles[index] = it }
+    }
+
+    /** Whether [predicate] is true for all these tiles. */
+    inline fun all(
+        columns: IntRange,
+        rows: IntRange,
+        predicate: (Picture<B>) -> Boolean,
+    ): Boolean {
+        for (row in rows) {
+            for (column in columns) if (!predicate(tile(column, row))) return false
+        }
+        return true
     }
 
     fun tileWidth(column: Int) = min(TILE_PX, widthPx - column * TILE_PX)
@@ -131,6 +202,9 @@ class PageTiles<B : Any>(size: PageSize, val pixelsPerMm: Float) {
 
     @PublishedApi internal fun existing(index: Int): Picture<B>? = tiles[index]
 }
+
+/** The whole page. */
+fun PageSize.toBox() = MmBox(0f, 0f, widthMm, heightMm)
 
 /** The first tile that can be seen when a page starts at [startPx] of the view. */
 fun firstTile(startPx: Float): Int = floor(-startPx / TILE_PX).toInt()
@@ -180,10 +254,10 @@ class DirectStrokes(private val max: Int) {
 
 /**
  * Forgets the least recently needed of [pictures] until at most [maxImages] have an image. Those of
- * the current [frame] always stay.
+ * the current [frame] always stay. The borrowed images are not counted: they cost nothing.
  */
 fun <B : Any> trimPictures(pictures: List<Picture<B>>, maxImages: Int, frame: Int) {
-    val withImage = pictures.filter { it.image != null }
+    val withImage = pictures.filter { it.image != null && !it.isBorrowed }
     val excess = withImage.size - maxImages
     if (excess <= 0) return
     withImage
