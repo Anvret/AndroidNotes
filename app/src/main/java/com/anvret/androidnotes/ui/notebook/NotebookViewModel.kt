@@ -361,7 +361,7 @@ class NotebookViewModel(
         )
     }
 
-    /** Cancels the export, or ends it once it is shared or its error is read. */
+    /** Cancels the export, or ends it once its result is read. */
     fun closeExport() = export.close()
 
     fun onPageErrorShown() = _uiState.update { it.copy(pageError = null) }

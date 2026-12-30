@@ -2,7 +2,6 @@ package com.anvret.androidnotes.ui.export
 
 import com.anvret.androidnotes.export.ExportException
 import com.anvret.androidnotes.export.ExportStep
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,8 +19,8 @@ sealed interface PdfExportUiState {
         val isWriting: Boolean = false,
     ) : PdfExportUiState
 
-    /** The file is ready: the share sheet opens. */
-    data class Ready(val file: File) : PdfExportUiState
+    /** The file is in the Downloads folder, at the content URI [uri]. */
+    data class Saved(val uri: String) : PdfExportUiState
 
     data class Failed(
         val error: PdfExportError,
@@ -58,7 +57,7 @@ class PdfExport(
         }
     }
 
-    /** Cancels the export, or ends it once its file is shared or its error is read. */
+    /** Cancels the export, or ends it once its result is read. */
     fun close() {
         job?.cancel()
         show(null)
@@ -69,7 +68,7 @@ private fun ExportStep.toUiState(): PdfExportUiState =
     when (this) {
         is ExportStep.Drawing -> PdfExportUiState.Running(donePages, pageCount)
         ExportStep.Writing -> PdfExportUiState.Running(isWriting = true)
-        is ExportStep.Done -> PdfExportUiState.Ready(file)
+        is ExportStep.Done -> PdfExportUiState.Saved(uri)
     }
 
 private fun IOException.toUiState(): PdfExportUiState {

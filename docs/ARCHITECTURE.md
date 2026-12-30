@@ -93,7 +93,6 @@ files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
-cache/export/<random UUID>/<title>.pdf   PDFs being shared, deleted by an export made a day later
 ```
 
 - **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
@@ -278,9 +277,9 @@ Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.i
 
 `ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
 
-**PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
-`FileProvider`. No library. A setting (`AppSettings.pdfStrokeStyle`), read once when an export starts,
-chooses how a stroke becomes a path:
+**PDF export**: Android's `PdfDocument`, strokes written as vector paths, saved in the
+public Downloads folder. No library. A setting (`AppSettings.pdfStrokeStyle`), read once when an
+export starts, chooses how a stroke becomes a path:
 
 - **Exact outline** (default): the filled outline of the stroke as `androidx.ink` shapes it, from
   `ink-geometry`.
@@ -302,8 +301,13 @@ In both, the highlighter is transparent and under pen ink.
   shown, without the lost edits and without a message.
 - **Full disk**: `PdfDocument.writeTo` hides the exceptions of its stream. The exporter keeps the
   first one itself, and deletes the file.
-- **Sharing**: the `FileProvider` only exposes `cache/export/`, is not exported, and the share intent
-  gives read access to one file. The export runs in the `viewModelScope` of the screen (`PdfExport`):
+- **Saving**: `DownloadsFolder` creates the file in Downloads through `MediaStore`, without any
+  permission. It stays "pending", so hidden from the other apps, until it is complete, and never
+  replaces a file of the same name. A failed or cancelled export deletes it; if the app is killed,
+  Android does it some days later.
+- **Sharing**: only from the button of the message that says the PDF is saved. The share intent gives
+  read access to this one file.
+- **Lifetime**: the export runs in the `viewModelScope` of the screen (`PdfExport`):
   a rotation keeps it, leaving the screen cancels it.
 - An export first waits for the strokes that are not given to `StrokeRepository` yet: those of a
   notebook just left (`OpenNotebooks`), or of a page still being read (`NotebookInk.awaitLoaded`).

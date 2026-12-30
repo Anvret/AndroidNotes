@@ -153,7 +153,8 @@ Anything not listed here is out of v1; ask before adding it.
 - **Automatic, continuous saving**; no save button. Each stroke is on disk within a second, so
   nothing is lost if the app is killed.
 - **PDF export** of the whole notebook or of the current page, backgrounds included, in light
-  colors. Shared through the Android share sheet (Drive, mail...).
+  colors. Saved in the tablet's **Downloads** folder, never over an existing file; the confirmation
+  message has a button to share it (Drive, mail...).
 - Strokes are exported as vector paths: their exact outline, or a simple line of constant width
   (setting).
 
