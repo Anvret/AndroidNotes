@@ -8,6 +8,7 @@ import com.anvret.androidnotes.data.FakeThumbnailRepository
 import com.anvret.androidnotes.data.FakeToolSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
@@ -231,6 +232,25 @@ class UndoRedoTest {
         viewModel.redo()
         val restored = strokes.strokes.getValue(page.id).single()
         assertEquals(drawn, restored.copy(updatedAt = drawn.updatedAt))
+    }
+
+    @Test
+    fun `an edit on the ink of two pages is undone on both`() {
+        val edited = listOf(pages[3], pages[4])
+        for ((index, page) in edited.withIndex()) {
+            strokes.strokes[page.id] = listOf(stroke(index + 1).withDeletedAt(1, now = 1))
+        }
+        val edits = edited.mapIndexed { i, page ->
+            InkEdit(page, deleted = listOf(stroke(i + 1).id))
+        }
+        runBlocking { session.history.perform { InkEdits(edits) } }
+
+        viewModel.undo()
+        assertTrue(edited.all { strokes.strokes.getValue(it.id).single().deletedAt == null })
+        assertEquals(4, state.currentPage)
+
+        viewModel.redo()
+        assertTrue(edited.all { strokes.strokes.getValue(it.id).single().deletedAt != null })
     }
 
     @Test

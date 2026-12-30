@@ -149,6 +149,7 @@ class InkCanvasView(
         session.onPageShown = null
         surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
         surfaceControl = null
+        stylus.stopErasing()
         stylus.close()
         session.ink.onInkChanged = null
         scroller.forceFinished(true)
@@ -163,7 +164,12 @@ class InkCanvasView(
     /** The surface of the wet strokes goes away with the window, and comes back with it. */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) stylus.open() else stylus.onSurfaceLost()
+        if (visibility == VISIBLE) {
+            stylus.open()
+        } else {
+            stylus.stopErasing()
+            stylus.onSurfaceLost()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -196,7 +202,9 @@ class InkCanvasView(
             val background = backgrounds[index]
             background.record(renderer)
             val pageId = background.page.id
-            session.ink.pageInk(pageId)?.let { dryLayer.prepare(pageId, background.size, it) }
+            session.ink.pageInk(pageId)?.let {
+                dryLayer.prepare(pageId, background.size, it, stylus.isErasing)
+            }
         }
 
         for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
@@ -215,6 +223,7 @@ class InkCanvasView(
             dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
         }
         dryLayer.endFrame()
+        stylus.drawCursor(canvas)
     }
 
     /** Follows the pages to keep loaded. Those already recorded and unchanged are kept. */

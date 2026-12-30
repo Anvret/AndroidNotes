@@ -192,6 +192,21 @@ hand-over    → the stroke is not wet any more → dry stroke
   may then never hand over again. The finished strokes become dry at once, the unfinished one is
   dropped. The same happens if strokes still wait 1 s after pen up. Otherwise the view is kept,
   because ink never stops the thread of an old one. `StrokeWriter` decides this, without Android.
+- **Eraser** (`StylusEraser` for the events and the circle that shows its size, `StrokeEraser` for the
+  rest): for each event, it deletes the strokes touched since the last one, on every visible page it
+  crosses. It tests the way between the points, not only the points. The events come once per frame:
+  the eraser does not need the unbuffered ones. The pages stay in place meanwhile. A page read-only
+  or still being read keeps its strokes. A stroke erased while wet stays visible until the hand-over.
+- **An eraser gesture is saved as it goes**: one journal record per event that deletes something, and
+  one edit in the undo history when it ends. This is the only edit with several records: a long
+  gesture must not come back after a crash, and it only deletes, so a part of it leaves nothing
+  inconsistent. An interrupted gesture (`ACTION_CANCEL`, rotation, background) keeps what it erased,
+  as one edit that can be undone.
+- **Hit testing**: `HitTesting.kt` for every tool. `TipPath.findTouched` finds the strokes of a page
+  that a round tip touches along a path: bounding boxes first, then `StrokeHitTest`. The real one,
+  `InkHitTest`, measures the outline of ink with `ink-geometry`; unit tests use another. Its spatial
+  indexes are built on a worker when the eraser lands, or at the first measure if it comes sooner. A
+  stroke cut by the edge of its page is only touched where it shows.
 - **Direct drawing**: at most 64 strokes per frame are drawn over the tiles by the main thread, the
   topmost of each tile first; the others wait for their tiles. A stroke over several tiles counts
   once. The few strokes a preview misses (32 at most) are always drawn. The workers run at a lower
@@ -200,8 +215,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 
 ## Undo and redo
 
-- An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted. Undo and redo
-  only flip `deletedAt`, and are saved in the journal like any edit.
+- An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted, or one of these
+  for each page if it covers several (`InkEdits`: an eraser gesture). Undo and redo only flip
+  `deletedAt`, and are saved in the journal like any edit.
 - Page actions (insert, duplicate, delete, move, background, format) are edits too. Each one returns
   a `PageEdit`, which `NotebookRepository.applyPageEdit` redoes, or undoes once reversed. The page
   keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`.
@@ -209,7 +225,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 - `EditHistory` (`EditorSession.history`) runs edits, undos and redos one at a time, in the order they
   were asked: `perform` for a user action, `undo` and `redo` with the function that saves. One that
   fails leaves the history as it was, so it always matches the disk. An edit on ink is recorded with
-  `perform` once the pen is up and the stroke is given to `StrokeRepository.save`, never before.
+  `perform` once the pen is up and the stroke is given to `StrokeRepository.save`, never before. An
+  eraser gesture holds the queue from its first deletion to its end: an undo asked meanwhile waits,
+  then undoes all of it.
 - Undoing an edit on a page that is off screen scrolls to it (`EditorSession.revealPage`, which waits
   for the page list that contains the change). If the undo removes the page, the next one takes its
   place on screen.
@@ -233,7 +251,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves
+  eraser gesture with `startErasing`, an undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves
   on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.

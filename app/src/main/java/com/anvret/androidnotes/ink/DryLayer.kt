@@ -102,8 +102,13 @@ class DryLayer(private val requestFrame: () -> Unit) {
         }
     }
 
-    /** Follows the [ink] of a loaded page, on screen or not: its preview must be ready before. */
-    fun prepare(pageId: UUID, size: PageSize, ink: PageInk) {
+    /**
+     * Follows the [ink] of a loaded page, on screen or not: its preview must be ready before.
+     *
+     * @param isErasing keeps an outdated preview for now: it would be drawn again at each stroke
+     *   erased, although the tiles hide it
+     */
+    fun prepare(pageId: UUID, size: PageSize, ink: PageInk, isErasing: Boolean) {
         val known = pages[pageId]
         val page =
             if (known != null && known.ink.origin === ink.origin && known.size == size) {
@@ -118,7 +123,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
         preview.lastFrame = frame
         preview.follow(ink)
         val isTooOld = preview.isWrong || preview.missing.size > MAX_MISSING_IN_PREVIEW
-        if ((!preview.isDrawn || isTooOld) && !preview.isRequested) {
+        if ((!preview.isDrawn || (isTooOld && !isErasing)) && !preview.isRequested) {
             val request = preview.request(ink)
             submit(previewWorkers, Job(request) { painter.paintPreview(request, size) }) { image ->
                 if (image == null) oldPreviews.remove(pageId) else keepPreview(pageId, image)

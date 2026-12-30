@@ -45,3 +45,15 @@ data class InkEdit(
         return StrokeEdit(deletionChanges = changed.map { DeletionChange(it) })
     }
 }
+
+/**
+ * One action on the ink of several pages, for example an eraser gesture that crosses them. Each
+ * page has its own edit.
+ */
+data class InkEdits(val edits: List<InkEdit>) : Edit {
+    /** The page to show after an undo. */
+    override val pageId: UUID
+        get() = edits.first().pageId
+
+    override fun reversed() = InkEdits(edits.map { it.reversed() })
+}
