@@ -24,6 +24,7 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
 | Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
+| Viewport | The part of the pages on screen: position and zoom. | Camera, Window |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
 
 ## Data model
@@ -115,6 +116,12 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
   directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
   `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
+  The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
+- **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
+  size, from the density the screen reports. It is kept by the session, so a rotation keeps the
+  place. When the page list changes, the page being read stays where it is on screen.
+- **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
+  allocating; only a change of current page reaches `uiState`.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it.
@@ -146,7 +153,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the loaded
-  pages, the selection and the undo history.
+  pages, the viewport, the selection and the undo history.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
