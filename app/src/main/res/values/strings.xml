@@ -4,6 +4,7 @@
 
     <!-- Shared -->
     <string name="action_cancel">Annuler</string>
+    <string name="action_confirm">Valider</string>
     <string name="action_retry">Réessayer</string>
     <string name="format_a4">Format A4</string>
     <string name="format_a5">Format A5</string>
@@ -51,6 +52,22 @@
     <string name="tool_highlighter">Surligneur</string>
     <string name="tool_eraser">Gomme</string>
     <string name="tool_lasso">Lasso</string>
+    <!-- In millimeters. -->
+    <string name="toolbar_favorite_width">Épaisseur %1$.2f mm</string>
+    <!-- Its place in the toolbar, from 1. -->
+    <string name="toolbar_favorite_color">Couleur favorite %1$d</string>
+
+    <!-- Options of the tools -->
+    <string name="favorite_color_title">Couleur favorite</string>
+    <string name="favorite_width_title">Épaisseur favorite</string>
+    <string name="color_wheel">Roue des couleurs</string>
+    <string name="color_lightness">Luminosité</string>
+    <string name="option_width">Épaisseur</string>
+    <string name="option_eraser_size">Taille</string>
+    <string name="option_millimeters">%1$.2f mm</string>
+    <string name="option_highlighter_only">Surligneur seulement</string>
+    <string name="lasso_touched">Traits touchés par le lasso</string>
+    <string name="lasso_enclosed">Traits entièrement entourés</string>
 
     <!-- Settings -->
     <string name="settings_title">Paramètres</string>

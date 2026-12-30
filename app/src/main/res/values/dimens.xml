@@ -55,6 +55,17 @@
     <dimen name="toolbar_grip_mark_height">20dp</dimen>
     <dimen name="tool_button_width">48dp</dimen>
     <dimen name="tool_button_height">44dp</dimen>
+    <!-- Between the two taps of a double tap. Less than between two favorites. -->
+    <dimen name="double_tap_slop">20dp</dimen>
+    <dimen name="color_swatch_size">40dp</dimen>
+    <dimen name="color_swatch_disc">28dp</dimen>
+    <dimen name="width_mark_length">28dp</dimen>
+    <dimen name="eraser_mark_stroke">2.5dp</dimen>
+
+    <!-- Options of the tools. -->
+    <dimen name="option_row_height">48dp</dimen>
+    <dimen name="color_wheel_size">240dp</dimen>
+    <dimen name="color_marker_radius">10dp</dimen>
 
     <!-- Shared. -->
     <dimen name="border_width">1dp</dimen>
