@@ -74,6 +74,37 @@ class StylusButtonReaderTest {
     }
 
     @Test
+    fun `a release missed after a press over the toolbar is found by the hover back`() {
+        tools.mode = StylusButtonMode.PRESS
+        hover(0)
+        send(MotionEvent.ACTION_HOVER_EXIT, 0)
+        // Over the toolbar. The canvas is told neither the exit nor the release that follow.
+        send(MotionEvent.ACTION_BUTTON_PRESS, MAIN)
+        timeMs += 2_000
+        x += 50f
+        hover(0)
+        assertEquals("still armed", Tool.ERASER, tool)
+        send(MotionEvent.ACTION_BUTTON_PRESS, MAIN)
+        assertEquals("the second press cancels", Tool.PEN, tool)
+    }
+
+    @Test
+    fun `an old hover event is ignored at another place at once, and later at the same place`() {
+        hover(0)
+        send(MotionEvent.ACTION_BUTTON_PRESS, MAIN)
+        // The toolbar got smaller under the stylus: the canvas did not know this place.
+        x += 50f
+        timeMs += 30
+        hover(0)
+        assertEquals(Tool.ERASER, tool)
+        // Another layout, while the stylus is still.
+        x += 0.1f
+        timeMs += 2_000
+        hover(0)
+        assertEquals(Tool.ERASER, tool)
+    }
+
+    @Test
     fun `a touch corrects a release that never came`() {
         send(MotionEvent.ACTION_BUTTON_PRESS, MAIN)
         send(MotionEvent.ACTION_DOWN, 0)
@@ -118,6 +149,9 @@ class StylusButtonReaderTest {
         assertEquals(Tool.PEN, tool)
     }
 
+    private var x = 10f
+    private var timeMs = 1_000L
+
     private fun hover(buttonState: Int, toolType: Int = MotionEvent.TOOL_TYPE_STYLUS) =
         send(MotionEvent.ACTION_HOVER_MOVE, buttonState, toolType)
 
@@ -126,5 +160,5 @@ class StylusButtonReaderTest {
         buttonState: Int,
         toolType: Int = MotionEvent.TOOL_TYPE_STYLUS,
         isLifted: Boolean = false,
-    ) = reader.read(action, buttonState, toolType, isLifted)
+    ) = reader.read(action, buttonState, toolType, isLifted, x, 20f, timeMs)
 }

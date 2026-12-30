@@ -174,8 +174,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   axis, y from the top. So it scrolls and zooms with them, may lie over two pages of different widths,
   and follows the page under its center when the list changes. It belongs to the session, in memory
   only. `RulerLayer` draws it over the dry layer and takes the fingers that land on it; for the
-  pages, those are ignored pointers. While the stylus is down, even if it only rests on the ruler,
-  the fingers move neither the ruler nor the pages, and must land again: one may be the palm.
+  pages, those are ignored pointers. While the stylus is down, even where it draws nothing (under the
+  ruler, on a read-only page, beside the pages), the fingers move neither the ruler nor the pages, and
+  must land again: one may be the palm.
 - **Strokes and the ruler** (`RulerGuide`): it gives each point its place before the recorder, one for
   one and without allocating, and does the same to the predicted points from a copy of its state. The
   side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
@@ -258,8 +259,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   (held, or pressed once, as the setting says), else the lasso while strokes are selected, else the
   one chosen in the toolbar (`EditorSession.tool`). `StylusButtonReader`
   reads the buttons in every event of the stylus, so a missed press or release is found at the next
-  one. Hover events are not believed while the button events of the stylus say otherwise: Compose
-  sends old ones again when the layout changes. A gesture
+  one. Compose sends old hover events again when the layout changes, so once the stylus sent button
+  events, a hover event counts only if it comes back in range, or moved well after them. A gesture
   keeps its tool until pen up. The toolbar shows `ToolSwitch.tool`, which only changes with the tool.
 - **After the lasso button**: the selection can still be changed without the button. A gesture outside
   it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
