@@ -16,6 +16,9 @@ import androidx.input.motionprediction.MotionEventPredictor
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.StrokeTool
 
+/** A lifted stylus that is still near hovers well before. */
+private const val AWAY_AFTER_MS = 500L
+
 /**
  * Turns the events of the stylus into strokes: wet ones on screen, drawn by ink in the front
  * buffer, then finished ones in the [EditorSession].
@@ -44,6 +47,8 @@ class StylusWriter(
     private val eraser = StylusEraser(parent, session)
     private val lasso = StylusLasso(parent, session, isCovered)
     private val tools = session.tools
+    private val buttons = StylusButtonReader(tools)
+    private val leaveIfAway = Runnable { if (buttons.mayBeAway) buttons.leave() }
 
     /** See [Landing.STROKE_UNLESS_TAP]. */
     private var ignoresTap = false
@@ -100,7 +105,8 @@ class StylusWriter(
         lasso.cancel()
         lasso.cancelPreparation()
         followEnd(isInterrupted = true)
-        tools.leave()
+        parent.removeCallbacks(leaveIfAway)
+        buttons.leave()
     }
 
     /** Draws what follows the stylus, over the pages. */
@@ -156,22 +162,17 @@ class StylusWriter(
     /** To call with the events that are not touches: a button is pressed, or the stylus hovers. */
     fun onGenericMotionEvent(event: MotionEvent) = readButtons(event)
 
-    /** The state is in every event of the stylus: a press or a release that was missed is found. */
     private fun readButtons(event: MotionEvent) {
-        // The one that Compose makes knows nothing of the buttons.
-        if (event.actionMasked == MotionEvent.ACTION_CANCEL) return
+        val action = event.actionMasked
+        val isUp = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
         for (index in 0 until event.pointerCount) {
-            val toolType = event.getToolType(index)
-            // The fingers say nothing about the buttons.
-            if (!StylusButtons.isStylus(toolType)) continue
-            if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
-                tools.leave()
-            } else {
-                tools.updateButtons(
-                    eraser = StylusButtons.holdsEraser(event.buttonState, toolType),
-                    lasso = StylusButtons.holdsLasso(event.buttonState),
-                )
+            val isLifted = isUp && index == event.actionIndex
+            val wasLifted = buttons.mayBeAway
+            if (!buttons.read(action, event.buttonState, event.getToolType(index), isLifted)) {
+                continue
             }
+            if (wasLifted) parent.removeCallbacks(leaveIfAway)
+            if (buttons.mayBeAway) parent.postDelayed(leaveIfAway, AWAY_AFTER_MS)
             return
         }
     }
@@ -225,17 +226,19 @@ class StylusWriter(
     }
 
     private fun start(event: MotionEvent, index: Int) {
-        val isOnSelection = lasso.isOnSelection(event.getX(index), event.getY(index))
-        val landing = session.land(isOnSelection)
+        val landing = session.land(lasso.isOnSelection(event.getX(index), event.getY(index)))
         ignoresTap = landing == Landing.STROKE_UNLESS_TAP
+        if (landing == Landing.NOTHING) {
+            onLand?.invoke()
+            return
+        }
         val tool = tools.tool.value
-        when {
-            landing == Landing.NOTHING -> onLand?.invoke()
-            tool == Tool.ERASER -> {
+        when (tool) {
+            Tool.ERASER -> {
                 onLand?.invoke()
                 startErasing(event, index)
             }
-            tool == Tool.LASSO -> {
+            Tool.LASSO -> {
                 onLand?.invoke()
                 if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
             }
