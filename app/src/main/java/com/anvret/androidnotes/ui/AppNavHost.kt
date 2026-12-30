@@ -10,6 +10,8 @@ import com.anvret.androidnotes.AppContainer
 import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
+import com.anvret.androidnotes.ui.settings.SettingsScreen
+import com.anvret.androidnotes.ui.settings.SettingsViewModel
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -17,6 +19,8 @@ import kotlinx.serialization.Serializable
 
 /** [notebookId] is the text of a UUID: routes only carry simple types. */
 @Serializable data class NotebookRoute(val notebookId: String)
+
+@Serializable data object SettingsRoute
 
 /** The screens of the app. The only place that knows both the routes and the [container]. */
 @Composable
@@ -30,15 +34,27 @@ fun AppNavHost(container: AppContainer) {
     NavHost(navController, startDestination = LibraryRoute) {
         composable<LibraryRoute> {
             LibraryScreen(
-                viewModel = viewModel { LibraryViewModel(container.notebookRepository) },
+                viewModel =
+                    viewModel {
+                        LibraryViewModel(container.notebookRepository, container.settingsRepository)
+                    },
                 onOpenNotebook = { id ->
                     navController.navigate(NotebookRoute(id.toString())) { launchSingleTop = true }
+                },
+                onOpenSettings = {
+                    navController.navigate(SettingsRoute) { launchSingleTop = true }
                 },
             )
         }
         composable<NotebookRoute> { entry ->
             NotebookScreen(
                 notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId),
+                onBack = backToLibrary,
+            )
+        }
+        composable<SettingsRoute> {
+            SettingsScreen(
+                viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
                 onBack = backToLibrary,
             )
         }
