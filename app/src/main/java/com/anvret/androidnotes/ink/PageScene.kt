@@ -122,6 +122,9 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
     var parts: SelectionParts<B>? = null
         private set
 
+    /** Those just before [parts], to mark the same strokes until the new ones are drawn. */
+    private var previous: SelectionParts<B>? = null
+
     /** The parts on screen, during a move. Older than [parts] if other strokes changed since. */
     private var shown: SelectionParts<B>? = null
 
@@ -162,9 +165,18 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
         if (selected != null && current?.source === selected.lifted) {
             // The strokes are back to what their tiles show.
             if (!selected.isMoving) current.live.forget()
+            // They do not follow the next change.
+            if (selected.isMoving || current.strokes.preview.isDrawn) previous = null
             return
         }
         current?.live?.cancel()
+        val position = current?.source?.position
+        val isSame =
+            selected != null &&
+                !selected.isMoving &&
+                position != null &&
+                (position === selected.madeFrom || position === selected.lifted.position)
+        if (!isSame) previous = null else if (current.strokes.preview.isDrawn) previous = current
         parts = selected?.let { SelectionParts(area, pixelsPerMm, it) }
     }
 
@@ -209,8 +221,11 @@ class PageScene<B : Any>(private val area: MmBox, ink: PageInk, private var pixe
         val parts = parts
         if (selected == null || parts == null) return null
         val isPage = view.layers[0].ink === page && !selected.isMoving
-        if (isPage) return parts.strokesLayer()
-        return if (view.parts === parts) view.layers.last() else null
+        if (isPage) return (previous ?: parts).strokesLayer()
+        val isMarked =
+            view.parts === parts ||
+                (view.parts != null && view.parts.source.position === previous?.source?.position)
+        return if (isMarked) view.layers.last() else null
     }
 
     /** The strokes added since [view], to draw over it at once. Not those that replace others. */

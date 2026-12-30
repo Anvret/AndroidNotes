@@ -92,6 +92,50 @@ class PageSceneTest {
     }
 
     @Test
+    fun `the strokes stay marked after a turn and a new color`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        val before = checkNotNull(scene.parts)
+        session.selection.turnBy(90.0)
+        frame()
+        session.selection.finishMove()
+        frame()
+        assertSame("the page is late", before.strokes, mark()?.ink)
+        draw(scene.page)
+        frame()
+        assertSame("the new strokes are late", before.strokes, mark()?.ink)
+        frame(drawn = true)
+        frame()
+        val turned = checkNotNull(scene.parts)
+        assertSame(turned.strokes, mark()?.ink)
+
+        session.selection.recolor(0xFFFF0000.toInt())
+        frame()
+        draw(scene.page)
+        frame()
+        assertSame(turned.strokes, mark()?.ink)
+        // They would not follow a move.
+        session.selection.moveTo(5_000, 0)
+        frame()
+        session.selection.cancelMove()
+        frame()
+        assertSame(scene.parts?.strokes, mark()?.ink)
+    }
+
+    @Test
+    fun `hundreds of pasted strokes show once, when the page is ready`() {
+        frame(drawn = true)
+        select(a)
+        session.selection.copy()
+        val many = List(300) { ink.strokes.first().stroke }
+        checkNotNull(session.ink.add(page.id, many))
+        val waiting = frame()
+        assertTrue(waiting.containsAll(setOf(a at 0, b at 0)))
+        assertEquals(302, frame(drawn = true).size)
+    }
+
+    @Test
     fun `a picture drawn during a resize is used until the page is ready`() {
         frame(drawn = true)
         select(a)

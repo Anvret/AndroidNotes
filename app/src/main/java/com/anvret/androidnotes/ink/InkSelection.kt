@@ -176,7 +176,16 @@ class InkSelection(private val ink: NotebookInk) {
         turn: SelectionTurn,
     ) {
         val pageInk = checkNotNull(ink.pageInk(selected.pageId))
-        set(selectionOf(selected.pageId, selected.pageSize, changed, pageInk, turn = turn))
+        set(
+            selectionOf(
+                selected.pageId,
+                selected.pageSize,
+                changed,
+                pageInk,
+                turn = turn,
+                madeFrom = selected.lifted.position,
+            ),
+        )
     }
 
     /** Returns null, without a selection any more, if the strokes could not be changed. */
