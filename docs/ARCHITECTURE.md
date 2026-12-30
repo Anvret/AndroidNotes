@@ -137,6 +137,7 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 - One history per open notebook, 200 edits, in memory only: it is cleared when the notebook closes.
 - Undoing an edit on a page that is off screen scrolls to it.
 - A lasso selection moves inside its page; copy / paste takes strokes to another page.
+- The strokes a lasso action creates take the `orderKey` of the strokes they replace.
 
 ## Modules and layers
 
