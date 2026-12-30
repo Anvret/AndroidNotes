@@ -1,0 +1,366 @@
+package com.anvret.androidnotes.data.strokes
+
+import com.anvret.androidnotes.data.DeletionChange
+import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.proto.JournalRecord
+import com.anvret.androidnotes.data.proto.PageFile
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokePoints
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.CRC32
+import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class JournalStrokeRepositoryTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val directory by lazy { File(folder.root, PAGE.notebookId.toString()) }
+    private val pageFile by lazy { File(directory, "${PAGE.id}.pb") }
+    private val journalFile by lazy { File(directory, "${PAGE.id}.journal") }
+    private val corruptFile by lazy { File(directory, "${PAGE.id}.journal.corrupt") }
+
+    @Test
+    fun `edits are on disk without waiting and survive a restart`() = runTest {
+        val repository = repository()
+        val deleted = stroke(0).withDeletedAt(2_000, now = 2_000)
+
+        repository.save(PAGE, add(0))
+        repository.save(PAGE, StrokeEdit(listOf(stroke(1)), listOf(DeletionChange(deleted))))
+        assertFalse(journalFile.exists())
+        runCurrent()
+
+        assertEquals(PageStrokes(listOf(deleted, stroke(1))), reload())
+        assertEquals(2, decodeJournal(journalFile.readBytes()).edits.size)
+        assertEquals(0, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `a page without ink is empty and creates no file`() = runTest {
+        val repository = repository()
+
+        repository.save(PAGE, StrokeEdit())
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertEquals(PageStrokes(emptyList()), repository.load(PAGE))
+        assertFalse(directory.exists())
+    }
+
+    @Test
+    fun `compaction moves the journal into the page file`() = runTest {
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        repository.save(PAGE, add(1))
+
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertEquals(listOf(pageFile.name), directory.list()?.toList())
+        repository.save(PAGE, add(2))
+        runCurrent()
+        assertEquals(PageStrokes(strokes(0..2)), reload())
+    }
+
+    @Test
+    fun `a journal over 1 MB is compacted`() = runTest {
+        val random = Random(4)
+        val values = IntArray(100_000) { random.nextInt() }
+        val big = stroke(0, points = StrokePoints(values, values, values))
+        val repository = repository()
+
+        repository.save(PAGE, StrokeEdit(added = listOf(big)))
+        runCurrent()
+
+        assertFalse(journalFile.exists())
+        assertEquals(PageStrokes(listOf(big)), reload())
+    }
+
+    @Test
+    fun `a crash at any step of a compaction loses nothing`() = runTest {
+        // Write the temporary file, rename it, delete the journal.
+        for (crashAt in 0..2) {
+            for (writtenPart in listOf(0.0, 0.5, 1.0)) {
+                directory.deleteRecursively()
+                val files = FailingFileLayer()
+                val repository = repository(files)
+                repository.save(PAGE, add(0))
+                repository.compact(PAGE)
+                runCurrent()
+                repository.save(PAGE, add(1))
+                val deleted = stroke(0).withDeletedAt(2_000, now = 2_000)
+                repository.save(PAGE, StrokeEdit(deletionChanges = listOf(DeletionChange(deleted))))
+                runCurrent()
+                val expected = PageStrokes(listOf(deleted, stroke(1)))
+                val start = files.operations
+                files.failure = { if (it - start >= crashAt) writtenPart else null }
+
+                repository.compact(PAGE)
+                runCurrent()
+
+                assertTrue(files.operations > start + crashAt)
+                val restarted = repository()
+                assertEquals("crash at $crashAt", expected, restarted.load(PAGE))
+                restarted.compact(PAGE)
+                runCurrent()
+                assertEquals(expected, reload())
+                assertEquals(listOf(pageFile.name), directory.list()?.toList())
+            }
+        }
+    }
+
+    @Test
+    fun `an incomplete last record is dropped and the next edits are kept`() = runTest {
+        writeJournal(encodeRecords(listOf(add(0), add(1))).dropLast(1).toByteArray())
+        val repository = repository()
+
+        assertEquals(PageStrokes(strokes(0..0)), repository.load(PAGE))
+        repository.save(PAGE, add(2))
+        runCurrent()
+
+        assertEquals(PageStrokes(listOf(stroke(0), stroke(2))), reload())
+        assertFalse(corruptFile.exists())
+    }
+
+    @Test
+    fun `a corrupted journal is copied before the next edit cuts it`() = runTest {
+        val damaged = writeCorruptedJournal()
+        val repository = repository()
+
+        assertEquals(PageStrokes(strokes(0..0)), repository.load(PAGE))
+        repository.save(PAGE, add(2))
+        runCurrent()
+
+        assertEquals(PageStrokes(listOf(stroke(0), stroke(2))), reload())
+        assertArrayEquals(damaged, corruptFile.readBytes())
+    }
+
+    @Test
+    fun `a corrupted journal is copied before a compaction, next to an older copy`() = runTest {
+        val damaged = writeCorruptedJournal()
+        corruptFile.writeBytes(byteArrayOf(1))
+
+        repository().compact(PAGE)
+        runCurrent()
+
+        assertFalse(journalFile.exists())
+        assertEquals(PageStrokes(strokes(0..0)), reload())
+        assertArrayEquals(byteArrayOf(1), corruptFile.readBytes())
+        assertArrayEquals(damaged, File("${corruptFile.path}2").readBytes())
+    }
+
+    @Test
+    fun `a journal damaged after it was read is copied before a compaction`() = runTest {
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        repository.save(PAGE, add(1))
+        runCurrent()
+        val damaged = journalFile.readBytes().also { it[it.size - 1]++ }
+        journalFile.writeBytes(damaged)
+
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertEquals(PageStrokes(strokes(0..0)), reload())
+        assertArrayEquals(damaged, corruptFile.readBytes())
+    }
+
+    @Test
+    fun `an unreadable page file is read-only and never overwritten`() = runTest {
+        assertNeverOverwritten(byteArrayOf(1, 2, 3), ReadOnlyReason.UNREADABLE)
+    }
+
+    @Test
+    fun `a page file from a newer version is read-only and never overwritten`() = runTest {
+        val newer = PageFile.ADAPTER.decode(encodePageFile(PAGE.id, strokes(0..1)))
+        assertNeverOverwritten(
+            newer.copy(schema_version = SCHEMA_VERSION + 1).encode(),
+            ReadOnlyReason.NEWER_VERSION,
+        )
+    }
+
+    @Test
+    fun `a journal record from a newer version makes the page read-only`() = runTest {
+        val newer = JournalRecord(schema_version = SCHEMA_VERSION + 1).encode()
+        val crc = CRC32().apply { update(newer) }.value.toInt()
+        val header = ByteBuffer.allocate(8).putInt(newer.size).putInt(crc).array()
+        val journal = encodeRecords(listOf(add(0))) + header + newer
+        writeJournal(journal)
+        val repository = repository()
+
+        assertEquals(
+            PageStrokes(strokes(0..0), ReadOnlyReason.NEWER_VERSION),
+            repository.load(PAGE),
+        )
+        repository.save(PAGE, add(1))
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertArrayEquals(journal, journalFile.readBytes())
+        assertFalse(corruptFile.exists())
+        assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+    }
+
+    @Test
+    fun `edits wait in memory while the disk is full, then are saved`() = runTest {
+        // Whatever part of the records is written before the failure.
+        for (writtenPart in listOf(0.0, 0.3, 0.7, 1.0)) {
+            directory.deleteRecursively()
+            val files = FailingFileLayer()
+            val repository = repository(files)
+            repository.save(PAGE, add(0))
+            runCurrent()
+
+            files.failure = { writtenPart }
+            repository.save(PAGE, add(1))
+            repository.save(PAGE, add(2))
+            runCurrent()
+            repository.compact(PAGE)
+            advanceTimeBy(10_000)
+
+            assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+            assertEquals(PageStrokes(strokes(0..2)), repository.load(PAGE))
+
+            files.failure = { null }
+            advanceTimeBy(2_000)
+
+            assertEquals(emptySet<UUID>(), repository.unsavedPages.value)
+            assertEquals(PageStrokes(strokes(0..2)), reload())
+            assertEquals(3, decodeJournal(journalFile.readBytes()).edits.size)
+        }
+    }
+
+    @Test
+    fun `a page that cannot be written does not block the others`() = runTest {
+        val other = PAGE.copy(id = UUID(1, 1))
+        directory.mkdirs()
+        pageFile.writeBytes(byteArrayOf(1))
+        val repository = repository()
+
+        repository.save(PAGE, add(0))
+        repository.save(other, add(1))
+        runCurrent()
+
+        assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+        assertEquals(PageStrokes(strokes(1..1)), reload(other))
+    }
+
+    @Test
+    fun `appends and compactions of a page never overlap`() = runBlocking {
+        val count = 60
+        val files = OverlapDetector(expectedEdits = count)
+        val repository = JournalStrokeRepository(folder.root, Dispatchers.IO, files)
+
+        repeat(count) {
+            repository.save(PAGE, add(it))
+            repository.compact(PAGE)
+            if (it % 10 == 0) repository.load(PAGE)
+        }
+        withTimeout(30_000) { files.allAppended.await() }
+
+        assertEquals(PageStrokes(strokes(0 until count)), repository.load(PAGE))
+        assertEquals(1, files.maxActive.get())
+    }
+
+    private fun TestScope.repository(files: FileLayer = DiskFileLayer) =
+        JournalStrokeRepository(
+            folder.root,
+            StandardTestDispatcher(testScheduler),
+            files,
+            // Cancelled at the end of the test, or a page that is never saved would retry forever.
+            backgroundScope,
+        )
+
+    /** Reads the page as the app does after a restart. */
+    private suspend fun TestScope.reload(page: Page = PAGE): PageStrokes = repository().load(page)
+
+    private suspend fun TestScope.assertNeverOverwritten(bytes: ByteArray, reason: ReadOnlyReason) {
+        writeJournal(encodeRecords(listOf(add(2))))
+        pageFile.writeBytes(bytes)
+        val repository = repository()
+
+        assertEquals(PageStrokes(strokes(2..2), reason), repository.load(PAGE))
+        // Alone first: a compaction does not start after an edit that cannot be written.
+        repository.compact(PAGE)
+        runCurrent()
+        repository.save(PAGE, add(3))
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertArrayEquals(bytes, pageFile.readBytes())
+        assertEquals(1, decodeJournal(journalFile.readBytes()).edits.size)
+        assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+    }
+
+    private fun writeJournal(bytes: ByteArray) {
+        directory.mkdirs()
+        journalFile.writeBytes(bytes)
+    }
+
+    /** Writes three edits, the second of which is damaged. */
+    private fun writeCorruptedJournal(): ByteArray {
+        val bytes = encodeRecords(listOf(add(0), add(1), add(2)))
+        bytes[encodeRecords(listOf(add(0), add(1))).size - 1]++
+        writeJournal(bytes)
+        assertNotNull(decodeJournal(bytes).takeIf { it.isCorrupted })
+        return bytes
+    }
+
+    private fun add(number: Int) = StrokeEdit(added = listOf(stroke(number)))
+
+    private fun strokes(numbers: IntRange): List<Stroke> = numbers.map { stroke(it) }
+
+    /** Counts the operations that run at the same time. */
+    private class OverlapDetector(private val expectedEdits: Int) : FileLayer {
+        private val active = AtomicInteger()
+        private val appended = AtomicInteger()
+        val maxActive = AtomicInteger()
+        val allAppended = CompletableDeferred<Unit>()
+
+        override fun read(file: File) = track { DiskFileLayer.read(file) }
+
+        override fun write(file: File, bytes: ByteArray) = track {
+            DiskFileLayer.write(file, bytes)
+        }
+
+        override fun append(file: File, offset: Long, bytes: ByteArray) = track {
+            DiskFileLayer.append(file, offset, bytes)
+            val count = appended.addAndGet(decodeJournal(bytes).edits.size)
+            if (count == expectedEdits) allAppended.complete(Unit)
+        }
+
+        override fun replace(source: File, target: File) = track {
+            DiskFileLayer.replace(source, target)
+        }
+
+        override fun delete(file: File) = track { DiskFileLayer.delete(file) }
+
+        private fun <T> track(operation: () -> T): T {
+            val now = active.incrementAndGet()
+            maxActive.accumulateAndGet(now, ::maxOf)
+            Thread.sleep(1)
+            return operation().also { active.decrementAndGet() }
+        }
+    }
+}
