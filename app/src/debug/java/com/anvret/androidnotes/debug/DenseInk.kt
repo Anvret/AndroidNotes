@@ -24,6 +24,9 @@ private const val SEED = 28
 
 /** The first page is full: it is one of those read when the notebook opens. */
 private const val FULL_PAGE_EVERY = 5
+
+/** Full pages in a row, for a fast scroll: 5 of them once blanked the screen (ADR 0003). */
+internal val FULL_PAGE_RUN = 50..55
 internal const val FULL_PAGE_STROKES = 2_000
 internal val OTHER_PAGE_STROKES = 300..900
 
@@ -57,7 +60,7 @@ internal class DensePage(index: Int) {
     val orientation: PageOrientation = paper.second
     val background: PageBackground = PageBackground.entries[index % PageBackground.entries.size]
     val strokeCount: Int =
-        if (index % FULL_PAGE_EVERY == 0) FULL_PAGE_STROKES
+        if (index % FULL_PAGE_EVERY == 0 || index in FULL_PAGE_RUN) FULL_PAGE_STROKES
         else OTHER_PAGE_STROKES.random(Random(seed(index)))
 
     companion object {

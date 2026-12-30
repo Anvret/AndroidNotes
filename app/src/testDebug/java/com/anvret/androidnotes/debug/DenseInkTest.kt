@@ -22,7 +22,9 @@ class DenseInkTest {
         val pages = List(100) { DensePage(it) }
 
         val (full, others) = pages.partition { it.strokeCount == FULL_PAGE_STROKES }
-        assertEquals(20, full.size)
+        assertEquals(24, full.size)
+        assertTrue(FULL_PAGE_RUN.count() >= 5)
+        assertTrue(FULL_PAGE_RUN.all { pages[it].strokeCount == FULL_PAGE_STROKES })
         assertEquals(FULL_PAGE_STROKES, pages.first().strokeCount)
         assertTrue(others.all { it.strokeCount in OTHER_PAGE_STROKES })
         assertEquals(PageFormat.entries.toSet(), pages.map { it.format }.toSet())
