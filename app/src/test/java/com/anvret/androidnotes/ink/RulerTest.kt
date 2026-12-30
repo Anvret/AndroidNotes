@@ -160,6 +160,23 @@ class RulerTest {
     }
 
     @Test
+    fun `made longer than the pages, it does not jump at the next move`() {
+        show(length = 100.0)
+        ruler.moveTo(100.0, 100.0)
+        land(1, 145.0, 100.0)
+        drag(1, 245.0, 100.0)
+        gesture.lift(1)
+        assertPlace(150.0, 100.0)
+
+        land(1, 100.0, 100.0)
+        drag(1, 98.0, 101.0)
+        assertPlace(148.0, 101.0)
+        // It can only come back.
+        drag(1, 120.0, 101.0)
+        assertPlace(148.0, 101.0)
+    }
+
+    @Test
     fun `two fingers turn it, and a slow turn leaves a snapped angle`() {
         show(length = 100.0)
         land(1, -20.0, 100.0)

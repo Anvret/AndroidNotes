@@ -103,6 +103,16 @@ class Ruler {
         centerYMm = yMm.coerceIn(0.0, areaHeightMm)
     }
 
+    /**
+     * Like [moveTo], for a finger. A longer ruler can have its center outside the area: it then
+     * stays there, or comes closer, instead of jumping back.
+     */
+    fun dragTo(xMm: Double, yMm: Double) {
+        val halfWidthMm = areaWidthMm / 2
+        centerXMm = xMm.coerceIn(minOf(-halfWidthMm, centerXMm), maxOf(halfWidthMm, centerXMm))
+        centerYMm = yMm.coerceIn(minOf(0.0, centerYMm), maxOf(areaHeightMm, centerYMm))
+    }
+
     /** Turns around the center. Close to a multiple of 45°, the ruler takes that angle. */
     fun turnTo(freeDegrees: Double) {
         val nearest = round(freeDegrees / SNAP_STEP_DEGREES) * SNAP_STEP_DEGREES
@@ -118,7 +128,7 @@ class Ruler {
         val length = clampLength(newLengthMm)
         val shift = side * (length - lengthMm) / 2
         lengthMm = length
-        // Not kept in the area: the other end would move.
+        // Not kept in the area, see dragTo: the other end would move.
         centerXMm += shift * directionX
         centerYMm += shift * directionY
     }
@@ -289,7 +299,7 @@ class RulerGesture(private val ruler: Ruler) {
     }
 
     private fun putHeldPointAt(xMm: Double, yMm: Double) =
-        ruler.moveTo(
+        ruler.dragTo(
             xMm - heldAlong * ruler.directionX + heldAcross * ruler.directionY,
             yMm - heldAlong * ruler.directionY - heldAcross * ruler.directionX,
         )
