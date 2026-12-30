@@ -13,9 +13,10 @@ private const val SNAP_INSIDE_MM = 1.0
  * the stroke touches the edge, not its middle, so that no ink goes under the ruler.
  * - A stroke that starts under the ruler draws nothing, even if it leaves it later.
  * - One that starts within [SNAP_MM] of a long edge, or [SNAP_INSIDE_MM] inside it, stays on the
- *   line of that edge until the pen is up, even past the ends of the ruler. If that line would
- *   start outside the page, nobody would see it: the stroke is free, or not drawn if there is no
- *   room.
+ *   line of that edge, even past the ends of the ruler, until the pen goes more than [SNAP_MM] away
+ *   from it. The other side of the line only counts past the ends: before, the ruler is there. If
+ *   that line would start outside the page, nobody would see it: the stroke is free, or not drawn
+ *   if there is no room.
  * - Any other one is free until it reaches the ruler. It then slides along that side, wherever the
  *   pen goes under or beyond it, until the pen passes the end of the side, or comes back more than
  *   [SNAP_MM] away from it. The short sides stop it too, but let go as soon as the pen comes back.
@@ -29,7 +30,7 @@ class RulerGuide {
         /** There is no ruler. */
         OFF,
         FREE,
-        /** On the line of a long edge until the end. */
+        /** On the line of a long edge, until the pen leaves it. */
         SNAPPED,
         /** Along a long side, until the pen leaves it. */
         SLIDING,
@@ -136,7 +137,7 @@ class RulerGuide {
         if (mode == Mode.FREE) hit(penAlong, penAcross)
         if (mode != Mode.FREE) isGuided = true
         when (mode) {
-            Mode.SNAPPED -> put(penAlong, side * limitAcross)
+            Mode.SNAPPED -> follow(penAlong, penAcross)
             Mode.SLIDING -> slide(penAlong, penAcross)
             Mode.SLIDING_END -> slideAlongEnd(penAlong, penAcross)
             Mode.FREE,
@@ -167,6 +168,23 @@ class RulerGuide {
         side = markedSide
         along = markedAlong
         across = markedAcross
+    }
+
+    private fun follow(penAlong: Double, penAcross: Double) {
+        val away = side * penAcross - limitAcross
+        val isPastEnd = abs(penAlong) > limitAlong
+        if (away <= SNAP_MM && (away >= -SNAP_MM || !isPastEnd)) {
+            put(penAlong, side * limitAcross)
+            return
+        }
+        mode = Mode.FREE
+        val end = if (penAlong < 0) -1 else 1
+        if (away > 0 || end * along >= limitAlong) {
+            put(penAlong, penAcross)
+        } else {
+            // First to the corner: a line straight to the pen could cut through the ruler.
+            put(end * limitAlong, side * limitAcross)
+        }
     }
 
     private fun slide(penAlong: Double, penAcross: Double) {

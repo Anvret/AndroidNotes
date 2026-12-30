@@ -36,15 +36,41 @@ class RulerGuideTest {
                     assertTrue(start(0.0, side * (EDGE + 2.9)))
                     assertPoint(0.0, side * LINE, move(0.0, side * (EDGE + 2.9)))
                     assertPoint(10.0, side * LINE, move(10.0, side * (EDGE + 1)))
-                    // Under the ruler, across it, far away, past its end.
+                    // Under the ruler, across it, still close, past its end.
                     assertPoint(20.0, side * LINE, move(20.0, 0.0))
                     assertPoint(30.0, side * LINE, move(30.0, -side * 30.0))
-                    assertPoint(20.0, side * LINE, move(20.0, side * 40.0))
-                    assertPoint(70.0, side * LINE, move(70.0, 0.0))
+                    assertPoint(20.0, side * LINE, move(20.0, side * (LINE + 2.9)))
+                    assertPoint(70.0, side * LINE, move(70.0, side * (LINE - 2.9)))
                 }
             }
             session.viewport.zoomBy(1 / zoom, 1200f, 800f)
         }
+    }
+
+    @Test
+    fun `a stroke that started on an edge leaves it when the pen goes away`() {
+        ruler.turnTo(30.0)
+        for (side in listOf(-1, 1)) {
+            start(0.0, side * (EDGE + 1))
+            assertPoint(5.0, side * LINE, move(5.0, side * (LINE + 2.9)))
+            assertPoint(6.0, side * (LINE + 3.1), move(6.0, side * (LINE + 3.1)))
+            // Free from then on, even close, but never under the ruler.
+            assertPoint(7.0, side * (LINE + 1), move(7.0, side * (LINE + 1)))
+            assertPoint(8.0, side * LINE, move(8.0, 0.0))
+        }
+    }
+
+    @Test
+    fun `past the end of the ruler, it leaves the line on both sides`() {
+        start(40.0, EDGE + 1)
+        move(45.0, EDGE + 1)
+        // Around the corner first.
+        assertPoint(END + WIDTH / 2, LINE, move(60.0, 0.0))
+        assertPoint(61.0, 0.0, move(61.0, 0.0))
+
+        start(40.0, EDGE + 1)
+        move(60.0, LINE)
+        assertPoint(61.0, 0.0, move(61.0, 0.0))
     }
 
     @Test
@@ -238,7 +264,7 @@ class RulerGuideTest {
         assertTrue(record(9.0, 0))
         assertFalse(record(3.0, 0))
         assertTrue(record(-20.0, 4))
-        assertFalse(record(30.0, 4))
+        assertFalse(record(9.0, 4))
         assertEquals(2, recorder.size)
         assertEquals(recorder.y(0), recorder.y(1))
     }
