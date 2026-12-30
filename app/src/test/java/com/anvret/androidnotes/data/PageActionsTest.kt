@@ -255,16 +255,32 @@ class PageActionsTest {
     }
 
     @Test
-    fun `an empty last page is deleted`() = runActions {
+    fun `every empty page at the end is deleted, but not the first page`() = runActions {
         val first = pages().single()
+        val second = repository.appendPage(notebook.id).after
         val last = repository.appendPage(notebook.id).after
 
-        assertEquals(last.id, repository.deleteEmptyLastPage(notebook.id)?.pageId)
+        assertEquals(
+            listOf(last.id, second.id),
+            repository.deleteEmptyLastPages(notebook.id).map { it.pageId },
+        )
 
         assertEquals(listOf(first), pages())
-        // The only page of a notebook stays.
-        assertNull(repository.deleteEmptyLastPage(notebook.id))
+        assertEquals(emptyList<PageEdit>(), repository.deleteEmptyLastPages(notebook.id))
         assertEquals(listOf(first), pages())
+    }
+
+    @Test
+    fun `the empty pages before a page with ink are kept`() = runActions {
+        val empty = repository.appendPage(notebook.id).after
+        val inked = repository.appendPage(notebook.id).after
+        strokes.save(inked, StrokeEdit(listOf(stroke(0))))
+        repository.appendPage(notebook.id)
+        repository.appendPage(notebook.id)
+
+        assertEquals(2, repository.deleteEmptyLastPages(notebook.id).size)
+
+        assertEquals(listOf(empty.id, inked.id), pageIds().drop(1))
     }
 
     @Test
@@ -275,9 +291,9 @@ class PageActionsTest {
             strokes.save(last, StrokeEdit(listOf(stroke(0))))
         }
 
-        assertNull(repository.deleteEmptyLastPage(notebook.id))
+        assertEquals(emptyList<PageEdit>(), repository.deleteEmptyLastPages(notebook.id))
         assertEquals(last.id, pageIds().last())
-        assertNull(repository.deleteEmptyLastPage(notebook.id))
+        assertEquals(emptyList<PageEdit>(), repository.deleteEmptyLastPages(notebook.id))
         assertEquals(last.id, pageIds().last())
     }
 
@@ -372,7 +388,7 @@ class PageActionsTest {
 
         for (action in actionsOn(page.id)) assertRefused(Reason.NOTEBOOK_MISSING, action)
         assertRefused(Reason.NOTEBOOK_MISSING) { repository.appendPage(notebook.id) }
-        assertRefused(Reason.NOTEBOOK_MISSING) { repository.deleteEmptyLastPage(notebook.id) }
+        assertRefused(Reason.NOTEBOOK_MISSING) { repository.deleteEmptyLastPages(notebook.id) }
         assertRefused(Reason.NOTEBOOK_MISSING) { repository.applyPageEdit(edit.reversed()) }
         assertRefused(Reason.NOTEBOOK_MISSING) { repository.appendPage(UUID.randomUUID()) }
 

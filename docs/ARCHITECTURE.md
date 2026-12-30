@@ -57,7 +57,7 @@ export use them directly (PDF points = mm × 72 / 25.4).
 - The Room schema of each version is exported to `app/schemas/` and committed.
 - Page extension (after v1) will add a column; nothing to prepare now.
 - A page **has received ink** when its page file or journal exists. This one rule decides whether
-  the format can still change and whether an empty last page is removed. There is no flag to keep
+  the format can still change and which empty pages at the end are removed. There is no flag to keep
   in step.
 
 **Page file** (`PageFile` protobuf): `schemaVersion`, `pageId`, `strokes`. A stroke has:
@@ -107,7 +107,7 @@ cache/export/                       PDFs being shared
 
 ## Ink pipeline
 
-Engine: ADR 0003 (proposed until the prototype passes).
+Engine: ADR 0003.
 
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
@@ -117,20 +117,25 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
    covering the viewport.
-2. Pen down picks the page under the tip. The stroke belongs to that page until pen up, and is
-   clipped to its edges.
+2. Pen down picks the page under the tip. The stroke belongs to that page until pen up. While wet it
+   may cross the page edge or the toolbar (no `maskPath`); dry, it is clipped to its page.
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
-4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
+4. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
+   the dry layer and leaves the wet layer **in the same frame**.
 5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
    thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
 
 - **Predicted points** are only displayed, never stored.
-- **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
-  recorded again only when its content changes. Scroll and zoom only change the transform.
+- **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
+  tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
+  worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
+  is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
+  directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
+  `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
   The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
 - **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths
-  until ADR 0003 is accepted.
+  until the ink engine of ADR 0003 is built.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
   size, from the density the screen reports. It is kept by the session, so a rotation keeps the
   place. When the page list changes, the page being read stays where it is on screen.
@@ -207,9 +212,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
   screen, because the bar may have changed size in between. The bar then keeps its left edge as far
   as it fits in the window.
-- `OpenNotebooks` removes the empty last page of a notebook when its `NotebookViewModel` is cleared,
-  in a scope of the application. If the app is killed first, the page stays until the notebook is
-  left again. Opening a notebook waits for this removal.
+- `OpenNotebooks` removes the empty pages at the end of a notebook (never its first page) when its
+  `NotebookViewModel` is cleared, in a scope of the application. If the app is killed first, the
+  pages stay until the notebook is left again. Opening a notebook waits for this removal.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
 - The thumbnail view of the pages (`PageOverview`) is a panel over the notebook, open while
@@ -250,5 +255,4 @@ block it either:
 
 ## Not decided yet
 
-- Ink engine confirmation: the prototype of ADR 0003.
 - After v1: PDF import (`PdfRenderer` or PDFium), backup format.

@@ -7,8 +7,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Knows which notebooks are on screen, and removes the empty last page of those that are left. The
- * work runs in [scope], which must outlive the screens. Main thread only.
+ * Knows which notebooks are on screen, and removes the empty pages at the end of those that are
+ * left. The work runs in [scope], which must outlive the screens. Main thread only.
  */
 class OpenNotebooks(
     private val repository: NotebookRepository,
@@ -37,9 +37,9 @@ class OpenNotebooks(
         openCounts.remove(notebookId)
         cleanups[notebookId] = scope.launch {
             try {
-                repository.deleteEmptyLastPage(notebookId)
+                repository.deleteEmptyLastPages(notebookId)
             } catch (_: IOException) {
-                // The page stays until the notebook is left again.
+                // The pages left stay until the notebook is left again.
             }
         }
     }
