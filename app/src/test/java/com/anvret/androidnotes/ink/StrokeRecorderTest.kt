@@ -75,13 +75,22 @@ class StrokeRecorderTest {
     }
 
     @Test
-    fun `the extent is the longest side on screen`() {
-        assertEquals(0f, recorder.extentPx())
+    fun `a tap is short and in place`() {
         add(110f, 60f, 5_000)
-        assertEquals(0f, recorder.extentPx())
-        add(115f, 40f, 5_004)
-        add(108f, 45f, 5_008)
-        assertEquals(20f, recorder.extentPx(), 0.02f)
+        assertTrue(recorder.isTap(slopPx = 5f, timeMs = 200))
+        add(112f, 57f, 5_200)
+        assertTrue(recorder.isTap(slopPx = 5f, timeMs = 200))
+        assertFalse("too large", recorder.isTap(slopPx = 2.5f, timeMs = 200))
+        add(112f, 57f, 5_201)
+        assertFalse("too long", recorder.isTap(slopPx = 5f, timeMs = 200))
+    }
+
+    @Test
+    fun `a stroke that comes back to its start is no tap`() {
+        add(110f, 60f, 5_000)
+        add(110f, 40f, 5_010)
+        add(110f, 60f, 5_020)
+        assertFalse(recorder.isTap(slopPx = 5f, timeMs = 200))
     }
 
     private fun assertPoint(x: Int, y: Int, t: Int, points: StrokePoints) {

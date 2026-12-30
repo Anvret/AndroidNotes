@@ -16,6 +16,9 @@ import androidx.input.motionprediction.MotionEventPredictor
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.StrokeTool
 
+/** A shorter gesture that stays in place is a tap. */
+private const val TAP_MS = 200
+
 /** A lifted stylus that is still near hovers well before. */
 private const val AWAY_AFTER_MS = 500L
 
@@ -50,9 +53,9 @@ class StylusWriter(
     private val buttons = StylusButtonReader(tools)
     private val leaveIfAway = Runnable { if (buttons.mayBeAway) buttons.leave() }
 
-    /** See [Landing.STROKE_UNLESS_TAP]. */
+    /** See [Landing.TOOL_UNLESS_TAP]. */
     private var ignoresTap = false
-    private val tapSlop = parent.resources.getDimension(R.dimen.lasso_tap_slop)
+    private val tapSlop = parent.resources.getDimension(R.dimen.selection_drop_tap_slop)
 
     /** Asked too early when the palm was there first: Android then only takes it from a move. */
     private var needsUnbufferedDispatch = false
@@ -226,12 +229,12 @@ class StylusWriter(
     }
 
     private fun start(event: MotionEvent, index: Int) {
-        val landing = session.land(lasso.isOnSelection(event.getX(index), event.getY(index)))
-        ignoresTap = landing == Landing.STROKE_UNLESS_TAP
-        if (landing == Landing.NOTHING) {
-            onLand?.invoke()
-            return
-        }
+        val landing =
+            session.land(
+                lasso.isOnSelection(event.getX(index), event.getY(index)),
+                lasso.isSelectionVisible,
+            )
+        ignoresTap = landing == Landing.TOOL_UNLESS_TAP
         val tool = tools.tool.value
         when (tool) {
             Tool.ERASER -> {
@@ -293,7 +296,7 @@ class StylusWriter(
         val page = session.pages.getOrNull(pageIndex)
         // It can still go on to another page.
         if (page != null && session.ink.target(page) == null) onReadOnlyPage?.invoke()
-        eraser.start(event, index)
+        eraser.start(event, index, slopPx = if (ignoresTap) tapSlop else 0f)
     }
 
     private fun extend(event: MotionEvent) {
@@ -320,7 +323,7 @@ class StylusWriter(
         recordHistory(event, index)
         fillRealInputs(first)
         record(event, index)
-        if (ignoresTap && recorder.extentPx() < tapSlop) {
+        if (ignoresTap && recorder.isTap(tapSlop, TAP_MS)) {
             cancelStroke(event)
             return
         }

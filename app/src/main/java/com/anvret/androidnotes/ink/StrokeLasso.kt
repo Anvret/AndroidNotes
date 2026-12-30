@@ -81,6 +81,10 @@ class StrokeLasso(
     fun isOnSelection(xPx: Float, yPx: Float): Boolean =
         frame.update() && (frame.handleAt(xPx, yPx) != null || frame.contains(xPx, yPx))
 
+    /** Whether a part of the selection is on screen. */
+    val isSelectionVisible: Boolean
+        get() = frame.update() && frame.hasHandles
+
     /**
      * The stylus lands. Returns false if it is on a page that cannot be written on: nothing starts.
      */

@@ -68,6 +68,8 @@
     <dimen name="selection_turn_distance">32dp</dimen>
     <!-- Before the selection follows the stylus. -->
     <dimen name="selection_move_slop">3dp</dimen>
+    <!-- Outside the selection made with a button: a short gesture smaller than this only drops it. -->
+    <dimen name="selection_drop_tap_slop">3dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
     <!-- Background left open past the last page by a first swipe. -->
     <dimen name="new_page_overscroll">40dp</dimen>

@@ -32,8 +32,9 @@ class StylusEraser(private val parent: View, session: EditorSession) {
     /** See [StrokeEraser.cancelPreparation]. */
     fun cancelPreparation() = eraser.cancelPreparation()
 
-    fun start(event: MotionEvent, index: Int) {
-        eraser.start(event.getPointerId(index), event.getX(index), event.getY(index))
+    /** See [StrokeEraser.start]. */
+    fun start(event: MotionEvent, index: Int, slopPx: Float) {
+        eraser.start(event.getPointerId(index), event.getX(index), event.getY(index), slopPx)
         parent.invalidate()
     }
 

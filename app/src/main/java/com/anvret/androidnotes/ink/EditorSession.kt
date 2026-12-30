@@ -15,11 +15,8 @@ enum class Landing {
     /** What its tool does. */
     TOOL,
 
-    /** It writes, unless it turns out to be a tap: that one was only to drop the selection. */
-    STROKE_UNLESS_TAP,
-
-    /** It only dropped the selection. */
-    NOTHING,
+    /** The same, unless it turns out to be a tap: that one was only to drop the selection. */
+    TOOL_UNLESS_TAP,
 }
 
 /**
@@ -102,13 +99,14 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
      * tool of the gesture is then the one of [tools].
      *
      * @param isOnSelection whether it lands on what the selection can be grabbed by
+     * @param isSelectionVisible whether a part of the selection is on screen: nobody taps to drop
+     *   what they do not see
      */
-    fun land(isOnSelection: Boolean): Landing {
+    fun land(isOnSelection: Boolean, isSelectionVisible: Boolean): Landing {
         if (tools.isOnlyForSelection) {
             if (isOnSelection) return Landing.TOOL
             selection.clear()
-            // A tap would erase: the eraser starts with the next gesture.
-            return if (tool.strokeTool == null) Landing.NOTHING else Landing.STROKE_UNLESS_TAP
+            return if (isSelectionVisible) Landing.TOOL_UNLESS_TAP else Landing.TOOL
         }
         if (tools.tool.value != Tool.LASSO) selection.clear()
         return Landing.TOOL

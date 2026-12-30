@@ -268,26 +268,31 @@ class StrokeLassoTest {
         assertEquals(Tool.LASSO, session.tools.tool.value)
 
         assertTrue(lasso.isOnSelection(50f, 40f))
-        assertEquals(Landing.TOOL, session.land(isOnSelection = true))
+        assertEquals(Landing.TOOL, land(isOnSelection = true))
         drag(10f, 25f)
         assertEquals(stroke.points.movedBy(10_000, 25_000), shown().single().points)
         assertEquals(Tool.LASSO, session.tools.tool.value)
 
         assertFalse(lasso.isOnSelection(150f, 150f))
-        assertEquals(Landing.STROKE_UNLESS_TAP, session.land(isOnSelection = false))
+        assertEquals(Landing.TOOL_UNLESS_TAP, land(isOnSelection = false))
         assertNull(session.selection.selected)
         assertEquals(Tool.PEN, session.tools.tool.value)
-        assertEquals("nothing left to drop", Landing.TOOL, session.land(isOnSelection = false))
+        assertEquals("nothing left to drop", Landing.TOOL, land(isOnSelection = false))
     }
 
     @Test
-    fun `outside a selection made with a button, the eraser waits for the next gesture`() {
-        session.tool = Tool.ERASER
+    fun `without the selection on screen, nothing is taken for a tap`() {
         write(at = 40)
         selectWithButton()
-        assertEquals(Landing.NOTHING, session.land(isOnSelection = false))
+        assertTrue(lasso.isSelectionVisible)
+        // Its page is still on screen.
+        session.viewport.scrollBy(0f, 150f)
+        session.onViewportChanged()
+        assertEquals(0, session.visiblePageIndex(page.id))
+        assertFalse(lasso.isSelectionVisible)
+
+        assertEquals(Landing.TOOL, session.land(isOnSelection = false, lasso.isSelectionVisible))
         assertNull(session.selection.selected)
-        assertEquals(Tool.ERASER, session.tools.tool.value)
     }
 
     @Test
@@ -296,7 +301,7 @@ class StrokeLassoTest {
         selectWithButton()
         session.tools.updateButtons(eraser = true, lasso = false)
         assertEquals("not yet", 1, selectedIds().size)
-        assertEquals(Landing.TOOL, session.land(isOnSelection = true))
+        assertEquals(Landing.TOOL, land(isOnSelection = true))
         assertNull(session.selection.selected)
         assertEquals(Tool.ERASER, session.tools.tool.value)
     }
@@ -306,7 +311,7 @@ class StrokeLassoTest {
         write(at = 40)
         selectWithButton()
         session.tools.updateButtons(eraser = false, lasso = true)
-        assertEquals(Landing.TOOL, session.land(isOnSelection = false))
+        assertEquals(Landing.TOOL, land(isOnSelection = false))
         assertEquals(Tool.LASSO, session.tools.tool.value)
     }
 
@@ -503,10 +508,13 @@ class StrokeLassoTest {
     /** What is written at 30, 40 and 50 mm. */
     private fun select() = select(5f, 20f, 80f, 60f)
 
+    private fun land(isOnSelection: Boolean) =
+        session.land(isOnSelection, isSelectionVisible = true)
+
     /** The lasso button is pressed for a loop, then released. */
     private fun selectWithButton() {
         session.tools.updateButtons(eraser = false, lasso = true)
-        session.land(isOnSelection = false)
+        land(isOnSelection = false)
         startLoop(5f, 20f, 80f, 20f, 80f, 60f, 5f, 60f)
         session.tools.startGesture()
         lasso.lift(PEN, 5f, 60f, isCanceled = false)

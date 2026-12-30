@@ -74,6 +74,10 @@ class StylusLasso(
     /** See [StrokeLasso.isOnSelection]. */
     fun isOnSelection(xPx: Float, yPx: Float): Boolean = lasso.isOnSelection(xPx, yPx)
 
+    /** See [StrokeLasso.isSelectionVisible]. */
+    val isSelectionVisible: Boolean
+        get() = lasso.isSelectionVisible
+
     /** See [StrokeLasso.start]. */
     fun start(event: MotionEvent, index: Int): Boolean {
         val started = lasso.start(event.getPointerId(index), event.getX(index), event.getY(index))

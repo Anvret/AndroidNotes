@@ -226,12 +226,14 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
   `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
   (held, or pressed once, as the setting says), else the lasso while strokes are selected, else the
-  one chosen in the toolbar (`EditorSession.tool`). `StylusWriter` reads the buttons in every touch
-  and hover event of the stylus, so a missed press or release is found at the next one. A gesture
+  one chosen in the toolbar (`EditorSession.tool`). `StylusButtonReader`
+  reads the buttons in every event of the stylus, so a missed press or release is found at the next
+  one. Hover events are not believed while the button events of the stylus say otherwise: Compose
+  sends old ones again when the layout changes. A gesture
   keeps its tool until pen up. The toolbar shows `ToolSwitch.tool`, which only changes with the tool.
 - **After the lasso button**: the selection can still be changed without the button. A gesture outside
-  it drops it (`EditorSession.land`): with the pen or highlighter it also writes, unless it is a tap;
-  the eraser of the toolbar only starts with the next gesture.
+  it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
+  and the gesture is a tap: short and in place for the pen, in place for the eraser.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
   deleted), with any of its strokes (undo, redo), when another tool is chosen in the toolbar and when
   a gesture starts with another tool. A rotation of the
