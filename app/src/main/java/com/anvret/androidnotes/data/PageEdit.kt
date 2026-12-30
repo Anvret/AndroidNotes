@@ -10,11 +10,11 @@ import java.util.UUID
  * deleted in [before]. Undo is [NotebookRepository.applyPageEdit] with [reversed], redo is the same
  * with the edit itself, as many times as needed: the page keeps its ID.
  */
-data class PageEdit(val before: Page, val after: Page) {
-    val pageId: UUID
+data class PageEdit(val before: Page, val after: Page) : Edit {
+    override val pageId: UUID
         get() = after.id
 
-    fun reversed() = PageEdit(before = after, after = before)
+    override fun reversed() = PageEdit(before = after, after = before)
 
     /** Gives [page] the fields that this edit changes, and leaves the others as they are now. */
     internal fun applyTo(page: Page, now: Long): Page {

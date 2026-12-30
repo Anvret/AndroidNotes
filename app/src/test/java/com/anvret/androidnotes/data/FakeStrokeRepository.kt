@@ -7,10 +7,16 @@ import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Only knows which pages have ink: give it [FakeNotebookRepository.inkedPages]. */
+/**
+ * Keeps the strokes in memory. The pages with ink are apart: give it
+ * [FakeNotebookRepository.inkedPages].
+ */
 class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository {
     /** While set, every read fails with it. */
     var failure: IOException? = null
+
+    /** By page ID, in the order they were saved. */
+    val strokes = mutableMapOf<UUID, List<Stroke>>()
 
     override val unsavedPages = MutableStateFlow(emptySet<UUID>())
 
@@ -19,9 +25,20 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
         return page.id in inkedPages
     }
 
-    override suspend fun load(page: Page): PageStrokes = notFaked()
+    override suspend fun load(page: Page): PageStrokes {
+        failure?.let { throw it }
+        return PageStrokes(strokes[page.id].orEmpty())
+    }
 
-    override fun save(page: Page, edit: StrokeEdit): Unit = notFaked()
+    override fun save(page: Page, edit: StrokeEdit) {
+        val changes = edit.deletionChanges.associateBy { it.strokeId }
+        val changed =
+            strokes[page.id].orEmpty().map { stroke ->
+                val change = changes[stroke.id] ?: return@map stroke
+                stroke.copy(deletedAt = change.deletedAt, updatedAt = change.updatedAt)
+            }
+        strokes[page.id] = changed + edit.added
+    }
 
     override fun compact(page: Page): Unit = notFaked()
 
