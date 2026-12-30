@@ -57,6 +57,9 @@
     <!-- Background left open past the last page by a first swipe. -->
     <dimen name="new_page_overscroll">40dp</dimen>
 
+    <!-- Above the page counter and the invitation to create a page. -->
+    <dimen name="ink_warning_bottom">84dp</dimen>
+
     <!-- Toolbar of the notebook. -->
     <dimen name="toolbar_height">56dp</dimen>
     <dimen name="toolbar_separator_height">30dp</dimen>
