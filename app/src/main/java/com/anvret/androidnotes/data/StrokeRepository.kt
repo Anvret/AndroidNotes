@@ -27,6 +27,22 @@ interface StrokeRepository {
      * unloaded or the app goes to the background. A failure loses nothing: the journal is kept.
      */
     fun compact(page: Page)
+
+    /**
+     * Tells whether [page] has received ink, including the edits that are not on disk yet. Strokes
+     * deleted since count too.
+     *
+     * @throws java.io.IOException if its files cannot be read
+     */
+    suspend fun hasInk(page: Page): Boolean
+
+    /**
+     * Writes all the [strokes] of [page], which has never received ink. Unlike [save], returns when
+     * they are on disk, and does not retry.
+     *
+     * @throws java.io.IOException if it fails. The page must then not be used.
+     */
+    suspend fun saveNewPage(page: Page, strokes: List<Stroke>)
 }
 
 /** One undoable user action on the ink of a page. */
