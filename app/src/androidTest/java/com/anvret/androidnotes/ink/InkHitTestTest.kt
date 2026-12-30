@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.StrokeTool
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,6 +40,15 @@ class InkHitTestTest {
     }
 
     @Test
+    fun hiddenInkIsNotTouched() {
+        // Beside the page, 148 mm wide, down to 40 mm.
+        val stroke =
+            StrokeShape(testStroke(152 to 10, 152 to 40, 140 to 40, color = Color.RED, widthMm = 1))
+        assertFalse(touches(stroke, 147f, 15f, 147f, 25f, radius = 5f))
+        assertTrue(touches(stroke, 147f, 15f, 147f, 38f, radius = 5f))
+    }
+
+    @Test
     fun aDotAndTheHighlighterAreTouchedToo() {
         val dot = StrokeShape(testStroke(10 to 10, color = Color.RED))
         assertTrue(touches(dot, 11.5f, 10f, 11.5f, 10f, radius = 1f))
@@ -63,5 +73,8 @@ class InkHitTestTest {
         toX: Float,
         toY: Float,
         radius: Float,
-    ) = hitTest.touches(shape, fromX, fromY, toX, toY, radius)
+    ): Boolean {
+        val area = TipArea().apply { set(fromX, fromY, toX, toY, radius, PageSize(148f, 210f)) }
+        return hitTest.touches(shape, area)
+    }
 }

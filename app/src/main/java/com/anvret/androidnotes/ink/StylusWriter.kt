@@ -71,6 +71,11 @@ class StylusWriter(
     /** See [StrokeWriter.holdsPages]. Nor must they move under the eraser. */
     fun holdsPages(timeMs: Long): Boolean = eraser.isErasing || strokes.holdsPages(timeMs)
 
+    /** To call for each frame: gets the pages on screen ready as soon as the eraser is chosen. */
+    fun prepareEraser() {
+        if (session.tool == Tool.ERASER) eraser.prepare()
+    }
+
     /** The view goes away: the end of the gesture may never come. */
     fun stopErasing() = eraser.stop()
 

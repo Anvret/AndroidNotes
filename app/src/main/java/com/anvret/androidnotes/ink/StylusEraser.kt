@@ -6,8 +6,6 @@ import android.view.MotionEvent
 import android.view.View
 import com.anvret.androidnotes.R
 
-private const val NO_POINTER = -1
-
 /** A middle gray: it shows on light and on dark paper, and over any ink. */
 private const val CURSOR_COLOR = 0xFF808080.toInt()
 
@@ -18,7 +16,6 @@ private const val CURSOR_COLOR = 0xFF808080.toInt()
  */
 class StylusEraser(private val parent: View, session: EditorSession) {
     private val eraser = StrokeEraser(session, InkHitTest())
-    private var pointerId = NO_POINTER
     private val cursorPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -29,14 +26,16 @@ class StylusEraser(private val parent: View, session: EditorSession) {
     val isErasing: Boolean
         get() = eraser.isErasing
 
+    /** See [StrokeEraser.prepare]. */
+    fun prepare() = eraser.prepare()
+
     fun start(event: MotionEvent, index: Int) {
-        if (!eraser.start(event.getX(index), event.getY(index))) return
-        pointerId = event.getPointerId(index)
+        eraser.start(event.getPointerId(index), event.getX(index), event.getY(index))
         parent.invalidate()
     }
 
     fun extend(event: MotionEvent) {
-        val index = event.findPointerIndex(pointerId)
+        val index = event.findPointerIndex(eraser.pointerId)
         if (index < 0) return
         addHistory(event, index)
         eraser.addPoint(event.getX(index), event.getY(index))
@@ -47,17 +46,19 @@ class StylusEraser(private val parent: View, session: EditorSession) {
     /** To call when any pointer is lifted. */
     fun finish(event: MotionEvent) {
         val index = event.actionIndex
-        if (!isErasing || event.getPointerId(index) != pointerId) return
-        // Otherwise the system took the stylus for something else.
-        if (event.flags and MotionEvent.FLAG_CANCELED == 0) extend(event)
-        stop()
+        val pointerId = event.getPointerId(index)
+        if (pointerId != eraser.pointerId) return
+        // The system took the stylus for something else.
+        val isCanceled = event.flags and MotionEvent.FLAG_CANCELED != 0
+        if (!isCanceled) addHistory(event, index)
+        eraser.lift(pointerId, event.getX(index), event.getY(index), isCanceled)
+        parent.invalidate()
     }
 
     /** Ends the gesture where it is, if there is one. */
     fun stop() {
         if (!isErasing) return
         eraser.finish()
-        pointerId = NO_POINTER
         parent.invalidate()
     }
 

@@ -46,7 +46,7 @@ class StrokeEraserTest {
         val far = write(at = 60)
         assertEquals(listOf(near, far), shown())
 
-        eraser.start(50f, 40f)
+        eraser.start(PEN, 50f, 40f)
         eraser.moveTo(50f, 25f)
         assertEquals("2.5 mm of radius", listOf(near, far), shown())
         eraser.moveTo(50f, 22f)
@@ -60,7 +60,7 @@ class StrokeEraserTest {
     @Test
     fun `a fast move also erases what is between two points`() {
         val strokes = listOf(write(at = 20), write(at = 60), write(at = 100))
-        eraser.start(50f, 5f)
+        eraser.start(PEN, 50f, 5f)
         eraser.moveTo(50f, 120f)
         eraser.finish()
         assertEquals(strokes, deleted())
@@ -70,7 +70,7 @@ class StrokeEraserTest {
     fun `the points of one event are a path, not a box`() {
         val beside = write(at = 20, fromX = 10, toX = 20)
         val corner = write(at = 20, fromX = 70, toX = 90)
-        eraser.start(80f, 5f)
+        eraser.start(PEN, 80f, 5f)
         eraser.addPoint(80f, 80f)
         eraser.moveTo(12f, 80f)
         eraser.finish()
@@ -83,7 +83,7 @@ class StrokeEraserTest {
         val stroke = write(at = 20)
         setEraser(EraserSettings(size = 20_000))
         session.viewport.zoomBy(2f, 0f, 0f)
-        assertEquals(20f, eraser.apply { start(150f, 0f) }.radiusPx, 0f)
+        assertEquals(20f, eraser.apply { start(PEN, 150f, 0f) }.radiusPx, 0f)
         eraser.moveTo(100f, 2f * 9)
         assertEquals(listOf(stroke), shown())
         eraser.moveTo(100f, 2f * 11)
@@ -104,7 +104,7 @@ class StrokeEraserTest {
     fun `a gesture is one edit, undone and redone at once`() {
         val strokes = listOf(write(at = 20), write(at = 60))
         val other = write(at = 200)
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         eraser.moveTo(50f, 80f)
         eraser.finish()
@@ -121,7 +121,7 @@ class StrokeEraserTest {
     @Test
     fun `an undo asked during the gesture waits for its end, and undoes all of it`() {
         val strokes = listOf(write(at = 20), write(at = 60))
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         CoroutineScope(Dispatchers.Unconfined).launch {
             session.history.undo { applyInk(it) }
@@ -137,7 +137,7 @@ class StrokeEraserTest {
     fun `a gesture that touches nothing is no edit`() {
         write(at = 20)
         undo()
-        eraser.start(50f, 60f)
+        eraser.start(PEN, 50f, 60f)
         eraser.moveTo(60f, 60f)
         eraser.finish()
         assertTrue(session.history.state.value.canRedo)
@@ -151,7 +151,7 @@ class StrokeEraserTest {
     fun `a gesture over two pages is one edit`() {
         val first = write(at = 280)
         val second = write(pages[1], at = 10)
-        eraser.start(50f, 270f)
+        eraser.start(PEN, 50f, 270f)
         eraser.moveTo(50f, 270f + 60)
         eraser.finish()
         assertEquals(listOf(first), deleted())
@@ -168,7 +168,7 @@ class StrokeEraserTest {
     fun `an undo over two pages does nothing if one of them cannot be read`() {
         write(at = 280)
         write(pages[1], at = 10)
-        eraser.start(50f, 270f)
+        eraser.start(PEN, 50f, 270f)
         eraser.moveTo(50f, 270f + 60)
         eraser.finish()
         // Only the first one stays loaded.
@@ -186,12 +186,108 @@ class StrokeEraserTest {
     fun `ink cut by the edge of the page is not touched beside it`() {
         // The page is 210 mm wide.
         val stroke = write(at = 20, fromX = 200, toX = 260)
-        eraser.start(240f, 10f)
+        eraser.start(PEN, 240f, 10f)
         eraser.moveTo(240f, 40f)
         assertEquals(listOf(stroke), shown())
         eraser.moveTo(205f, 20f)
         eraser.finish()
         assertEquals(listOf(stroke), deleted())
+    }
+
+    @Test
+    fun `hidden ink is not touched by a path that touched the page elsewhere`() {
+        // The page is 297 mm high.
+        val stroke = writeLine(50 to 280, 50 to 330)
+        eraser.start(PEN, 100f, 290f)
+        eraser.addPoint(60f, 318f)
+        eraser.moveTo(50f, 325f)
+        assertEquals(listOf(stroke), shown())
+        eraser.addPoint(60f, 318f)
+        eraser.addPoint(60f, 290f)
+        eraser.moveTo(51f, 290f)
+        assertEquals(emptyList<UUID>(), shown())
+    }
+
+    @Test
+    fun `a tip over the edge only touches what shows`() {
+        // The page is 210 mm wide: the ink enters it at 40 mm from the top.
+        val stroke = writeLine(212 to 20, 212 to 40, 205 to 40)
+        setEraser(EraserSettings(size = 10_000))
+        eraser.start(PEN, 208f, 20f)
+        eraser.addPoint(208f, 25f)
+        eraser.moveTo(208f, 30f)
+        assertEquals(listOf(stroke), shown())
+        eraser.moveTo(208f, 36f)
+        assertEquals(emptyList<UUID>(), shown())
+    }
+
+    @Test
+    fun `only the pointer that erases ends the gesture, whatever the tool is now`() {
+        val stroke = write(at = 20)
+        eraser.start(PEN, 50f, 10f)
+        session.tool = Tool.PEN
+        eraser.lift(PEN + 1, 50f, 60f, isCanceled = false)
+        assertTrue("the palm", eraser.isErasing)
+        assertEquals(listOf(stroke), shown())
+        eraser.lift(PEN, 50f, 30f, isCanceled = false)
+        assertFalse(eraser.isErasing)
+        assertEquals(listOf(stroke), deleted())
+    }
+
+    @Test
+    fun `the last place of a cancelled pointer does not count`() {
+        val first = write(at = 20)
+        val second = write(at = 60)
+        eraser.start(PEN, 50f, 10f)
+        eraser.moveTo(50f, 30f)
+        eraser.lift(PEN, 50f, 80f, isCanceled = true)
+        assertFalse(eraser.isErasing)
+        assertEquals(listOf(first), deleted())
+        assertEquals(listOf(second), shown())
+    }
+
+    @Test
+    fun `a gesture made while an undo waits for its page is the next edit`() {
+        val near = write(at = 20)
+        val far = write(pages[1], at = 100)
+        session.ink.keepLoaded(pages.take(1))
+        // The undo reads the page again.
+        val gate = CompletableDeferred<Unit>().also { storage.loadGate = it }
+        CoroutineScope(Dispatchers.Unconfined).launch {
+            session.history.undo { applyInk(it) }
+        }
+        eraser.start(PEN, 50f, 10f)
+        eraser.moveTo(50f, 30f)
+        eraser.finish()
+        assertEquals("saved without waiting", listOf(near), deleted())
+        assertTrue(deleted(pages[1]).isEmpty())
+
+        gate.complete(Unit)
+        assertEquals(listOf(far), deleted(pages[1]))
+        undo()
+        assertEquals(listOf(near), shown())
+        assertEquals(listOf(far), deleted(pages[1]))
+    }
+
+    @Test
+    fun `the pages are prepared once, then again when the eraser lands`() {
+        val prepared = mutableListOf<StrokeTool?>()
+        val hitTest =
+            object : StrokeHitTest by PolylineHitTest {
+                override fun prepare(ink: PageInk, first: MmBox, onlyTool: StrokeTool?) {
+                    prepared += onlyTool
+                }
+            }
+        // Only the first page is on screen.
+        session.viewport.resize(210, 200, 1.0)
+        val eraser = StrokeEraser(session, hitTest)
+        repeat(2) { eraser.prepare() }
+        assertEquals(listOf<StrokeTool?>(null), prepared)
+        setEraser(EraserSettings(highlighterOnly = true))
+        eraser.prepare()
+        assertEquals(StrokeTool.HIGHLIGHTER, prepared.last())
+        eraser.start(PEN, 50f, 50f)
+        assertEquals(3, prepared.size)
     }
 
     @Test
@@ -212,7 +308,7 @@ class StrokeEraserTest {
         storage.readOnlyPages[pages[0].id] = ReadOnlyReason.UNREADABLE
         session.showPages()
         val eraser = StrokeEraser(session, PolylineHitTest)
-        eraser.start(50f, 270f)
+        eraser.start(PEN, 50f, 270f)
         eraser.moveTo(50f, 270f + 60)
         eraser.finish()
         assertTrue(deleted().isEmpty())
@@ -227,7 +323,7 @@ class StrokeEraserTest {
         val gate = CompletableDeferred<Unit>().also { storage.loadGate = it }
         session.showPages()
         val eraser = StrokeEraser(session, PolylineHitTest)
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         gate.complete(Unit)
         assertTrue(deleted().isEmpty())
@@ -239,10 +335,10 @@ class StrokeEraserTest {
     @Test
     fun `an interrupted gesture ends, and what it erased can be undone`() {
         val stroke = write(at = 20)
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         // The end never came.
-        eraser.start(50f, 100f)
+        eraser.start(PEN, 50f, 100f)
         assertEquals(listOf(stroke), deleted())
         eraser.finish()
         undo()
@@ -253,7 +349,7 @@ class StrokeEraserTest {
     fun `an undo brings back hundreds of strokes in one edit`() {
         val strokes = List(600) { write(at = 1 + it % 280) }
         setEraser(EraserSettings(size = 20_000))
-        eraser.start(50f, 0f)
+        eraser.start(PEN, 50f, 0f)
         for (y in 10..290 step 10) eraser.moveTo(50f, y.toFloat())
         eraser.finish()
         assertEquals(600, deleted().size)
@@ -265,7 +361,7 @@ class StrokeEraserTest {
     fun `a page unloaded and read again during the gesture keeps what is erased`() {
         val stroke = write(at = 20)
         val other = write(at = 60)
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         session.ink.keepLoaded(emptyList())
         session.ink.keepLoaded(pages.take(1))
@@ -280,7 +376,7 @@ class StrokeEraserTest {
     @Test
     fun `a gesture that ends while its page is read again, or not loaded, is saved`() {
         val stroke = write(at = 20)
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         session.ink.keepLoaded(emptyList())
         val gate = CompletableDeferred<Unit>().also { storage.loadGate = it }
@@ -291,7 +387,7 @@ class StrokeEraserTest {
         assertEquals(emptyList<UUID>(), shown())
 
         undo()
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         session.ink.keepLoaded(emptyList())
         eraser.finish()
@@ -303,7 +399,7 @@ class StrokeEraserTest {
         val stroke = write(at = 20)
         var refused = 0
         session.ink.onStrokeRefused = { refused++ }
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         session.ink.keepLoaded(emptyList())
         storage.readOnlyPages[pages[0].id] = ReadOnlyReason.UNREADABLE
@@ -334,7 +430,7 @@ class StrokeEraserTest {
     fun `leaving or stopping saves the gesture before the compaction`() {
         val stroke = write(at = 20)
         for (leave in listOf(session.ink::compact, session.ink::close)) {
-            eraser.start(50f, 10f)
+            eraser.start(PEN, 50f, 10f)
             eraser.moveTo(50f, 30f)
             storage.compactedPages.clear()
             storage.onCompact = { assertEquals(listOf(stroke), deleted()) }
@@ -358,7 +454,7 @@ class StrokeEraserTest {
             session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(at))
         }
         val eraser = StrokeEraser(session, PolylineHitTest)
-        eraser.start(50f, 260f)
+        eraser.start(PEN, 50f, 260f)
         for (y in 265..335 step 5) eraser.moveTo(50f, y.toFloat())
         while (journal(pages[0]).size < 2 || journal(pages[1]).size < 2) delay(1)
         delay(50)
@@ -402,7 +498,7 @@ class StrokeEraserTest {
 
     /** Over all the strokes written at 20 mm. */
     private fun sweep() {
-        eraser.start(50f, 10f)
+        eraser.start(PEN, 50f, 10f)
         eraser.moveTo(50f, 30f)
         eraser.finish()
     }
@@ -421,6 +517,19 @@ class StrokeEraserTest {
     ): UUID {
         val target = checkNotNull(session.ink.target(page))
         val stroke = session.ink.addWetStroke(target, tool, 0, 500, line(at, fromX, toX))
+        return checkNotNull(stroke).stroke.id.also { session.ink.dry(setOf(it)) }
+    }
+
+    /** Dry, on the first page, in millimeters. */
+    private fun writeLine(vararg pointsMm: Pair<Int, Int>): UUID {
+        val points =
+            StrokePoints(
+                IntArray(pointsMm.size) { pointsMm[it].first * 1_000 },
+                IntArray(pointsMm.size) { pointsMm[it].second * 1_000 },
+                IntArray(pointsMm.size) { it * 8 },
+            )
+        val target = checkNotNull(session.ink.target(pages[0]))
+        val stroke = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, points)
         return checkNotNull(stroke).stroke.id.also { session.ink.dry(setOf(it)) }
     }
 
@@ -453,4 +562,9 @@ class StrokeEraserTest {
 
     private fun deleted(page: Page = pages[0]) =
         storage.strokes[page.id].orEmpty().filter { it.deletedAt != null }.map { it.id }
+
+    private companion object {
+        /** The pointer of the stylus. */
+        const val PEN = 3
+    }
 }

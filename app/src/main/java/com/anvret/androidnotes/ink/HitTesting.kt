@@ -9,21 +9,23 @@ import com.anvret.androidnotes.model.StrokeTool
  */
 fun interface StrokeHitTest {
     /**
-     * Whether a round tip touches [shape] on its way from one point to another, both included. In
-     * millimeters on the page. Must not allocate. Main thread only.
+     * Whether [area], which is not empty, touches the ink of [shape]. Must not allocate. Main
+     * thread only.
      */
-    fun touches(
-        shape: StrokeShape,
-        fromX: Float,
-        fromY: Float,
-        toX: Float,
-        toY: Float,
-        radius: Float,
-    ): Boolean
+    fun touches(shape: StrokeShape, area: TipArea): Boolean
 
-    /** Computes ahead, off the main thread, what the strokes of [ink] need. */
-    fun prepare(ink: PageInk) = Unit
+    /**
+     * Computes ahead, off the main thread, what the strokes of [ink] need, starting with those in
+     * [first].
+     *
+     * @param onlyTool ignores the strokes of the other tools, unless it is null
+     */
+    fun prepare(ink: PageInk, first: MmBox, onlyTool: StrokeTool?) = Unit
 }
+
+/** Whether a tool limited to the strokes of [onlyTool], unless it is null, can act on it. */
+fun PageStroke.isTarget(onlyTool: StrokeTool?): Boolean =
+    stroke.deletedAt == null && (onlyTool == null || stroke.tool == onlyTool)
 
 /**
  * The path of a round tip on a page, in millimeters. Used again for every event: it only allocates
@@ -36,6 +38,10 @@ class TipPath {
     private var top = 0f
     private var right = 0f
     private var bottom = 0f
+    private val area = TipArea()
+
+    /** Those near the path, not found yet. */
+    private val candidates = ArrayList<PageStroke>()
 
     var radius = 0f
         private set
@@ -67,8 +73,9 @@ class TipPath {
     }
 
     /**
-     * Adds to [found] the strokes of [ink] that the tip touches, except the deleted ones. A stroke
-     * cut by the edge of its page is only touched where it shows.
+     * Adds to [found] the strokes of [ink] that the tip touches, except the deleted ones, in no
+     * special order. Only what is on the page counts, for the tip and for the ink: a stroke cut by
+     * the edge is only touched where it shows.
      *
      * @param onlyTool ignores the strokes of the other tools, unless it is null
      */
@@ -89,32 +96,28 @@ class TipPath {
         // By index: this runs for every event, over all the strokes of the page.
         for (index in strokes.indices) {
             val stroke = strokes[index]
-            if (stroke.stroke.deletedAt != null) continue
-            if (onlyTool != null && stroke.stroke.tool != onlyTool) continue
-            val shape = stroke.shape
-            if (!shape.bounds.intersects(left, top, right, bottom)) continue
-            if (touches(shape, page, hitTest)) found += stroke
+            if (!stroke.isTarget(onlyTool)) continue
+            if (stroke.shape.bounds.intersects(left, top, right, bottom)) candidates += stroke
         }
-    }
-
-    private fun touches(shape: StrokeShape, page: PageSize, hitTest: StrokeHitTest): Boolean {
         // A single point is a path from itself to itself.
         for (to in minOf(1, size - 1) until size) {
+            if (candidates.isEmpty()) return
             val from = maxOf(0, to - 1)
-            val fromX = xs[from]
-            val fromY = ys[from]
-            val toX = xs[to]
-            val toY = ys[to]
-            val isNear =
-                shape.bounds.intersects(
-                    maxOf(minOf(fromX, toX) - radius, 0f),
-                    maxOf(minOf(fromY, toY) - radius, 0f),
-                    minOf(maxOf(fromX, toX) + radius, page.widthMm),
-                    minOf(maxOf(fromY, toY) + radius, page.heightMm),
-                )
-            if (isNear && hitTest.touches(shape, fromX, fromY, toX, toY, radius)) return true
+            area.set(xs[from], ys[from], xs[to], ys[to], radius, page)
+            if (area.size > 0) takeTouched(hitTest, found)
         }
-        return false
+        candidates.clear()
+    }
+
+    private fun takeTouched(hitTest: StrokeHitTest, found: MutableList<PageStroke>) {
+        for (index in candidates.indices.reversed()) {
+            val stroke = candidates[index]
+            val isNear =
+                stroke.shape.bounds.intersects(area.left, area.top, area.right, area.bottom)
+            if (!isNear || !hitTest.touches(stroke.shape, area)) continue
+            found += stroke
+            candidates.removeAt(index)
+        }
     }
 
     private companion object {

@@ -135,6 +135,7 @@ class InkCanvasView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onPagesChanged = ::resetNewPageSwipe
+        session.onToolChanged = ::invalidate
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
         stylus.open()
@@ -146,6 +147,7 @@ class InkCanvasView(
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
+        session.onToolChanged = null
         session.onPageShown = null
         surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
         surfaceControl = null
@@ -221,6 +223,7 @@ class InkCanvasView(
             dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
         }
         dryLayer.endFrame()
+        stylus.prepareEraser()
         stylus.drawCursor(canvas)
     }
 

@@ -204,10 +204,14 @@ hand-over    → the stroke is not wet any more → dry stroke
   any compaction. If the app is killed with the eraser down, the unfinished gesture is dropped: its
   strokes come back. A page read again during the gesture gets its deletions again.
 - **Hit testing**: `HitTesting.kt` for every tool. `TipPath.findTouched` finds the strokes of a page
-  that a round tip touches along a path: bounding boxes first, then `StrokeHitTest`. The real one,
-  `InkHitTest`, measures the outline of ink with `ink-geometry`; unit tests use another. Its spatial
-  indexes are built on a worker when the eraser lands, or at the first measure if it comes sooner. A
-  stroke cut by the edge of its page is only touched where it shows.
+  that a round tip touches along a path: bounding boxes first, then `StrokeHitTest`. For each move,
+  `TipArea` is what the tip covers of the page, cut at its edges: ink hidden beyond them is never
+  touched. The real `StrokeHitTest`, `InkHitTest`, compares it with the outline of ink with
+  `ink-geometry`; unit tests use another. The spatial indexes are built on a worker, for the pages on
+  screen while the eraser is chosen, or at the first measure if it comes sooner.
+- **Tiles while erasing**: only those on screen are drawn again, neither those around nor the
+  previews. A request that waits for a worker follows the ink (`PictureRequest.update`); one being
+  drawn is finished and shown, so that changes that never stop do not starve a tile.
 - **Direct drawing**: at most 64 strokes per frame are drawn over the tiles by the main thread, the
   topmost of each tile first; the others wait for their tiles. A stroke over several tiles counts
   once. The few strokes a preview misses (32 at most) are always drawn. The workers run at a lower
