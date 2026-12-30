@@ -9,6 +9,7 @@ import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ThemeMode
 import java.io.File
@@ -48,6 +49,7 @@ class DataStoreSettingsRepositoryTest {
                 defaultFormat = PageFormat.LETTER,
                 defaultOrientation = PageOrientation.LANDSCAPE,
                 defaultBackground = PageBackground.DOTTED,
+                pdfStrokeStyle = PdfStrokeStyle.LINE,
             )
 
         launchApp { store -> DataStoreSettingsRepository(store).update { changed } }
@@ -60,6 +62,7 @@ class DataStoreSettingsRepositoryTest {
         val settings = launchApp { store ->
             store.edit {
                 it[stringPreferencesKey("theme")] = "SEPIA"
+                it[stringPreferencesKey("pdfStrokeStyle")] = "DASHED"
                 it[intPreferencesKey("favoriteCount")] = 100
             }
             readSettings(store)
