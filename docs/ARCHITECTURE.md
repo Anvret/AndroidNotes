@@ -294,8 +294,9 @@ In both, the highlighter is transparent and under pen ink.
   written.
 - **Size**: `PdfDocument` only takes whole points, so a page is at most 0.18 mm away from its real
   size. What is on it is exactly at scale.
-- **Read-only pages**: a page that cannot be read completely stops the export with a message. A PDF
-  never misses ink silently.
+- **Read-only pages**: a page that cannot be read completely stops the export with a message.
+  A journal cut at a damaged record (ADR 0002) is not read-only: its page is exported, like it is
+  shown, without the lost edits and without a message.
 - **Full disk**: `PdfDocument.writeTo` hides the exceptions of its stream. The exporter keeps the
   first one itself, and deletes the file.
 - **Sharing**: the `FileProvider` only exposes `cache/export/`, is not exported, and the share intent
