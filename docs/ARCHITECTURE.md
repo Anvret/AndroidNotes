@@ -169,13 +169,13 @@ hand-over    → the stroke is not wet any more → dry stroke
   axis, y from the top. So it scrolls and zooms with them, may lie over two pages of different widths,
   and follows the page under its center when the list changes. It belongs to the session, in memory
   only. `RulerLayer` draws it over the dry layer and takes the fingers that land on it; for the
-  pages, those are ignored pointers. When the pen writes, the ruler lets go of its fingers until they
-  land again: one may be the palm.
+  pages, those are ignored pointers. While the stylus is down, even if it only rests on the ruler,
+  the fingers move neither the ruler nor the pages, and must land again: one may be the palm.
 - **Strokes and the ruler** (`RulerGuide`): it gives each point its place before the recorder, one for
   one and without allocating, and does the same to the predicted points from a copy of its state. The
   side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
-  draws nothing until pen up. One that starts within 3 mm of a long edge stays on that line until pen
-  up. Another one slides along the side it reaches, until it passes the end or comes back more than
+  draws nothing until pen up. One that starts within 3 mm of a long edge, or 1 mm inside it, stays on
+  that line until pen up, unless the line would start outside the page. Another one slides along the side it reaches, until it passes the end or comes back more than
   3 mm away. The eraser and the lasso ignore the ruler.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
