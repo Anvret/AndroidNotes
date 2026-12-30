@@ -1,7 +1,10 @@
 package com.anvret.androidnotes.export
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
@@ -76,6 +79,27 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
     }
 
     @Test
+    fun anOutlineIsFilledAndALineIsStrokedWithItsWidth() {
+        val drawn = mutableListOf<Pair<Paint.Style, Float>>()
+        val canvas =
+            object : Canvas() {
+                override fun drawPath(path: Path, paint: Paint) {
+                    drawn += paint.style to paint.strokeWidth
+                }
+            }
+
+        pdfStrokeRenderer(strokeStyle)
+            .draw(canvas, testStroke(50 to 50, 100 to 50, color = Color.RED))
+
+        val expected =
+            when (strokeStyle) {
+                PdfStrokeStyle.OUTLINE -> Paint.Style.FILL to 0f
+                PdfStrokeStyle.LINE -> Paint.Style.STROKE to 2f
+            }
+        assertEquals(listOf(expected), drawn)
+    }
+
+    @Test
     fun aStrokeOfOnePointIsADot() {
         val bitmap = draw(testStroke(50 to 50, color = Color.RED))
 
@@ -85,7 +109,9 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
 
     @Test
     fun aStylusHeldStillIsADot() {
-        val bitmap = draw(testStroke(50 to 50, 50 to 50, color = Color.RED))
+        // Without the time, ink would only get one point.
+        val stroke = testStroke(50 to 50, 50 to 50, 50 to 50, color = Color.RED, stepMs = 10)
+        val bitmap = draw(stroke)
 
         assertColor(Color.RED, bitmap, 50f, 50f)
         assertColor(Color.WHITE, bitmap, 52f, 50f)
