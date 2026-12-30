@@ -3,6 +3,7 @@ package com.anvret.androidnotes.ink
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
 
 /**
@@ -23,10 +24,10 @@ class StrokePathRenderer {
      * Draws on a canvas already scaled to page units (mm). One path per stroke, so that a
      * transparent stroke crossing itself does not get darker.
      */
-    fun draw(canvas: Canvas, stroke: Stroke) {
+    fun draw(canvas: Canvas, stroke: Stroke, theme: PageTheme = PageTheme.LIGHT) {
         val points = stroke.points
         if (points.size == 0) return
-        paint.color = drawnColor(stroke.tool, stroke.color)
+        paint.color = drawnColor(stroke.tool, stroke.color, theme)
         paint.strokeWidth = stroke.width / MICROMETERS_PER_MM
         val startX = points.x(0) / MICROMETERS_PER_MM
         val startY = points.y(0) / MICROMETERS_PER_MM

@@ -22,6 +22,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
@@ -181,7 +182,8 @@ class NotebookViewModel(
     }
 
     /** The picture of a page, as the bytes of a WebP image. */
-    fun thumbnail(page: Page): Flow<ByteArray> = thumbnailRepository.thumbnail(page)
+    fun thumbnail(page: Page, theme: PageTheme): Flow<ByteArray> =
+        thumbnailRepository.thumbnail(page, theme)
 
     /** Moves a page right after another, or to the start. Shown at once, taken back if it fails. */
     fun movePage(pageId: UUID, afterPageId: UUID?) {

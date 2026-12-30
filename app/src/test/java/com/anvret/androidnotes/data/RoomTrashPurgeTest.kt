@@ -116,7 +116,7 @@ class RoomTrashPurgeTest {
         return RoomTrashPurge(dao, strokes, thumbnails, dispatcher, now = { now })
     }
 
-    /** Adds a notebook with one page, its two files and its thumbnail. */
+    /** Adds a notebook with one page, its two files and its thumbnail in both themes. */
     private fun add(id: UUID, deletedAt: Long?) {
         dao.deletedAt[id] = deletedAt
         val pageId = pageOf(id)
@@ -124,15 +124,18 @@ class RoomTrashPurgeTest {
         File(directory, "$pageId.pb").writeBytes(byteArrayOf(1))
         File(directory, "$pageId.journal").writeBytes(byteArrayOf(2))
         thumbnails.mkdirs()
-        File(thumbnails, "$pageId.webp").writeBytes(byteArrayOf(3))
+        for (name in thumbnailsOf(id)) File(thumbnails, name).writeBytes(byteArrayOf(3))
     }
 
     private fun assertOnlyLeft(vararg ids: UUID) {
         assertEquals(ids.toSet(), dao.deletedAt.keys)
         assertEquals(ids.map { "$it" }.toSet(), notebooks.list()?.toSet())
-        assertEquals(ids.map { "${pageOf(it)}.webp" }.toSet(), thumbnails.list()?.toSet())
+        assertEquals(ids.flatMap { thumbnailsOf(it) }.toSet(), thumbnails.list()?.toSet())
         for (id in ids) assertEquals(2, File(notebooks, "$id").list()?.size)
     }
+
+    private fun thumbnailsOf(notebookId: UUID) =
+        listOf("${pageOf(notebookId)}.webp", "${pageOf(notebookId)}-dark.webp")
 
     private fun pageOf(notebookId: UUID) = UUID(1, notebookId.leastSignificantBits)
 

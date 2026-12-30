@@ -10,6 +10,9 @@ import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
+import com.anvret.androidnotes.model.PageTheme.DARK
+import com.anvret.androidnotes.model.PageTheme.LIGHT
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import java.util.UUID
@@ -84,7 +87,7 @@ class FileThumbnailRepositoryTest {
         val strokes = strokeRepository()
         val pictures = mutableListOf<String>()
         backgroundScope.launch {
-            repository(strokes).thumbnail(PAGE).collect { pictures += it.decodeToString() }
+            repository(strokes).thumbnail(PAGE, LIGHT).collect { pictures += it.decodeToString() }
         }
         runCurrent()
 
@@ -127,6 +130,20 @@ class FileThumbnailRepositoryTest {
     }
 
     @Test
+    fun `each theme keeps its own picture, and both follow the ink`() = runTest {
+        assertEquals("BLANK 0", picture())
+        assertEquals("BLANK 0 dark", picture(theme = DARK))
+        picture()
+        picture(theme = DARK)
+        assertEquals("kept when going back and forth", 2, painter.drawn.get())
+
+        strokeRepository().save(PAGE, add(1))
+        runCurrent()
+        assertEquals("BLANK 1 dark", picture(theme = DARK))
+        assertEquals("BLANK 1", picture())
+    }
+
+    @Test
     fun `an app that draws pages differently draws them again`() = runTest {
         picture()
         painter.version = "2"
@@ -165,14 +182,14 @@ class FileThumbnailRepositoryTest {
         val pages = List(20) { PAGE.copy(id = UUID(1, it.toLong())) }
 
         // Each page twice, as when two screens show it.
-        (pages + pages).map { async { repository.thumbnail(it).first() } }.awaitAll()
+        (pages + pages).map { async { repository.thumbnail(it, LIGHT).first() } }.awaitAll()
 
         assertEquals(20, painter.drawn.get())
         assertEquals(1, painter.maxActive.get())
     }
 
-    private suspend fun TestScope.picture(page: Page = PAGE): String =
-        repository(strokeRepository()).thumbnail(page).first().decodeToString()
+    private suspend fun TestScope.picture(page: Page = PAGE, theme: PageTheme = LIGHT): String =
+        repository(strokeRepository()).thumbnail(page, theme).first().decodeToString()
 
     private fun TestScope.repository(strokes: StrokeRepository) =
         FileThumbnailRepository(
@@ -199,14 +216,14 @@ class FileThumbnailRepositoryTest {
 
         override var version = "1"
 
-        override fun draw(page: Page, strokes: List<Stroke>): ByteArray {
+        override fun draw(page: Page, strokes: List<Stroke>, theme: PageTheme): ByteArray {
             maxActive.accumulateAndGet(active.incrementAndGet(), ::maxOf)
             Thread.sleep(1)
             drawn.incrementAndGet()
             active.decrementAndGet()
             val numbers = strokes.filter { it.deletedAt == null }.map { it.points.x(0) }
-            return "${page.background} ${numbers.ifEmpty { listOf(0) }.joinToString(" ")}"
-                .encodeToByteArray()
+            val picture = "${page.background} ${numbers.ifEmpty { listOf(0) }.joinToString(" ")}"
+            return (if (theme == DARK) "$picture dark" else picture).encodeToByteArray()
         }
     }
 }

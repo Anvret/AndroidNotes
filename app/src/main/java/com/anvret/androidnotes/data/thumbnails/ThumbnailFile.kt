@@ -1,7 +1,17 @@
 package com.anvret.androidnotes.data.thumbnails
 
+import com.anvret.androidnotes.model.PageTheme
+import java.io.File
 import java.nio.ByteBuffer
+import java.util.UUID
 import java.util.zip.CRC32
+
+/** Each theme has its own file, so that going from one to the other draws nothing again. */
+internal fun thumbnailFile(directory: File, pageId: UUID, theme: PageTheme): File =
+    when (theme) {
+        PageTheme.LIGHT -> File(directory, "$pageId.webp")
+        PageTheme.DARK -> File(directory, "$pageId-dark.webp")
+    }
 
 /** The length of the source and the CRC32 of all that precedes it, two big-endian integers. */
 private const val FOOTER_SIZE = 2 * Int.SIZE_BYTES

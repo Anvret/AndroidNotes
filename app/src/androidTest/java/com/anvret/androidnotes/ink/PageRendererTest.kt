@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 import org.junit.Assert.assertEquals
@@ -91,11 +92,27 @@ class PageRendererTest {
         assertEquals(Color.WHITE, bitmap.getPixel(750, 500))
     }
 
+    @Test
+    fun aDarkPageShowsItsPaperLinesAndInkInverted() {
+        val stroke = testStroke(50 to 50, 100 to 50, color = Color.BLACK)
+
+        val bitmap = draw(PageBackground.LINED, listOf(stroke), PageTheme.DARK)
+
+        val paper = PageTheme.DARK.shown(Color.WHITE)
+        assertEquals(paper, bitmap.getPixel(700, 120))
+        assertEquals(Color.WHITE, bitmap.getPixel(700, 80))
+        assertEquals(Color.WHITE, bitmap.getPixel(700, 500))
+    }
+
     private fun draw(vararg strokes: Stroke): Bitmap = draw(PageBackground.BLANK, strokes.toList())
 
-    private fun draw(background: PageBackground, strokes: List<Stroke> = emptyList()): Bitmap {
+    private fun draw(
+        background: PageBackground,
+        strokes: List<Stroke> = emptyList(),
+        theme: PageTheme = PageTheme.LIGHT,
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(1480, 2100, Bitmap.Config.ARGB_8888)
-        PageRenderer(PageColors(paper = Color.WHITE, pattern = Color.BLACK))
+        PageRenderer(PageColors(paper = Color.WHITE, pattern = Color.BLACK), theme)
             .draw(
                 Canvas(bitmap),
                 testPage(background),

@@ -5,9 +5,10 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
 
-/** ARGB colors of the paper and of the lines or dots printed on it. */
+/** The real ARGB colors of the paper and of the lines or dots printed on it. */
 data class PageColors(val paper: Int, val pattern: Int)
 
 private const val LINE_WIDTH_MM = 0.2f
@@ -16,17 +17,22 @@ private const val DOT_DIAMETER_MM = 0.5f
 /**
  * Draws pages on any canvas: the screen, a bitmap. It knows nothing about the view, but it reuses
  * its paints: each thread needs its own instance.
+ *
+ * @param theme [PageTheme.LIGHT] draws the real colors, on a screen or in a document
  */
-class PageRenderer(private val colors: PageColors) {
+class PageRenderer(colors: PageColors, private val theme: PageTheme = PageTheme.LIGHT) {
+    private val paperColor = theme.shown(colors.paper)
+    private val patternColor = theme.shown(colors.pattern)
+
     private val linePaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colors.pattern
+            color = patternColor
             strokeWidth = LINE_WIDTH_MM
         }
 
     private val dotPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = colors.pattern
+            color = patternColor
             style = Paint.Style.STROKE
             strokeWidth = DOT_DIAMETER_MM
             strokeCap = Paint.Cap.ROUND
@@ -45,7 +51,8 @@ class PageRenderer(private val colors: PageColors) {
         drawBackground(canvas, page)
         val size = page.size
         canvas.clipRect(0f, 0f, size.widthMm, size.heightMm)
-        for (stroke in strokes) if (stroke.deletedAt == null) strokeRenderer.draw(canvas, stroke)
+        for (stroke in strokes) if (stroke.deletedAt == null)
+            strokeRenderer.draw(canvas, stroke, theme)
         canvas.restoreToCount(checkpoint)
     }
 
@@ -54,7 +61,7 @@ class PageRenderer(private val colors: PageColors) {
         val size = page.size
         val checkpoint = canvas.save()
         canvas.clipRect(0f, 0f, size.widthMm, size.heightMm)
-        canvas.drawColor(colors.paper)
+        canvas.drawColor(paperColor)
 
         val pattern = BackgroundPattern(page.background, size)
         val spacing = pattern.spacingMm

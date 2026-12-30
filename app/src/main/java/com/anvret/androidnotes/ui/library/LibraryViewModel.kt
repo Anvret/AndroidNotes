@@ -11,6 +11,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -91,13 +92,13 @@ class LibraryViewModel(
      * is none. It is not in [uiState], so that the list never waits for it.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun thumbnail(notebookId: UUID): Flow<ByteArray?> =
+    fun thumbnail(notebookId: UUID, theme: PageTheme): Flow<ByteArray?> =
         repository
             .pages(notebookId)
             .map { it.firstOrNull() }
             .distinctUntilChanged()
             .flatMapLatest<Page?, ByteArray?> { page ->
-                if (page == null) flowOf(null) else thumbnailRepository.thumbnail(page)
+                if (page == null) flowOf(null) else thumbnailRepository.thumbnail(page, theme)
             }
             .catch { if (it is IOException) emit(null) else throw it }
 

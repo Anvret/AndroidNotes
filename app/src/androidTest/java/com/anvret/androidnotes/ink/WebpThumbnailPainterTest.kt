@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +21,7 @@ class WebpThumbnailPainterTest {
 
         val webp =
             WebpThumbnailPainter(PageColors(paper = Color.WHITE, pattern = Color.BLACK))
-                .draw(page, listOf(stroke))
+                .draw(page, listOf(stroke), PageTheme.LIGHT)
         val bitmap = BitmapFactory.decodeByteArray(webp, 0, webp.size)
 
         // 210 mm on 148 mm.

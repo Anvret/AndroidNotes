@@ -8,6 +8,7 @@ import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -147,7 +148,9 @@ class LibraryViewModelTest {
         repository.allPages.value = pages.drop(1) + testPages(1)
         val shown = mutableListOf<String?>()
         backgroundScope.launch {
-            viewModel.thumbnail(notebookId).collect { shown += it?.decodeToString() }
+            viewModel.thumbnail(notebookId, PageTheme.LIGHT).collect {
+                shown += it?.decodeToString()
+            }
         }
         runCurrent()
 
@@ -167,7 +170,7 @@ class LibraryViewModelTest {
     fun `a notebook whose pages cannot be read has no thumbnail`() = runTest {
         repository.failure = IOException("unreadable")
 
-        assertNull(viewModel.thumbnail(UUID.randomUUID()).first())
+        assertNull(viewModel.thumbnail(UUID.randomUUID(), PageTheme.LIGHT).first())
     }
 
     private fun create(title: String) =
