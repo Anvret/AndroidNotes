@@ -29,7 +29,6 @@ import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.export.PdfExportError
 import com.anvret.androidnotes.ui.export.PdfExportUiState
-import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -420,7 +419,7 @@ class NotebookViewModelTest {
     }
 
     @Test
-    fun `the page of the menu is exported, then shared once`() {
+    fun `the page of the menu is exported, and its result is shown until it is closed`() {
         viewModel.openPageMenu(pages[3], 0f, 0f)
 
         viewModel.exportPage(pages[3].id)
@@ -430,8 +429,8 @@ class NotebookViewModelTest {
 
         exporter.steps.trySend(ExportStep.Drawing(0, 1))
         assertEquals(PdfExportUiState.Running(0, 1), state.export)
-        exporter.steps.trySend(ExportStep.Done(File("a.pdf")))
-        assertEquals(PdfExportUiState.Ready(File("a.pdf")), state.export)
+        exporter.steps.trySend(ExportStep.Done("content://a"))
+        assertEquals(PdfExportUiState.Saved("content://a"), state.export)
 
         viewModel.closeExport()
         assertNull(state.export)
