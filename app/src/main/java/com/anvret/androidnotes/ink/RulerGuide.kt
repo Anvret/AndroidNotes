@@ -5,12 +5,15 @@ import kotlin.math.abs
 /** A stroke that starts this close to a long edge is a straight line along it. */
 private const val SNAP_MM = 3.0
 
+/** So does one that starts this far inside the edge: nobody lands exactly beside it. */
+private const val SNAP_INSIDE_MM = 1.0
+
 /**
  * Keeps the points of a stroke out of the [Ruler], and on its edge when they should be. The side of
  * the stroke touches the edge, not its middle, so that no ink goes under the ruler.
  * - A stroke that starts under the ruler draws nothing, even if it leaves it later.
- * - One that starts within [SNAP_MM] of a long edge stays on the line of that edge until the pen is
- *   up, even past the ends of the ruler.
+ * - One that starts within [SNAP_MM] of a long edge, or [SNAP_INSIDE_MM] inside it, stays on the
+ *   line of that edge until the pen is up, even past the ends of the ruler.
  * - Any other one is free until it reaches the ruler. It then slides along that side, wherever the
  *   pen goes under or beyond it, until the pen passes the end of the side, or comes back more than
  *   [SNAP_MM] away from it. The short sides stop it too, but let go as soon as the pen comes back.
@@ -89,7 +92,7 @@ class RulerGuide {
         along = alongOf(startXPx, startYPx)
         across = acrossOf(startXPx, startYPx)
         val isBesideLongEdge = abs(along) <= halfLength
-        if (isBesideLongEdge && abs(across) <= halfWidth) return false
+        if (isBesideLongEdge && abs(across) < halfWidth - SNAP_INSIDE_MM) return false
         mode =
             when {
                 isBesideLongEdge && abs(across) <= maxOf(halfWidth + SNAP_MM, limitAcross) ->

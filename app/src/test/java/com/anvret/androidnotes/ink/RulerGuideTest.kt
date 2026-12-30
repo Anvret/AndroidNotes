@@ -60,13 +60,22 @@ class RulerGuideTest {
     @Test
     fun `a stroke that starts under the ruler is not drawn`() {
         assertFalse(start(0.0, 0.0))
-        assertFalse(start(END - 0.1, -EDGE + 0.1))
+        assertFalse(start(END - 0.1, -EDGE + 1.1))
         ruler.turnTo(60.0)
-        assertFalse(start(-END + 0.1, EDGE - 0.1))
+        assertFalse(start(-END + 0.1, EDGE - 1.1))
         session.showRuler(false)
         assertTrue("hidden", start(0.0, 0.0))
         guide.move(12.3f, 45.6f)
         assertEquals(listOf(12.3f, 45.6f), listOf(guide.xPx, guide.yPx))
+    }
+
+    @Test
+    fun `a stroke that starts just inside a long edge snaps outside it`() {
+        for (side in listOf(-1, 1)) {
+            assertTrue(start(0.0, side * (EDGE - 0.9)))
+            assertPoint(0.0, side * LINE, move(0.0, side * (EDGE - 0.9)))
+            assertPoint(9.0, side * LINE, move(9.0, 0.0))
+        }
     }
 
     @Test
