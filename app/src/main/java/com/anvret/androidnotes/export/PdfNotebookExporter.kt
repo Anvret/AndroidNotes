@@ -1,8 +1,11 @@
 package com.anvret.androidnotes.export
 
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.export.ExportException.Reason
+import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -30,11 +33,12 @@ internal class PdfNotebookExporter(
     private val directory: File,
     private val notebookRepository: NotebookRepository,
     private val strokeRepository: StrokeRepository,
+    private val settingsRepository: SettingsRepository,
     private val names: ExportNames,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
     private val openFile: (File) -> OutputStream = File::outputStream,
-    private val newDocument: () -> ExportDocument,
+    private val newDocument: (PdfStrokeStyle) -> ExportDocument,
 ) : NotebookExporter {
     override fun export(notebookId: UUID, pageId: UUID?): Flow<ExportStep> = flow {
         deleteOldFiles()
@@ -49,7 +53,7 @@ internal class PdfNotebookExporter(
         val pageNumber = if (pageId == null) null else pages.single().index + 1
 
         val file =
-            newDocument().use { document ->
+            newDocument(strokeStyle()).use { document ->
                 emit(ExportStep.Drawing(0, pages.size))
                 // One page at a time: only its drawing stays in memory, not its strokes.
                 pages.forEachIndexed { done, (index, page) ->
@@ -66,6 +70,17 @@ internal class PdfNotebookExporter(
         emit(ExportStep.Done(file))
     }
         .flowOn(dispatcher)
+
+    /**
+     * Read once per export, so that a PDF never mixes both styles. Settings that cannot be read do
+     * not prevent the export.
+     */
+    private suspend fun strokeStyle(): PdfStrokeStyle =
+        try {
+            settingsRepository.settings.first().pdfStrokeStyle
+        } catch (_: IOException) {
+            AppSettings().pdfStrokeStyle
+        }
 
     /** Leaves nothing on the disk if it fails or is cancelled. */
     private suspend fun write(document: ExportDocument, name: String): File {

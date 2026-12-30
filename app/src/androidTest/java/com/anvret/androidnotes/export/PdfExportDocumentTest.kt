@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anvret.androidnotes.ink.PageColors
 import com.anvret.androidnotes.ink.testPage
@@ -13,6 +12,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.File
@@ -20,10 +20,14 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-/** On the device because it needs Android's PDF code and the native library of ink. */
-@RunWith(AndroidJUnit4::class)
-class PdfExportDocumentTest {
+/**
+ * Both styles must pass the same tests. On the device because it needs Android's PDF code and the
+ * native library of ink.
+ */
+@RunWith(Parameterized::class)
+class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
     private val file =
         File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "test.pdf")
 
@@ -74,6 +78,14 @@ class PdfExportDocumentTest {
     @Test
     fun aStrokeOfOnePointIsADot() {
         val bitmap = draw(testStroke(50 to 50, color = Color.RED))
+
+        assertColor(Color.RED, bitmap, 50f, 50f)
+        assertColor(Color.WHITE, bitmap, 52f, 50f)
+    }
+
+    @Test
+    fun aStylusHeldStillIsADot() {
+        val bitmap = draw(testStroke(50 to 50, 50 to 50, color = Color.RED))
 
         assertColor(Color.RED, bitmap, 50f, 50f)
         assertColor(Color.WHITE, bitmap, 52f, 50f)
@@ -157,7 +169,7 @@ class PdfExportDocumentTest {
         read: (PdfRenderer) -> T,
     ): T {
         val colors = PageColors(paper = Color.WHITE, pattern = Color.BLACK)
-        PdfExportDocument(colors, StrokeOutlineRenderer()).use { document ->
+        PdfExportDocument(colors, pdfStrokeRenderer(strokeStyle)).use { document ->
             for ((page, strokes) in pages) document.addPage(page, strokes)
             file.outputStream().use { document.writeTo(it) }
         }
@@ -165,7 +177,11 @@ class PdfExportDocumentTest {
         return PdfRenderer(descriptor).use(read)
     }
 
-    private companion object {
-        const val PIXELS_PER_MM = 10
+    companion object {
+        private const val PIXELS_PER_MM = 10
+
+        @JvmStatic
+        @Parameterized.Parameters(name = "{0}")
+        fun strokeStyles() = PdfStrokeStyle.entries
     }
 }

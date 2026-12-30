@@ -279,15 +279,18 @@ Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.i
 `ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
 
 **PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
-`FileProvider`. No library. A setting chooses how a stroke becomes a path:
+`FileProvider`. No library. A setting (`AppSettings.pdfStrokeStyle`), read once when an export starts,
+chooses how a stroke becomes a path:
 
 - **Exact outline** (default): the filled outline of the stroke as `androidx.ink` shapes it, from
   `ink-geometry`.
-- **Simple line**: a line through its points with a constant width, as in the thumbnails.
+- **Simple line**: a line through its points with a constant width, as in the thumbnails
+  (`StrokePathRenderer`). A stroke that stays in place is a filled disc, because a line without
+  length may be left out of a PDF.
 
 In both, the highlighter is transparent and under pen ink.
 
-- **One path per stroke**, filled with the "winding" rule, as ink does: a stroke that crosses itself
+- **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
   has no hole and, transparent, gets no darker.
 - **One page at a time**: `PdfNotebookExporter` loads the strokes of a page, draws it, and forgets
   them. `PdfDocument` still keeps the drawing of every page, in native memory, until the file is

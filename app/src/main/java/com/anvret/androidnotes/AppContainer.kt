@@ -27,7 +27,7 @@ import com.anvret.androidnotes.export.ExportNames
 import com.anvret.androidnotes.export.NotebookExporter
 import com.anvret.androidnotes.export.PdfExportDocument
 import com.anvret.androidnotes.export.PdfNotebookExporter
-import com.anvret.androidnotes.export.StrokeOutlineRenderer
+import com.anvret.androidnotes.export.pdfStrokeRenderer
 import com.anvret.androidnotes.ink.WebpThumbnailPainter
 import com.anvret.androidnotes.ui.theme.appColorsFor
 import com.anvret.androidnotes.ui.theme.pageColors
@@ -86,15 +86,19 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             File(context.cacheDir, "export"),
             notebookRepository,
             strokeRepository,
+            settingsRepository,
             ExportNames(
                 untitled = context.getString(R.string.notebook_untitled),
                 ofPage = { title, number ->
                     context.getString(R.string.export_page_file_name, title, number)
                 },
             ),
-        ) {
+        ) { strokeStyle ->
             // Always light, whatever the theme.
-            PdfExportDocument(appColorsFor(dark = false).pageColors, StrokeOutlineRenderer())
+            PdfExportDocument(
+                appColorsFor(dark = false).pageColors,
+                pdfStrokeRenderer(strokeStyle),
+            )
         }
 
     val openNotebooks = OpenNotebooks(notebookRepository, scope)
