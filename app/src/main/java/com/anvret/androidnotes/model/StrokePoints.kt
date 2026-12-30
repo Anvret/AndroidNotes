@@ -1,5 +1,10 @@
 package com.anvret.androidnotes.model
 
+import kotlin.math.PI
+import kotlin.math.roundToInt
+
+private const val FULL_TURN = 2 * PI
+
 /** One stylus sample. The optional values are null when the stylus did not report them. */
 data class InputPoint(
     /** In micrometers from the left of the page. */
@@ -90,6 +95,29 @@ class StrokePoints(
             tilts,
             orientations,
         )
+
+    /**
+     * The same points after [change], which is in micrometers. The stylus turns with them; its tilt
+     * and its pressure stay the same.
+     */
+    fun changedBy(change: Similarity): StrokePoints {
+        if (change.isMove) return movedBy(change.x.roundToInt(), change.y.roundToInt())
+        val turn = change.radians
+        return StrokePoints(
+            IntArray(size) { change.mapX(xs[it].toDouble(), ys[it].toDouble()).roundToInt() },
+            IntArray(size) { change.mapY(xs[it].toDouble(), ys[it].toDouble()).roundToInt() },
+            ts,
+            pressures,
+            tilts,
+            orientations?.let { old -> FloatArray(size) { turned(old[it], turn) } },
+        )
+    }
+
+    /** From 0 to 2π, 2π excluded, like the orientations of ink. */
+    private fun turned(orientation: Float, radians: Double): Float {
+        val turned = (orientation + radians).mod(FULL_TURN).toFloat()
+        return if (turned < FULL_TURN.toFloat()) turned else 0f
+    }
 
     operator fun get(index: Int): InputPoint =
         InputPoint(
