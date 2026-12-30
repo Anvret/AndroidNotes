@@ -1,5 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AndroidNotes</string>
-    <string name="start_placeholder">Vos carnets apparaîtront ici</string>
+
+    <!-- Shared -->
+    <string name="action_cancel">Annuler</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="format_a4">Format A4</string>
+    <string name="format_a5">Format A5</string>
+    <string name="format_letter">Format Lettre US</string>
+    <string name="orientation_portrait">Portrait</string>
+    <string name="orientation_landscape">Paysage</string>
+    <string name="background_blank">Vierge</string>
+    <string name="background_lined">Ligné</string>
+    <string name="background_grid">Quadrillé</string>
+    <string name="background_dotted">Pointillé</string>
+
+    <!-- Library -->
+    <string name="library_title">Documents</string>
+    <string name="library_new">Nouveau</string>
+    <string name="library_empty_title">Aucun carnet</string>
+    <string name="library_empty_message">Touchez « Nouveau » pour créer votre premier carnet.</string>
+    <string name="library_load_error">Impossible de lire vos carnets</string>
+    <!-- Pattern of java.time.DateTimeFormatter. -->
+    <string name="notebook_date_pattern">d MMM yyyy \'à\' HH:mm</string>
+    <string name="notebook_options">Options du carnet</string>
+    <string name="notebook_rename">Renommer</string>
+    <string name="notebook_delete">Mettre à la corbeille</string>
+    <string name="notebook_untitled">Carnet sans titre</string>
+    <string name="create_notebook_title">Nouveau carnet</string>
+    <string name="create_notebook_background">Fond de page</string>
+    <string name="create_notebook_confirm">Créer</string>
+    <string name="rename_notebook_title">Renommer le carnet</string>
+    <string name="notebook_name">Nom</string>
+    <string name="create_notebook_error">Le carnet n\'a pas pu être créé. Vérifiez l\'espace disponible.</string>
+    <string name="rename_notebook_error">Le carnet n\'a pas pu être renommé. Vérifiez l\'espace disponible.</string>
+    <string name="delete_notebook_error">Le carnet n\'a pas pu être mis à la corbeille. Vérifiez l\'espace disponible.</string>
+
+    <!-- Notebook -->
+    <string name="notebook_back">Retour à la bibliothèque</string>
 </resources>
