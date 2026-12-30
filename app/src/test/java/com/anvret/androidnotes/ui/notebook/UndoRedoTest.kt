@@ -14,6 +14,7 @@ import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
+import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
@@ -26,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -278,6 +280,30 @@ class UndoRedoTest {
         viewModel.undo()
         assertEquals(pages[0].id, session.pages[0].id)
         assertNull(state.pageError)
+    }
+
+    @Test
+    fun `the bar of the selection deletes it, and an undo brings the strokes back`() {
+        val target = checkNotNull(session.ink.target(pages[0]))
+        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+        session.selection.select(pages[0], listOfNotNull(drawn))
+        assertTrue(state.hasSelection)
+
+        viewModel.deleteSelection()
+        assertFalse(state.hasSelection)
+        assertTrue(strokes.strokes.getValue(pages[0].id).single().deletedAt != null)
+        viewModel.undo()
+        assertNull(strokes.strokes.getValue(pages[0].id).single().deletedAt)
+        assertFalse(state.hasSelection)
+
+        session.selection.select(
+            pages[0],
+            checkNotNull(session.ink.pageInk(pages[0].id)).strokes,
+        )
+        viewModel.selectTool(Tool.PEN)
+        assertTrue("already the tool", state.hasSelection)
+        viewModel.selectTool(Tool.ERASER)
+        assertFalse(state.hasSelection)
     }
 
     private fun assertButtons(canUndo: Boolean, canRedo: Boolean) {

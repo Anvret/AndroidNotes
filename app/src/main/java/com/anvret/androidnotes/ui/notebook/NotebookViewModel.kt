@@ -56,6 +56,8 @@ data class NotebookUiState(
     val readOnly: ReadOnlyReason? = null,
     /** Some ink could not be written: it is only in memory for now, and is tried again. */
     val hasUnsavedInk: Boolean = false,
+    /** Strokes are selected with the lasso. */
+    val hasSelection: Boolean = false,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
     val pageError: PageError? = null,
 )
@@ -129,6 +131,11 @@ class NotebookViewModel(
         viewModelScope.launch {
             session.history.state.collect { history ->
                 updateToolbar { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
+            }
+        }
+        viewModelScope.launch {
+            session.selection.isActive.collect { isActive ->
+                _uiState.update { it.copy(hasSelection = isActive) }
             }
         }
         viewModelScope.launch { followSettings() }
@@ -217,6 +224,9 @@ class NotebookViewModel(
         session.tool = tool
         updateToolbar { it.copy(tool = tool) }
     }
+
+    /** Deletes the strokes selected with the lasso, if there are still some. */
+    fun deleteSelection() = session.selection.delete()
 
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
