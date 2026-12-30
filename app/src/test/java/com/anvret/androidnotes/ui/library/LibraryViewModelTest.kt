@@ -125,9 +125,11 @@ class LibraryViewModelTest {
         val id = idOf("Maths")
         val saved = CompletableDeferred<Unit>()
         openNotebooks.open(id)
-        openNotebooks.close(id) { saved.await() }
 
+        // The library can be used before the notebook is closed.
         viewModel.exportNotebook(id)
+        assertEquals(emptyList<Any>(), exporter.requests)
+        openNotebooks.close(id) { saved.await() }
         assertEquals(emptyList<Any>(), exporter.requests)
 
         saved.complete(Unit)

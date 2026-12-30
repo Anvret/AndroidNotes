@@ -138,7 +138,7 @@ class LibraryViewModel(
         export.start(
             flow {
                 // A notebook that was just left may still save its last strokes.
-                openNotebooks.awaitCleanup(id)
+                openNotebooks.awaitClosed(id)
                 emitAll(exporter.export(id))
             },
         )

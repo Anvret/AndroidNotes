@@ -2,9 +2,16 @@ package com.anvret.androidnotes.data
 
 import java.io.IOException
 import java.util.UUID
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Longer than the animation from a notebook to the library. */
+private val CLOSE_TIMEOUT = 2.seconds
 
 /**
  * Knows which notebooks are on screen, and removes the empty pages at the end of those that are
@@ -15,11 +22,11 @@ class OpenNotebooks(
     private val scope: CoroutineScope,
 ) {
     /** A notebook left and opened again is there twice until its first screen is gone. */
-    private val openCounts = HashMap<UUID, Int>()
+    private val openCounts = MutableStateFlow(emptyMap<UUID, Int>())
     private val cleanups = HashMap<UUID, Job>()
 
     fun open(notebookId: UUID) {
-        openCounts[notebookId] = (openCounts[notebookId] ?: 0) + 1
+        openCounts.value += notebookId to (openCounts.value[notebookId] ?: 0) + 1
     }
 
     /** Waits until the pages of a notebook that was just left are cleaned up. */
@@ -28,18 +35,27 @@ class OpenNotebooks(
     }
 
     /**
+     * For the screen shown after a notebook, which can be used while the notebook still goes away:
+     * waits until it is closed, then as [awaitCleanup]. Gives up waiting for the close after a
+     * while, in case the user went back into the notebook.
+     */
+    suspend fun awaitClosed(notebookId: UUID) {
+        withTimeoutOrNull(CLOSE_TIMEOUT) { openCounts.first { notebookId !in it } }
+        awaitCleanup(notebookId)
+    }
+
+    /**
      * To call once for each [open], when the user can no longer draw in the notebook.
      *
      * @param saveLastStrokes runs first: a page that receives ink there is not empty
      */
     fun close(notebookId: UUID, saveLastStrokes: suspend () -> Unit = {}) {
-        val left = (openCounts[notebookId] ?: 1) - 1
+        val left = (openCounts.value[notebookId] ?: 1) - 1
         if (left > 0) {
-            openCounts[notebookId] = left
+            openCounts.value += notebookId to left
             scope.launch { saveLastStrokes() }
             return
         }
-        openCounts.remove(notebookId)
         cleanups[notebookId] = scope.launch {
             saveLastStrokes()
             try {
@@ -48,5 +64,7 @@ class OpenNotebooks(
                 // The pages left stay until the notebook is left again.
             }
         }
+        // Last: those who wait for it then look for the cleanup.
+        openCounts.value -= notebookId
     }
 }
