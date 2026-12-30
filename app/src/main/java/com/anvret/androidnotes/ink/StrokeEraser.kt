@@ -1,7 +1,6 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.StrokeTool
-import java.util.UUID
 
 private const val NO_POINTER = -1
 
@@ -32,9 +31,7 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     private val path = TipPath()
     private val touched = ArrayList<PageStroke>()
 
-    /** What [hitTest] was asked to prepare for the pages on screen, by page ID. */
-    private val prepared = HashMap<UUID, HitPreparation>()
-    private var preparedTool: StrokeTool? = null
+    private val preparations = HitPreparations(session, hitTest)
 
     val isErasing: Boolean
         get() = erasing != null
@@ -64,43 +61,13 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
         return true
     }
 
-    /**
-     * Gets the pages on screen ready to be erased, off the main thread, and gives up those that are
-     * not on screen any more. Cheap to call again: a page is done again only if its ink changed,
-     * and then only for its new strokes. Not during a gesture, which changes the ink all the time.
-     */
+    /** See [HitPreparations.prepare]. Not during a gesture, which changes the ink all the time. */
     fun prepare() {
-        if (isErasing) return
-        val viewport = session.viewport
-        val visible = viewport.firstVisiblePage..viewport.lastVisiblePage
-        val tool = eraserTool()
-        if (tool != preparedTool) cancelPreparation()
-        preparedTool = tool
-        val entries = prepared.entries.iterator()
-        while (entries.hasNext()) {
-            val (pageId, preparation) = entries.next()
-            if (visible.any { session.pages[it].id == pageId }) continue
-            preparation.isCanceled = true
-            entries.remove()
-        }
-        for (index in visible) {
-            val pageId = session.pages[index].id
-            val ink = session.ink.pageInk(pageId) ?: continue
-            val last = prepared[pageId]
-            if (ink.readOnly != null || last?.ink === ink) continue
-            last?.isCanceled = true
-            val preparation = HitPreparation(ink, viewport.visiblePart(index), tool)
-            prepared[pageId] = preparation
-            hitTest.prepare(preparation)
-        }
+        if (!isErasing) preparations.prepare(eraserTool())
     }
 
     /** The eraser is not chosen any more, or the view goes away. */
-    fun cancelPreparation() {
-        if (prepared.isEmpty()) return
-        for (preparation in prepared.values) preparation.isCanceled = true
-        prepared.clear()
-    }
+    fun cancelPreparation() = preparations.cancel()
 
     private fun eraserTool() =
         if (session.toolSettings.eraser.highlighterOnly) StrokeTool.HIGHLIGHTER else null
