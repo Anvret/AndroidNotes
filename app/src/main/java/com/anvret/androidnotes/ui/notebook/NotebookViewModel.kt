@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
@@ -34,6 +37,9 @@ data class ToolbarUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val showRulerButton: Boolean = false,
+    /** How many favorite colors, and how many favorite widths, are shown. */
+    val favoriteCount: Int = AppSettings().favoriteCount,
+    val toolSettings: ToolSettings = ToolSettings(),
     /** Null until it is loaded. */
     val position: ToolbarPosition? = null,
 )
@@ -43,6 +49,7 @@ class NotebookViewModel(
     private val repository: NotebookRepository,
     private val settingsRepository: SettingsRepository,
     private val toolbarRepository: ToolbarRepository,
+    private val toolSettingsRepository: ToolSettingsRepository,
 ) : ViewModel() {
     /** What the ink canvas works with, without going through [uiState]. */
     val session = EditorSession()
@@ -59,7 +66,7 @@ class NotebookViewModel(
             }
         }
         viewModelScope.launch { followSettings() }
-        viewModelScope.launch { loadToolbarPosition() }
+        viewModelScope.launch { loadToolbar() }
         load()
     }
 
@@ -93,6 +100,24 @@ class NotebookViewModel(
         }
     }
 
+    /** Changes the favorites or the options of the tools. */
+    fun changeToolSettings(transform: (ToolSettings) -> ToolSettings) {
+        showToolSettings(transform(session.toolSettings))
+        viewModelScope.launch {
+            try {
+                // On what is saved: if it could not be read, the defaults must not replace it.
+                toolSettingsRepository.update(transform)
+            } catch (_: IOException) {
+                // Not worth a message: the change stays until the notebook is closed.
+            }
+        }
+    }
+
+    private fun showToolSettings(toolSettings: ToolSettings) {
+        session.toolSettings = toolSettings
+        updateToolbar { it.copy(toolSettings = toolSettings) }
+    }
+
     private fun updateToolbar(transform: (ToolbarUiState) -> ToolbarUiState) = _uiState.update {
         it.copy(toolbar = transform(it.toolbar))
     }
@@ -100,14 +125,25 @@ class NotebookViewModel(
     private suspend fun followSettings() {
         try {
             settingsRepository.settings.collect { settings ->
-                updateToolbar { it.copy(showRulerButton = settings.showRulerButton) }
+                updateToolbar {
+                    it.copy(
+                        showRulerButton = settings.showRulerButton,
+                        favoriteCount = settings.favoriteCount,
+                    )
+                }
             }
         } catch (_: IOException) {
             // The toolbar keeps what it shows: a notebook can be used without the settings.
         }
     }
 
-    private suspend fun loadToolbarPosition() {
+    /** The position comes last, because it shows the toolbar. */
+    private suspend fun loadToolbar() {
+        try {
+            showToolSettings(toolSettingsRepository.toolSettings())
+        } catch (_: IOException) {
+            // The tools keep their defaults.
+        }
         val position =
             try {
                 toolbarRepository.position()
