@@ -82,8 +82,9 @@ export use them directly (PDF points = mm × 72 / 25.4).
 - Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
 - Fractional indexes are base-62 ASCII strings compared byte by byte.
 - `deviceId` is a UUID created at first launch.
-- The page file carries a CRC32 of its content, like each journal record. If it does not match, the
-  page opens read-only (ADR 0002).
+- The page file ends with a CRC32 of its protobuf bytes (4 bytes, big-endian), checked before they
+  are decoded. If it is missing or does not match, the page opens read-only (ADR 0002). Every later
+  version of the format keeps this footer, so that a newer file is not taken for a damaged one.
 
 **Files**, in the app's internal storage:
 

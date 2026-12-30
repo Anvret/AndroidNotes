@@ -72,5 +72,5 @@ private fun isIncompleteRecord(bytes: ByteArray, position: Int): Boolean {
     return (position + 1 until bytes.size).none { validPayloadLength(bytes, it) != null }
 }
 
-private fun crc32(bytes: ByteArray, offset: Int, length: Int): Int =
+internal fun crc32(bytes: ByteArray, offset: Int, length: Int): Int =
     CRC32().apply { update(bytes, offset, length) }.value.toInt()

@@ -22,24 +22,47 @@ internal const val SCHEMA_VERSION = 1
 
 private const val UUID_SIZE = 16
 
+/**
+ * The CRC32 of the protobuf bytes, a big-endian integer after them. It must stay the same in every
+ * later version of the format: a newer page is recognized only once its CRC32 matches.
+ */
+private const val FOOTER_SIZE = Int.SIZE_BYTES
+
 /** The page cannot be read completely, so it must not be written. */
 internal class PageReadOnlyException(val reason: ReadOnlyReason, cause: Throwable? = null) :
     IOException("Read-only page: $reason", cause)
 
 internal fun encodePageFile(pageId: UUID, strokes: List<Stroke>): ByteArray =
-    PageFile(
-            schema_version = SCHEMA_VERSION,
-            page_id = pageId.toBytes(),
-            strokes = strokes.map { it.toMessage() },
-        )
-        .encode()
+    withFooter(
+        PageFile(
+                schema_version = SCHEMA_VERSION,
+                page_id = pageId.toBytes(),
+                strokes = strokes.map { it.toMessage() },
+            )
+            .encode(),
+    )
 
 /** @throws PageReadOnlyException if [bytes] is not a page file of [pageId] this app can read */
 internal fun decodePageFile(bytes: ByteArray, pageId: UUID): List<Stroke> = decode {
-    val file = PageFile.ADAPTER.decode(bytes)
+    val file = PageFile.ADAPTER.decode(withoutFooter(bytes))
     checkVersion(file.schema_version)
     require(file.page_id.toUuid() == pageId) { "The file belongs to another page" }
     file.strokes.map { it.toStroke() }
+}
+
+/** Returns the content of a page file: [payload], the protobuf bytes, then their CRC32. */
+internal fun withFooter(payload: ByteArray): ByteArray =
+    ByteBuffer.allocate(payload.size + FOOTER_SIZE)
+        .put(payload)
+        .putInt(crc32(payload, 0, payload.size))
+        .array()
+
+/** Returns the protobuf bytes of a page file, once their CRC32 is checked. */
+private fun withoutFooter(bytes: ByteArray): ByteArray {
+    val size = bytes.size - FOOTER_SIZE
+    require(size >= 0) { "No CRC32" }
+    require(ByteBuffer.wrap(bytes).getInt(size) == crc32(bytes, 0, size)) { "Wrong CRC32" }
+    return bytes.copyOf(size)
 }
 
 internal fun encodeEdit(edit: StrokeEdit): ByteArray =
