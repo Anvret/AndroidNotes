@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.anvret.androidnotes.data.DataStoreSettingsRepository
+import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
@@ -14,6 +15,7 @@ import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
@@ -38,6 +40,9 @@ class AppContainer(context: Context) {
     val settingsRepository: SettingsRepository = DataStoreSettingsRepository(preferences)
 
     val toolbarRepository: ToolbarRepository = DataStoreToolbarRepository(preferences)
+
+    val toolSettingsRepository: ToolSettingsRepository =
+        DataStoreToolSettingsRepository(preferences)
 
     /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
     val strokeRepository: StrokeRepository =

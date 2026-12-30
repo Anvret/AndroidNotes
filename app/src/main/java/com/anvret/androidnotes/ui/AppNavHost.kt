@@ -61,6 +61,7 @@ fun AppNavHost(container: AppContainer) {
                             container.notebookRepository,
                             container.settingsRepository,
                             container.toolbarRepository,
+                            container.toolSettingsRepository,
                         )
                     },
                 onBack = backToLibrary,
