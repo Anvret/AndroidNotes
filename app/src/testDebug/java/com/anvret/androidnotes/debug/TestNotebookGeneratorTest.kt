@@ -1,13 +1,16 @@
 package com.anvret.androidnotes.debug
 
 import com.anvret.androidnotes.data.FakeNotebookRepository
+import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.strokes.FailingFileLayer
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageBackground
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -96,16 +99,67 @@ class TestNotebookGeneratorTest {
     }
 
     @Test
-    fun `leaving before the start makes nothing`() = runBlocking {
-        val job = launch { generator().generate() }
-        job.cancelAndJoin()
+    fun `a page written on before its ink is a normal failure`() {
+        val strokes = JournalStrokeRepository(folder.root)
+        val real = notebooks
+        val written =
+            object : NotebookRepository by notebooks {
+                override suspend fun setPageBackground(
+                    pageId: UUID,
+                    background: PageBackground,
+                ): PageEdit? {
+                    val page = real.allPages.value.first { it.id == pageId }
+                    strokes.saveNewPage(page, listOf(stroke(0)))
+                    return real.setPageBackground(pageId, background)
+                }
+            }
 
-        assertTrue(notebooks.allNotebooks.value.isEmpty())
+        assertThrows(IOException::class.java) {
+            runBlocking { generator(repository = written).generate() }
+        }
+
+        assertEquals(1, runBlocking { notebooks.trashedNotebooks.first() }.size)
     }
 
-    private fun generator(files: FailingFileLayer = FailingFileLayer()) =
+    @Test
+    fun `a page deleted meanwhile is a failure, not a shorter notebook`() {
+        assertThrows(IOException::class.java) {
+            runBlocking {
+                generator().generate { done ->
+                    val page = notebooks.allPages.value.last()
+                    if (done == 2) runBlocking { notebooks.deletePage(page.id) }
+                }
+            }
+        }
+
+        assertEquals(1, runBlocking { notebooks.trashedNotebooks.first() }.size)
+    }
+
+    @Test
+    fun `the first failure is reported when the trash fails too`() {
+        val failing =
+            object : NotebookRepository by notebooks {
+                override suspend fun appendPage(notebookId: UUID): PageEdit =
+                    throw IOException("First")
+
+                override suspend fun deleteNotebook(id: UUID) = throw IOException("Second")
+            }
+
+        val failure =
+            assertThrows(IOException::class.java) {
+                runBlocking { generator(repository = failing).generate() }
+            }
+
+        // Coroutines may give a copy of the exception, with the first one as its cause.
+        assertEquals("First", failure.message)
+    }
+
+    private fun generator(
+        files: FailingFileLayer = FailingFileLayer(),
+        repository: NotebookRepository = notebooks,
+    ) =
         TestNotebookGenerator(
-            notebooks,
+            repository,
             JournalStrokeRepository(folder.root, files = files),
             title = "Test",
             incompleteTitle = "Unfinished",

@@ -3,6 +3,9 @@ package com.anvret.androidnotes.debug
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.model.Page
+import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -28,10 +31,11 @@ internal class TestNotebookGenerator(
 ) {
     /**
      * Adds a new notebook at each call. If it fails or is cancelled, what was made goes to the
-     * trash. A cancellation waits for the end of the current page.
+     * trash, if the disk still allows it. A cancellation waits for the end of the current page.
      *
      * @param onPageDone receives the number of pages done, on another thread
-     * @throws java.io.IOException for example when the disk is full
+     * @throws IOException for example when the disk is full, or when the user changed the notebook
+     *   meanwhile
      */
     suspend fun generate(onPageDone: (Int) -> Unit = {}) {
         val caller = currentCoroutineContext()
@@ -45,21 +49,29 @@ internal class TestNotebookGenerator(
                     first.orientation,
                     first.background,
                 )
-            var isComplete = false
             try {
+                val pageIds = HashSet<UUID>()
                 repeat(pageCount) { index ->
                     caller.ensureActive()
                     val page =
                         if (index == 0) notebooks.pages(notebook.id).first().first()
                         else notebooks.appendPage(notebook.id).after
                     fill(page, index)
+                    pageIds += page.id
                     onPageDone(index + 1)
                 }
                 caller.ensureActive()
+                // Leaving the notebook deletes its last page if it has no ink yet.
+                val livePages = notebooks.pages(notebook.id).first().map { it.id }
+                if (!livePages.containsAll(pageIds)) throw IOException("A page was deleted")
                 notebooks.renameNotebook(notebook.id, title)
-                isComplete = true
-            } finally {
-                if (!isComplete) notebooks.deleteNotebook(notebook.id)
+            } catch (e: Throwable) {
+                try {
+                    notebooks.deleteNotebook(notebook.id)
+                } catch (deleteError: IOException) {
+                    e.addSuppressed(deleteError)
+                }
+                throw e
             }
         }
     }
@@ -70,6 +82,14 @@ internal class TestNotebookGenerator(
         // Before the ink: the format can no longer change after it.
         val sized = notebooks.setPageFormat(page.id, dense.format, dense.orientation)?.after ?: page
         val ready = notebooks.setPageBackground(page.id, dense.background)?.after ?: sized
-        strokes.saveNewPage(ready, denseStrokes(ready, index, dense.strokeCount))
+        val ink = denseStrokes(ready, index, dense.strokeCount)
+        try {
+            strokes.saveNewPage(ready, ink)
+        } catch (e: CancellationException) {
+            // It is an IllegalStateException too.
+            throw e
+        } catch (e: IllegalStateException) {
+            throw IOException("The user wrote on the page before its ink", e)
+        }
     }
 }
