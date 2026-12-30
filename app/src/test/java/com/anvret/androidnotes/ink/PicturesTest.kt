@@ -81,6 +81,32 @@ class PicturesTest {
     }
 
     @Test
+    fun `before the first drawing, the strokes since the page was loaded are missing`() {
+        val loaded = PageInk(PageStrokes(listOf(near)))
+        val new = strokeAt(3, 20)
+        val request = picture.request(loaded)
+        picture.follow(loaded.with(added(new)))
+        assertEquals(listOf(new), picture.missing.map { it.stroke })
+
+        picture.deliver(request, "image")
+        picture.follow(loaded.with(added(new)))
+        assertEquals(listOf(new), picture.missing.map { it.stroke })
+
+        picture.forget()
+        picture.follow(loaded.with(added(new)))
+        assertEquals(listOf(new), picture.missing.map { it.stroke })
+    }
+
+    @Test
+    fun `a frame draws only the last strokes of a crowd`() {
+        val strokes = List(5) { PageStroke(if (it == 3) far else near, isWet = false) }
+        assertEquals(0, firstToDraw(strokes, picture.area, max = 4))
+        // 4, then 2: the one elsewhere does not count.
+        assertEquals(2, firstToDraw(strokes, picture.area, max = 2))
+        assertEquals(5, firstToDraw(strokes, picture.area, max = 0))
+    }
+
+    @Test
     fun `tiles cover the page and nothing more`() {
         val tiles = PageTiles<String>(PageSize(210f, 297f), 10f)
         assertEquals(5, tiles.columns)

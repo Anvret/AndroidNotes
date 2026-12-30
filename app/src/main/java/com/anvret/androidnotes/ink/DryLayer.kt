@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import com.anvret.androidnotes.model.PageSize
 import java.util.UUID
@@ -21,6 +22,13 @@ private const val MAX_OLD_PREVIEWS = 24
 
 /** A preview is only drawn again when it misses more strokes than this. */
 private const val MAX_MISSING_IN_PREVIEW = 32
+
+/** How many strokes a frame draws itself. An undo can bring back hundreds of them at once. */
+private const val MAX_DIRECT_STROKES = 64
+
+/** The ink being written and the frames come first: a late tile is hidden by the preview. */
+private const val WORKER_PRIORITY =
+    Process.THREAD_PRIORITY_DEFAULT + 4 * Process.THREAD_PRIORITY_LESS_FAVORABLE
 
 /**
  * The dry strokes of the loaded pages, as bitmaps (ADR 0003): tiles of what is on screen at the
@@ -53,6 +61,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private val oldPreviews = LinkedHashMap<UUID, Bitmap>(MAX_OLD_PREVIEWS, 0.75f, true)
 
     private var frame = 0
+    private var directStrokesLeft = 0
     private var scale = 0f
 
     /** The zoom changed since the last frame: tiles for this one would be useless at the next. */
@@ -71,6 +80,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
 
     fun beginFrame(pixelsPerMm: Float) {
         frame++
+        directStrokesLeft = MAX_DIRECT_STROKES
         isZooming = pixelsPerMm != scale
         if (!isZooming) return
         scale = pixelsPerMm
@@ -159,7 +169,8 @@ class DryLayer(private val requestFrame: () -> Unit) {
                 val isVisible = row in rows && column in columns
                 val tile = tiles.tile(column, row)
                 tile.lastFrame = frame
-                tile.follow(page.latestInk)
+                // Until it is drawn, the changes of the preview are used.
+                if (tile.isDrawn) tile.follow(page.latestInk)
                 val isLate = !tile.isDrawn || tile.isWrong || tile.missing.isNotEmpty()
                 if (isLate && !tile.isRequested && !isZooming) {
                     val jobs = if (isVisible) visibleJobs else aheadJobs
@@ -193,15 +204,19 @@ class DryLayer(private val requestFrame: () -> Unit) {
             preview?.let { drawPreview(canvas, it, page.size, left, top) }
         }
         canvas.translate(left, top)
-        canvas.scale(scale, scale)
-        val missing = if (tile.isDrawn) tile.missing else page.preview.missing
-        for (index in missing.indices) {
-            val shape = missing[index].shape
-            if (shape.bounds.intersects(tile.area)) {
-                renderer.draw(canvas, shape.ink, strokeToScreen)
-            }
-        }
+        drawStrokes(canvas, if (tile.isDrawn) tile.missing else page.preview.missing, tile.area)
         canvas.restore()
+    }
+
+    /** Draws the [strokes] that touch [area] of a page whose corner is at the origin. */
+    private fun drawStrokes(canvas: Canvas, strokes: List<PageStroke>, area: MmBox) {
+        canvas.scale(scale, scale)
+        for (index in firstToDraw(strokes, area, directStrokesLeft) until strokes.size) {
+            val shape = strokes[index].shape
+            if (!shape.bounds.intersects(area)) continue
+            renderer.draw(canvas, shape.ink, strokeToScreen)
+            directStrokesLeft--
+        }
     }
 
     private fun drawPreview(
@@ -292,10 +307,18 @@ class DryLayer(private val requestFrame: () -> Unit) {
 
     private companion object {
         // Shared by the views that follow one another, and never stopped.
-        val tileWorkers: Executor = Executors.newFixedThreadPool(2)
+        val tileWorkers: Executor = newWorkers()
 
         /** Apart, so that a preview never waits for the tiles: without it a page looks empty. */
-        val previewWorkers: Executor = Executors.newFixedThreadPool(2)
+        val previewWorkers: Executor = newWorkers()
         val painter = InkPainter()
+
+        fun newWorkers(): Executor =
+            Executors.newFixedThreadPool(2) { work ->
+                Thread {
+                    Process.setThreadPriority(WORKER_PRIORITY)
+                    work.run()
+                }
+            }
     }
 }

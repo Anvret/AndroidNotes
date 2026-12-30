@@ -42,9 +42,12 @@ class Picture<B : Any>(val area: MmBox) {
     /** The last frame that needed it. */
     var lastFrame = 0
 
-    /** Compares it with [ink]. A change elsewhere on the page leaves it as it is. */
+    /**
+     * Compares it with [ink]. A change elsewhere on the page leaves it as it is. Before it is
+     * drawn, it misses the strokes that appeared since the page was loaded.
+     */
     fun follow(ink: PageInk) {
-        if (!isDrawn || ink.version == followed) return
+        if (ink.version == followed) return
         followed = ink.version
         val changes = ink.changesSince(version, area)
         missing = changes?.added.orEmpty()
@@ -81,6 +84,8 @@ class Picture<B : Any>(val area: MmBox) {
         cancelRequest()
         image = null
         isDrawn = false
+        version = 0
+        followed = 0
         missing = emptyList()
         isWrong = false
     }
@@ -132,6 +137,20 @@ fun firstTile(startPx: Float): Int = floor(-startPx / TILE_PX).toInt()
 
 /** The last one, in a view of [viewPx]. */
 fun lastTile(startPx: Float, viewPx: Int): Int = floor((viewPx - startPx) / TILE_PX).toInt()
+
+/**
+ * Where to start in [strokes] to draw at most [max] of those that touch [area]: the last ones,
+ * which are above the others. The rest waits for the workers.
+ */
+fun firstToDraw(strokes: List<PageStroke>, area: MmBox, max: Int): Int {
+    var count = 0
+    for (index in strokes.indices.reversed()) {
+        if (!strokes[index].shape.bounds.intersects(area)) continue
+        if (count == max) return index + 1
+        count++
+    }
+    return 0
+}
 
 /**
  * Forgets the least recently needed of [pictures] until at most [maxImages] have an image. Those of
