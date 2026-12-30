@@ -152,6 +152,39 @@ private constructor(
         val (added, removed) = changed.values.partition { it.isShown }
         return InkChanges(added.sortedWith(PageStroke.DRAWING_ORDER), removed.isNotEmpty())
     }
+
+    /**
+     * Whether a single edit removed strokes and added others since [version], or if that is
+     * forgotten: then an old picture cannot be completed, it must be replaced.
+     */
+    fun hasReplacedSince(version: Int): Boolean =
+        version < changesFrom || replacingVersions(version).isNotEmpty()
+
+    /**
+     * The strokes added since [version] by edits that only add, in drawing order. Those deleted
+     * since are left out, unless they were replaced by others, and so are those deleted then
+     * restored: they were there.
+     */
+    fun addedAloneSince(version: Int): List<PageStroke> {
+        if (version >= this.version || version < changesFrom) return emptyList()
+        val replacing = replacingVersions(version)
+        val changed = LinkedHashMap<UUID, PageStroke>()
+        for (change in changes) {
+            if (change.version <= version || change.version in replacing) continue
+            val id = change.stroke.stroke.id
+            if (changed.remove(id) == null) changed[id] = change.stroke
+        }
+        return changed.values.filter { it.isShown }.sortedWith(PageStroke.DRAWING_ORDER)
+    }
+
+    private fun replacingVersions(since: Int): Set<Int> =
+        changes
+            .filter { it.version > since }
+            .groupBy { it.version }
+            .filterValues { edit ->
+                edit.any { it.stroke.isShown } && !edit.all { it.stroke.isShown }
+            }
+            .keys
 }
 
 /** What a part of a page shows now and did not show before. */

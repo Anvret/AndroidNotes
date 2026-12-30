@@ -168,48 +168,30 @@ class PicturesTest {
     }
 
     @Test
-    fun `tiles are ready once all those on screen are exact`() {
-        val tiles = PageTiles<String>(PageSize(210f, 297f), 10f)
-        val preview = Picture<String>(PageSize(210f, 297f).toBox())
-        assertFalse(tiles.isReady(0..1, 0..0))
-        tiles.tile(0, 0).adopt("a")
-        assertFalse(tiles.isReady(0..1, 0..0, preview))
-        preview.adopt("whole page")
-        assertTrue("shown by the preview", tiles.isReady(0..1, 0..0, preview))
-        assertFalse(tiles.isReady(0..1, 0..0))
-        tiles.tile(1, 0).adopt(null)
-        assertTrue(tiles.isReady(0..1, 0..0))
-
+    fun `a new picture takes the image of an old one only where the ink is the same`() {
         val ink = PageInk(PageStrokes(emptyList()))
-        tiles.tile(0, 0).follow(ink.with(StrokeEdit(added = listOf(near))))
-        assertFalse("it misses a stroke", tiles.isReady(0..1, 0..0, preview))
+        val old = Picture<String>(picture.area)
+        val request = old.request(ink)
+        old.deliver(request, "old")
+
+        val elsewhere = ink.with(StrokeEdit(added = listOf(far)))
+        val same = Picture<String>(picture.area).apply { takeFrom(old, elsewhere) }
+        assertEquals("old", same.image)
+        assertTrue(same.isRight)
+        val changed = Picture<String>(picture.area)
+        changed.takeFrom(old, elsewhere.with(StrokeEdit(added = listOf(near))))
+        assertFalse(changed.isDrawn)
     }
 
     @Test
-    fun `the lifted strokes are shown from the first move until the page shows it`() {
-        val switch = LiftSwitch()
-        switch.update(isMoving = false, isPageReady = true, areThePartsReady = true)
-        assertFalse(switch.isActive || switch.isLifted)
-
-        switch.update(isMoving = true, isPageReady = true, areThePartsReady = false)
-        assertTrue("they wait", switch.isActive && !switch.isLifted)
-        switch.update(isMoving = true, isPageReady = true, areThePartsReady = true)
-        assertTrue(switch.isLifted)
-        switch.update(isMoving = true, isPageReady = true, areThePartsReady = false)
-        assertTrue("a tile that comes on screen is late", switch.isLifted)
-
-        // The stylus is up: the tiles of the page are old.
-        switch.update(isMoving = false, isPageReady = false, areThePartsReady = false)
-        assertTrue(switch.isLifted)
-        switch.update(isMoving = false, isPageReady = true, areThePartsReady = true)
-        assertFalse(switch.isActive || switch.isLifted)
-    }
-
-    @Test
-    fun `parts that change during a move wait for their pictures`() {
-        val old = LiftSwitch().apply { update(true, isPageReady = true, areThePartsReady = true) }
-        val new = LiftSwitch().apply { follow(old) }
-        assertTrue(new.isActive && !new.isLifted)
+    fun `a borrowed image is not counted`() {
+        val pictures = List(3) { Picture<String>(picture.area).apply { lastFrame = 1 } }
+        val ink = PageInk(PageStrokes(emptyList()))
+        pictures[0].let { it.deliver(it.request(ink), "a") }
+        pictures[1].let { it.deliver(it.request(ink), "b") }
+        pictures[2].borrow("a")
+        trimPictures(pictures, maxImages = 2, frame = 2)
+        assertTrue(pictures.all { it.image != null })
     }
 
     @Test

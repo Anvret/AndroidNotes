@@ -182,6 +182,11 @@ hand-over    → the stroke is not wet any more → dry stroke
   restored. `PageInk` remembers its last changes with their bounds, so a tile asks what changed in
   its area since it was drawn. A new highlighter stroke may show above pen ink, and a deleted stroke
   may stay, until the tiles are redrawn.
+- **Replaced strokes** (`PageScene`, in plain Kotlin): an edit that both removes and adds strokes
+  (any action on a selection, its undo) gets new pictures, which take over the tiles it does not
+  touch. What was on screen stays there until all the new tiles on screen are drawn, then goes in
+  one frame, whatever other edit or selection comes meanwhile. Strokes only added since are drawn
+  over it at once. No stroke is shown twice, nor disappears.
 - **Finished but not handed over**: for up to 500 ms a finished stroke is still in the wet layer. It
   is already saved, in the undo history and in `NotebookInk`, only marked as wet so that the dry
   layer does not draw it twice. Leaving the notebook, removing its empty last pages, undo and the
@@ -215,7 +220,7 @@ hand-over    → the stroke is not wet any more → dry stroke
   draws a loop on one page (`LassoLoop`, at most 1024 points), closed by a straight line. At pen up
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
   inside, as the option says. A tap selects nothing. Landing in the frame of the selection moves it
-  instead, anywhere else drops it. The events come once per frame, and the pages stay in place.
+  instead, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
   deleted), with any of its strokes (undo, redo) and with another tool. A rotation keeps it. The
   copies that an action makes become the selection. New actions on it go through
@@ -226,9 +231,8 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Lifted strokes**: a move draws no tile again. As soon as there is a selection, and once the page
   itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
   strokes, which shares the tiles they do not touch, and those strokes alone, drawn at a distance.
-  Both come from `InkPainter`, like all dry ink. `LiftSwitch` shows them in place of the page from
-  the first move until the tiles of the page show its result, always in one frame: no stroke is drawn
-  twice. While they are lifted, the strokes are above the others. They serve again for the next move.
+  Both come from `InkPainter`, like all dry ink. `PageScene` shows them in place of the page from
+  the first move until the tiles of the page show its result, always in one frame. While they are lifted, the strokes are above the others. They serve again for the next move.
 - **Bar of the selection** (`SelectionBar`): the canvas tells the place of the frame at each draw,
   and only the placement phase of the bar reads it. It is hidden during a move.
 - **Tiles while erasing**: only those on screen are drawn again, neither those around nor the

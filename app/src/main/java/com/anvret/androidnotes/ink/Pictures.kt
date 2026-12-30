@@ -81,6 +81,7 @@ class Picture<B : Any>(val area: MmBox) {
         this.request = null
         this.image = image
         isDrawn = true
+        isBorrowed = false
         version = request.ink.version
         followed = version
         missing = emptyList()
@@ -88,11 +89,26 @@ class Picture<B : Any>(val area: MmBox) {
         return true
     }
 
-    /** Takes the [image] of another picture instead of being drawn: the ink there is the same. */
-    fun adopt(image: B?) {
+    /** Its [image] belongs to another picture. */
+    var isBorrowed = false
+        private set
+
+    /** Shows the [image] of another picture, of the same ink there, instead of being drawn. */
+    fun borrow(image: B?) {
         forget()
         this.image = image
         isDrawn = true
+        isBorrowed = true
+    }
+
+    /** Takes the image of an [old] picture of the same area, if [ink] has not changed there. */
+    fun takeFrom(old: Picture<B>, ink: PageInk) {
+        if (!old.isDrawn || ink.changesSince(old.version, area)?.isEmpty != true) return
+        forget()
+        image = old.image
+        isDrawn = true
+        version = ink.version
+        followed = ink.version
     }
 
     /** Gives its memory back. It has to be drawn again. */
@@ -100,6 +116,7 @@ class Picture<B : Any>(val area: MmBox) {
         cancelRequest()
         image = null
         isDrawn = false
+        isBorrowed = false
         version = 0
         followed = 0
         missing = emptyList()
@@ -162,17 +179,14 @@ class PageTiles<B : Any>(val area: MmBox, val pixelsPerMm: Float) {
                 .also { tiles[index] = it }
     }
 
-    /**
-     * Whether what is shown there is exact: every tile is, or for one not drawn yet, the [preview]
-     * of the whole area if it is given.
-     */
-    fun isReady(columns: IntRange, rows: IntRange, preview: Picture<B>? = null): Boolean {
+    /** Whether [predicate] is true for all these tiles. */
+    inline fun all(
+        columns: IntRange,
+        rows: IntRange,
+        predicate: (Picture<B>) -> Boolean,
+    ): Boolean {
         for (row in rows) {
-            for (column in columns) {
-                val tile = tile(column, row)
-                val isReady = if (tile.isDrawn) tile.isRight else preview?.isRight == true
-                if (!isReady) return false
-            }
+            for (column in columns) if (!predicate(tile(column, row))) return false
         }
         return true
     }
@@ -191,38 +205,6 @@ class PageTiles<B : Any>(val area: MmBox, val pixelsPerMm: Float) {
 
 /** The whole page. */
 fun PageSize.toBox() = MmBox(0f, 0f, widthMm, heightMm)
-
-/**
- * Chooses who draws a page with selected strokes: the page itself, or its two lifted parts
- * ([LiftedInk]). The parts take over during a move, and keep the strokes in their new place until
- * the page is drawn again. The change always happens in one frame, once the other side is ready: no
- * stroke is ever shown twice, nor disappears.
- */
-class LiftSwitch {
-    /** A move is not shown by the page yet. */
-    var isActive = false
-        private set
-
-    /** The parts are drawn. If they are not while [isActive], the page stays as it was. */
-    var isLifted = false
-        private set
-
-    /** To call for each frame. The parts are ready once their tiles on screen are drawn. */
-    fun update(isMoving: Boolean, isPageReady: Boolean, areThePartsReady: Boolean) {
-        if (isMoving) {
-            isActive = true
-        } else if (isPageReady) {
-            isActive = false
-            isLifted = false
-        }
-        if (isActive && areThePartsReady) isLifted = true
-    }
-
-    /** The parts changed: those of [previous] are gone, but not the move it was showing. */
-    fun follow(previous: LiftSwitch) {
-        isActive = previous.isActive
-    }
-}
 
 /** The first tile that can be seen when a page starts at [startPx] of the view. */
 fun firstTile(startPx: Float): Int = floor(-startPx / TILE_PX).toInt()
@@ -272,10 +254,10 @@ class DirectStrokes(private val max: Int) {
 
 /**
  * Forgets the least recently needed of [pictures] until at most [maxImages] have an image. Those of
- * the current [frame] always stay.
+ * the current [frame] always stay. The borrowed images are not counted: they cost nothing.
  */
 fun <B : Any> trimPictures(pictures: List<Picture<B>>, maxImages: Int, frame: Int) {
-    val withImage = pictures.filter { it.image != null }
+    val withImage = pictures.filter { it.image != null && !it.isBorrowed }
     val excess = withImage.size - maxImages
     if (excess <= 0) return
     withImage
