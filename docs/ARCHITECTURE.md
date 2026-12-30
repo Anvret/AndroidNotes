@@ -21,6 +21,9 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Brush | A tool's settings: color, size, family. | Style |
 | Asset | An imported file (PDF, image), stored under its SHA-256 hash. | Attachment |
 | Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
+| Selection | The strokes chosen with the lasso, all on one page. | Group |
+| Handle | What the stylus grabs on the frame of the selection: 4 corners to resize it, one to turn it. | Grip, Anchor |
+| Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
 | Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
@@ -160,9 +163,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Double tap** of two fingers undoes, of three fingers redoes (`FingerDoubleTaps`). The fingers of
   a tap are down together, stay in place and lift within the system double tap time. The stylus, a
   scroll, a pinch or a finger on the toolbar cancels it.
-- **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
-  pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
-  as soon as one pointer is on it.
+- **What floats over the canvas** (the toolbar, the bar of the selection) is told to `InkCanvasView`
+  as a `CoveredArea`: a pointer that lands there is ignored, because Compose sends the whole
+  multi-touch event to the view as soon as one pointer is on it.
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
   nor zoom from pen down to the hand-over (1 s at most after pen up).
 - **Ruler** (`Ruler`): it lies in the millimeters of `PageLayout`, like the pages: x from their common
@@ -175,8 +178,10 @@ hand-over    → the stroke is not wet any more → dry stroke
   one and without allocating, and does the same to the predicted points from a copy of its state. The
   side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
   draws nothing until pen up. One that starts within 3 mm of a long edge, or 1 mm inside it, stays on
-  that line until pen up, unless the line would start outside the page. Another one slides along the side it reaches, until it passes the end or comes back more than
-  3 mm away. The eraser and the lasso ignore the ruler.
+  that line until pen up, unless the line would start outside the page. Another one slides along the
+  side it reaches, until it passes the end or comes back more than 3 mm away. The eraser and the
+  lasso ignore the ruler, whether they come from the toolbar or from a button. The frame of the
+  selection, its handles and the circle of the eraser are drawn over the ruler.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it. For the strokes, it belongs in `drawnColor`.
@@ -193,6 +198,11 @@ hand-over    → the stroke is not wet any more → dry stroke
   restored. `PageInk` remembers its last changes with their bounds, so a tile asks what changed in
   its area since it was drawn. A new highlighter stroke may show above pen ink, and a deleted stroke
   may stay, until the tiles are redrawn.
+- **Replaced strokes** (`PageScene`, in plain Kotlin): an edit that both removes and adds strokes
+  (any action on a selection, its undo) gets new pictures, which take over the tiles it does not
+  touch. What was on screen stays there until all the new tiles on screen are drawn, then goes in
+  one frame, whatever other edit or selection comes meanwhile. Strokes only added since are drawn
+  over it at once. No stroke is shown twice, nor disappears.
 - **Finished but not handed over**: for up to 500 ms a finished stroke is still in the wet layer. It
   is already saved, in the undo history and in `NotebookInk`, only marked as wet so that the dry
   layer does not draw it twice. Leaving the notebook, removing its empty last pages, undo and the
@@ -204,6 +214,83 @@ hand-over    → the stroke is not wet any more → dry stroke
   may then never hand over again. The finished strokes become dry at once, the unfinished one is
   dropped. The same happens if strokes still wait 1 s after pen up. Otherwise the view is kept,
   because ink never stops the thread of an old one. `StrokeWriter` decides this, without Android.
+- **Eraser** (`StylusEraser` for the events and the circle that shows its size, `StrokeEraser` for the
+  rest): for each event, it deletes the strokes touched since the last one, on every visible page it
+  crosses. It tests the way between the points, not only the points. The events come once per frame:
+  the eraser does not need the unbuffered ones. The pages stay in place meanwhile. A page read-only
+  or still being read keeps its strokes. A stroke erased while wet stays visible until the hand-over.
+- **An eraser gesture is one edit**: the strokes leave the screen as soon as they are touched, but are
+  deleted in memory only (`NotebookInk.Erasing`). At pen up, the gesture is saved as one journal
+  record for each page it touched, and enters the undo history. An interrupted gesture
+  (`ACTION_CANCEL`, rotation, background, notebook left) ends there and is saved the same way, before
+  any compaction. If the app is killed with the eraser down, the unfinished gesture is dropped: its
+  strokes come back. A page read again during the gesture gets its deletions again.
+- **Hit testing**: `HitTesting.kt` for every tool. `TipPath.findTouched` finds the strokes of a page
+  that a round tip touches along a path: bounding boxes first, then `StrokeHitTest`. For each move,
+  `TipArea` is what the tip covers of the page, cut at its edges: ink hidden beyond them is never
+  touched. The real `StrokeHitTest`, `InkHitTest`, compares it with the outline of ink with
+  `ink-geometry`; unit tests use another. The spatial indexes are built on a worker, for the pages on
+  screen while the eraser is chosen, or at the first measure if it comes sooner. A page that leaves
+  the screen, another tool or a view that goes away cancels this work.
+- **Lasso** (`StylusLasso` for the events and the drawing, `StrokeLasso` for the rest): the stylus
+  draws a loop on one page (`LassoLoop`, at most 1024 points), closed by a straight line. At pen up
+  it selects the strokes whose visible ink is inside or touches the line, or only those entirely
+  inside, as the option says. A tap selects nothing. Landing on a handle of the selection resizes or
+  turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
+- **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
+  `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
+  (held, or pressed once, as the setting says), else the lasso while strokes are selected, else the
+  one chosen in the toolbar (`EditorSession.tool`). `StylusButtonReader`
+  reads the buttons in every event of the stylus, so a missed press or release is found at the next
+  one. Hover events are not believed while the button events of the stylus say otherwise: Compose
+  sends old ones again when the layout changes. A gesture
+  keeps its tool until pen up. The toolbar shows `ToolSwitch.tool`, which only changes with the tool.
+- **After the lasso button**: the selection can still be changed without the button. A gesture outside
+  it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
+  and the gesture is a tap: short and in place for the pen, in place for the eraser.
+- **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
+  deleted), with any of its strokes (undo, redo), when another tool is chosen in the toolbar and when
+  a gesture starts with another tool. A rotation of the
+  tablet keeps it. The strokes that an action makes become the selection. New actions on it go through
+  `InkSelection.replace`, which is `NotebookInk.replace`: one edit, one journal record.
+- **Moving, resizing or turning a selection** saves nothing before pen up, and nothing at all if it
+  is interrupted (`ACTION_CANCEL`, rotation of the tablet, background) or ends as it started. The
+  change in progress is a `Similarity` (place, size and direction, same proportions), always counted
+  from the saved strokes. `Stroke.changedBy` applies it, rounded once to the micrometer.
+  `PageLimits` keeps a point near the middle of each stroke on the page: a stroke can be cut by the
+  edge, never hidden entirely.
+- **Resize**: around the opposite corner of the frame, from 2 mm for the longest side (or strokes
+  20 µm wide) to the size of the page. Past the opposite corner, the selection stays at its smallest
+  size. With the widths kept (`FixedWidths`), only the points are resized: the edges of the ink are
+  computed from both, so that the opposite corner stays and the frame fits the ink. A dot then has
+  nothing to resize.
+- **Turn**: around the center the selection had when it was made, which follows its moves. The angle
+  since then is kept (`SelectionTurn`), so the selection can come back exactly to its first
+  direction, which is one of the 4 it snaps to. The frame turns with the strokes, then is straight
+  again. Near an edge the strokes are pushed back on the page; where they are too long for it, they
+  stop turning.
+- **Handles** (`SelectionFrame`): they are kept on screen and beside the toolbar: a corner under it
+  is grabbed on one of its sides. The one that turns also stays away from the center.
+  They come before the inside of the frame, but leave the middle of a small one to move it.
+- **Copy and paste** (`CopiedStrokes`): in the memory of the `InkSelection`, so for this notebook
+  until it is closed. Each paste makes new strokes above those of the page (`NotebookInk.add`),
+  entirely on it, and smaller only if they are larger than it. It switches to the lasso.
+- **Lifted strokes**: a move draws no tile again. As soon as there is a selection, and once the page
+  itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
+  strokes, which shares the tiles they do not touch, and those strokes alone, drawn moved, resized or turned.
+  Both come from `InkPainter`, like all dry ink. `PageScene` shows them in place of the page from
+  the first move until the tiles of the page show its result, always in one frame. The
+  `SelectionPosition`, the same object from move to move, tells where they are. While they are lifted, the strokes are above the others. They serve again for the next move;
+  any other action makes new ones, with a new `SelectionPosition`.
+- **Live strokes** (`LiveStrokes`): stretched tiles are wrong when the widths do not follow the size,
+  and when a highlighter turns, because its tip does not. A worker then draws the visible selected
+  strokes as they will be, one picture at a time, and the last one is stretched meanwhile. So the
+  strokes are always at the right place, and their details a bit late.
+- **Bar of the selection** (`SelectionBar`): the canvas tells the place of the frame at each draw,
+  and only the placement phase of the bar reads it. It is hidden during a move.
+- **Tiles while erasing**: only those on screen are drawn again, neither those around nor the
+  previews. A request that waits for a worker follows the ink (`PictureRequest.update`); one being
+  drawn is finished and shown, so that changes that never stop do not starve a tile.
 - **Direct drawing**: at most 64 strokes per frame are drawn over the tiles by the main thread, the
   topmost of each tile first; the others wait for their tiles. A stroke over several tiles counts
   once. The few strokes a preview misses (32 at most) are always drawn. The workers run at a lower
@@ -212,8 +299,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 
 ## Undo and redo
 
-- An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted. Undo and redo
-  only flip `deletedAt`, and are saved in the journal like any edit.
+- An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted, or one of these
+  for each page if it covers several (`InkEdits`: an eraser gesture). Undo and redo only flip
+  `deletedAt`, and are saved in the journal like any edit.
 - Page actions (insert, duplicate, delete, move, background, format) are edits too. Each one returns
   a `PageEdit`, which `NotebookRepository.applyPageEdit` redoes, or undoes once reversed. The page
   keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`.
@@ -221,7 +309,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 - `EditHistory` (`EditorSession.history`) runs edits, undos and redos one at a time, in the order they
   were asked: `perform` for a user action, `undo` and `redo` with the function that saves. One that
   fails leaves the history as it was, so it always matches the disk. An edit on ink is recorded with
-  `perform` once the pen is up and the stroke is given to `StrokeRepository.save`, never before.
+  `perform` once the pen is up and the stroke is given to `StrokeRepository.save`, never before. An
+  eraser gesture holds the queue from its first deletion to its end: an undo asked meanwhile waits,
+  then undoes all of it.
 - Undoing an edit on a page that is off screen scrolls to it (`EditorSession.revealPage`, which waits
   for the page list that contains the change). If the undo removes the page, the next one takes its
   place on screen.
@@ -245,8 +335,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves
-  on a read-only page.
+  eraser gesture with `startErasing`, an action on a selection with `replace` or `delete`, a paste
+  with `add`, an undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves on a
+  read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows

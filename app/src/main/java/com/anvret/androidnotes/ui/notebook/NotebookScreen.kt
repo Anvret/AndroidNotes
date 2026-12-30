@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.ink.CoveredArea
 import com.anvret.androidnotes.ink.InkCanvasView
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
@@ -54,6 +55,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle()
     val loadFailed by remember { derivedStateOf { uiState.value.loadFailed } }
     val toolbarPlacement = remember { ToolbarPlacement() }
+    val selectionPlacement = remember(toolbarPlacement) { SelectionBarPlacement(toolbarPlacement) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
 
     Scaffold(
@@ -69,7 +71,12 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                     }
                 }
             } else {
-                PageCanvas(viewModel, toolbarPlacement, Modifier.fillMaxSize())
+                PageCanvas(
+                    viewModel,
+                    toolbarPlacement,
+                    selectionPlacement,
+                    Modifier.fillMaxSize(),
+                )
                 NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
                 InkWarnings(
                     uiState = uiState,
@@ -88,6 +95,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                             .padding(dimensionResource(R.dimen.spacing_20)),
                 )
             }
+            SelectionBar(uiState, selectionPlacement, viewModel)
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
             PageMenu(uiState, viewModel)
             PageOverview(uiState, viewModel)
@@ -136,13 +144,18 @@ private fun NotebookToolbar(
 private fun PageCanvas(
     viewModel: NotebookViewModel,
     toolbarPlacement: ToolbarPlacement,
+    selectionPlacement: SelectionBarPlacement,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
     val rulerColors = MaterialTheme.colorScheme.rulerColors
     AndroidView(
         factory = { context ->
-            InkCanvasView(context, viewModel.session, toolbarPlacement::covers).apply {
+            val covered = CoveredArea { x, y ->
+                toolbarPlacement.covers(x, y) || selectionPlacement.covers(x, y)
+            }
+            InkCanvasView(context, viewModel.session, covered, toolbarPlacement::covers).apply {
+                onSelectionFrame = selectionPlacement::follow
                 onNewPageInvitation = viewModel::showNewPageInvitation
                 onNewPage = viewModel::createPage
                 onPageLongPress = viewModel::openPageMenu

@@ -34,7 +34,11 @@ class DataStoreToolSettingsRepositoryTest {
     @Test
     fun `the next launch reads every saved value`() {
         val changed =
-            ToolSettings(eraser = EraserSettings(7_000, true), lassoMode = LassoMode.ENCLOSED)
+            ToolSettings(
+                    eraser = EraserSettings(7_000, true),
+                    lassoMode = LassoMode.ENCLOSED,
+                    lassoScalesWidths = false,
+                )
                 .withBrush(StrokeTool.PEN) {
                     it.withFavoriteColor(5, 0xFF123456.toInt()).withFavoriteWidth(0, 450)
                 }
@@ -60,6 +64,7 @@ class DataStoreToolSettingsRepositoryTest {
                 it[stringPreferencesKey("eraserHighlighterOnly")] = "maybe"
                 it[intPreferencesKey("eraserSize")] = -1
                 it[stringPreferencesKey("lassoMode")] = "MAGIC"
+                it[intPreferencesKey("lassoScalesWidths")] = 0
             }
             readTools(store)
         }

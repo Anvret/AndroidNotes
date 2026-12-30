@@ -31,6 +31,7 @@ private val HIGHLIGHTER = BrushKeys("highlighter")
 private val ERASER_SIZE = intPreferencesKey("eraserSize")
 private val ERASER_HIGHLIGHTER_ONLY = booleanPreferencesKey("eraserHighlighterOnly")
 private val LASSO_MODE = stringPreferencesKey("lassoMode")
+private val LASSO_SCALES_WIDTHS = booleanPreferencesKey("lassoScalesWidths")
 
 /** Keeps the tools in [preferences]. A missing or impossible value is read as its default. */
 class DataStoreToolSettingsRepository(private val preferences: DataStore<Preferences>) :
@@ -56,6 +57,7 @@ private fun Preferences.toToolSettings(): ToolSettings {
                     saved[ERASER_HIGHLIGHTER_ONLY] as? Boolean ?: defaults.eraser.highlighterOnly,
             ),
         lassoMode = LassoMode.entries.find { it.name == saved[LASSO_MODE] } ?: defaults.lassoMode,
+        lassoScalesWidths = saved[LASSO_SCALES_WIDTHS] as? Boolean ?: defaults.lassoScalesWidths,
     )
 }
 
@@ -87,6 +89,7 @@ private fun MutablePreferences.write(settings: ToolSettings) {
     this[ERASER_SIZE] = settings.eraser.size
     this[ERASER_HIGHLIGHTER_ONLY] = settings.eraser.highlighterOnly
     this[LASSO_MODE] = settings.lassoMode.name
+    this[LASSO_SCALES_WIDTHS] = settings.lassoScalesWidths
 }
 
 private fun MutablePreferences.write(keys: BrushKeys, brush: BrushSettings) {

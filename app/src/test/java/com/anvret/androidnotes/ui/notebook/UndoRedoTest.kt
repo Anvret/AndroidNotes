@@ -8,15 +8,19 @@ import com.anvret.androidnotes.data.FakeThumbnailRepository
 import com.anvret.androidnotes.data.FakeToolSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
+import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.IOException
 import java.util.UUID
@@ -25,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -81,6 +86,67 @@ class UndoRedoTest {
 
     private val state
         get() = viewModel.uiState.value
+
+    @Test
+    fun `strokes are pasted from the page menu, on another page, then undone and redone`() {
+        writeAndCopy()
+        viewModel.openPageMenu(pages[1], xPx = 1_200f, yPx = 900f)
+        assertTrue(checkNotNull(state.pageMenu).canPaste)
+        viewModel.selectTool(Tool.PEN)
+        viewModel.paste()
+
+        assertNull(state.pageMenu)
+        val pasted = strokes.strokes.getValue(pages[1].id).single()
+        assertEquals(pasted.id, session.selection.selected?.strokes?.single()?.stroke?.id)
+        assertTrue(state.hasSelection)
+        assertEquals("to move it", Tool.LASSO, state.toolbar.tool)
+        viewModel.undo()
+        assertEquals(0, strokes.strokes.getValue(pages[1].id).count { it.deletedAt == null })
+        assertFalse(state.hasSelection)
+        viewModel.redo()
+        assertEquals(1, strokes.strokes.getValue(pages[1].id).count { it.deletedAt == null })
+    }
+
+    @Test
+    fun `nothing to paste before a copy`() {
+        viewModel.openPageMenu(pages[0], 0f, 0f)
+        assertFalse(checkNotNull(state.pageMenu).canPaste)
+        viewModel.paste()
+        assertTrue(pages[0].id !in strokes.strokes)
+    }
+
+    @Test
+    fun `a paste on a page being read waits, and is refused if it is read-only`() {
+        writeAndCopy()
+        for (reason in listOf(null, ReadOnlyReason.UNREADABLE)) {
+            val page = if (reason == null) pages[1] else pages[2]
+            if (reason != null) strokes.readOnlyPages[page.id] = reason
+            session.ink.keepLoaded(emptyList())
+            strokes.loadGate = CompletableDeferred()
+            session.ink.keepLoaded(listOf(page))
+            viewModel.selectTool(Tool.PEN)
+            viewModel.openPageMenu(page, 1_200f, 900f)
+            viewModel.paste()
+            assertTrue(page.id !in strokes.strokes)
+            strokes.loadGate?.complete(Unit)
+            strokes.loadGate = null
+            assertEquals(if (reason == null) 1 else null, strokes.strokes[page.id]?.size)
+            assertEquals(if (reason == null) null else PageError.NOT_WRITABLE, state.pageError)
+            assertEquals(if (reason == null) Tool.LASSO else Tool.PEN, state.toolbar.tool)
+        }
+    }
+
+    /** One stroke on the first page. */
+    private fun writeAndCopy() {
+        session.onViewportChanged()
+        val points =
+            StrokePoints(intArrayOf(20_000, 60_000), intArrayOf(40_000, 40_000), IntArray(2))
+        val target = checkNotNull(session.ink.target(pages[0]))
+        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, points)
+        val ink = checkNotNull(session.ink.pageInk(pages[0].id))
+        session.selection.select(pages[0], ink.strokes)
+        viewModel.copySelection()
+    }
 
     @Test
     fun `every page action can be undone and redone`() {
@@ -234,6 +300,25 @@ class UndoRedoTest {
     }
 
     @Test
+    fun `an edit on the ink of two pages is undone on both`() {
+        val edited = listOf(pages[3], pages[4])
+        for ((index, page) in edited.withIndex()) {
+            strokes.strokes[page.id] = listOf(stroke(index + 1).withDeletedAt(1, now = 1))
+        }
+        val edits = edited.mapIndexed { i, page ->
+            InkEdit(page, deleted = listOf(stroke(i + 1).id))
+        }
+        runBlocking { session.history.perform { InkEdits(edits) } }
+
+        viewModel.undo()
+        assertTrue(edited.all { strokes.strokes.getValue(it.id).single().deletedAt == null })
+        assertEquals(4, state.currentPage)
+
+        viewModel.redo()
+        assertTrue(edited.all { strokes.strokes.getValue(it.id).single().deletedAt != null })
+    }
+
+    @Test
     fun `a stroke and a page action are undone in the order they were made`() {
         viewModel.setPageBackground(pages[0].id, PageBackground.GRID)
         val target = checkNotNull(session.ink.target(pages[0]))
@@ -258,6 +343,31 @@ class UndoRedoTest {
         viewModel.undo()
         assertEquals(pages[0].id, session.pages[0].id)
         assertNull(state.pageError)
+    }
+
+    @Test
+    fun `the bar of the selection deletes it, and an undo brings the strokes back`() {
+        val target = checkNotNull(session.ink.target(pages[0]))
+        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+        session.selection.select(pages[0], listOfNotNull(drawn))
+        assertTrue(state.hasSelection)
+
+        viewModel.deleteSelection()
+        assertFalse(state.hasSelection)
+        assertTrue(strokes.strokes.getValue(pages[0].id).single().deletedAt != null)
+        viewModel.undo()
+        assertNull(strokes.strokes.getValue(pages[0].id).single().deletedAt)
+        assertFalse(state.hasSelection)
+
+        viewModel.selectTool(Tool.LASSO)
+        session.selection.select(
+            pages[0],
+            checkNotNull(session.ink.pageInk(pages[0].id)).strokes,
+        )
+        viewModel.selectTool(Tool.LASSO)
+        assertTrue("already the tool", state.hasSelection)
+        viewModel.selectTool(Tool.ERASER)
+        assertFalse(state.hasSelection)
     }
 
     private fun assertButtons(canUndo: Boolean, canRedo: Boolean) {

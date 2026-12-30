@@ -29,6 +29,8 @@ private constructor(
     private val changes: List<Change>,
     /** The oldest version [changes] can be counted from. */
     private val changesFrom: Int,
+    /** The last changes of the edits that only add or only delete, see [addedAloneSince]. */
+    private val aloneChanges: List<Change>,
     private val lastOrderKey: FractionalIndex?,
 ) {
     constructor(
@@ -43,6 +45,7 @@ private constructor(
         version = 0,
         changes = emptyList(),
         changesFrom = 0,
+        aloneChanges = emptyList(),
         lastOrderKey = content.strokes.maxOfOrNull { it.orderKey },
     )
 
@@ -83,12 +86,42 @@ private constructor(
                 PageStroke(it, isWet = it.id in wetIds, shapes[it.id] ?: StrokeShape(it))
             }
         val toggled = result.filterIndexed { i, new -> new.isShown != strokes[i].isShown }
-        for (stroke in added) {
-            val place = result.binarySearch(stroke, PageStroke.DRAWING_ORDER)
-            result.add(if (place >= 0) place else -place - 1, stroke)
+        val single = added.singleOrNull()
+        if (single != null) {
+            val place = result.binarySearch(single, PageStroke.DRAWING_ORDER)
+            result.add(if (place >= 0) place else -place - 1, single)
+        } else if (added.isNotEmpty()) {
+            // Two sorted lists: the sort only merges them, much quicker than one by one.
+            result += added.sortedWith(PageStroke.DRAWING_ORDER)
+            result.sortWith(PageStroke.DRAWING_ORDER)
         }
         return changed(result, toggled + added.filter { it.isShown })
     }
+
+    /** The strokes with these [ids], in the same order, or null if one is not there. */
+    fun find(ids: List<UUID>): List<PageStroke>? {
+        val places = HashMap<UUID, Int>(ids.size * 2)
+        ids.forEachIndexed { place, id -> places[id] = place }
+        val found = arrayOfNulls<PageStroke>(ids.size)
+        for (stroke in strokes) places[stroke.stroke.id]?.let { found[it] = stroke }
+        return found.filterNotNull().takeIf { it.size == ids.size }
+    }
+
+    /**
+     * Only the strokes that [keep] accepts, as if they were the ink of another page: its pictures
+     * have nothing to do with those of this one.
+     */
+    fun filter(keep: (PageStroke) -> Boolean): PageInk =
+        PageInk(
+            strokes = strokes.filter(keep),
+            readOnly = readOnly,
+            origin = Any(),
+            version = 0,
+            changes = emptyList(),
+            changesFrom = 0,
+            aloneChanges = emptyList(),
+            lastOrderKey = lastOrderKey,
+        )
 
     /** The page once the wet layer has given back the strokes [ids]. */
     fun dried(ids: Set<UUID>): PageInk {
@@ -105,21 +138,32 @@ private constructor(
 
     private fun changed(strokes: List<PageStroke>, toggled: List<PageStroke>): PageInk {
         val newVersion = if (toggled.isEmpty()) version else version + 1
-        val all = changes + toggled.map { Change(newVersion, it) }
-        val dropped = all.size - MAX_CHANGES
-        // A version is forgotten entirely, or not at all.
-        val from = if (dropped > 0) all[dropped - 1].version else changesFrom
+        val new = toggled.map { Change(newVersion, it) }
+        val all = changes + new
+        val from = lastForgotten(all) ?: changesFrom
+        val isAlone = toggled.all { it.isShown } || toggled.none { it.isShown }
+        val allAlone = if (isAlone) aloneChanges + new else aloneChanges
+        val aloneFrom = lastForgotten(allAlone)
         return PageInk(
             strokes = strokes,
             readOnly = readOnly,
             origin = origin,
             version = newVersion,
-            changes = if (dropped > 0) all.filter { it.version > from } else all,
+            changes = all.filter { it.version > from },
             changesFrom = from,
+            aloneChanges =
+                if (aloneFrom == null) allAlone else allAlone.filter { it.version > aloneFrom },
             lastOrderKey =
                 listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull(),
         )
     }
+
+    /**
+     * The last version to forget when there are too many changes, or null. A version is forgotten
+     * entirely, or not at all.
+     */
+    private fun lastForgotten(changes: List<Change>): Int? =
+        changes.getOrNull(changes.size - MAX_CHANGES - 1)?.version
 
     /**
      * What appeared and disappeared in [area] since [version], or null if that is forgotten. A
@@ -136,6 +180,33 @@ private constructor(
         }
         val (added, removed) = changed.values.partition { it.isShown }
         return InkChanges(added.sortedWith(PageStroke.DRAWING_ORDER), removed.isNotEmpty())
+    }
+
+    /**
+     * Whether a single edit removed strokes and added others since [version], or if that is
+     * forgotten: then an old picture cannot be completed, it must be replaced.
+     */
+    fun hasReplacedSince(version: Int): Boolean =
+        version < changesFrom ||
+            changes
+                .filter { it.version > version }
+                .groupBy { it.version }
+                .values
+                .any { edit -> edit.any { it.stroke.isShown } && !edit.all { it.stroke.isShown } }
+
+    /**
+     * The strokes added since [version] by edits that only add, in drawing order. Those deleted
+     * since are left out, unless they were replaced by others, and so are those deleted then
+     * restored: they were there. An edit that replaces many strokes does not make it forget them.
+     */
+    fun addedAloneSince(version: Int): List<PageStroke> {
+        val changed = LinkedHashMap<UUID, PageStroke>()
+        for (change in aloneChanges) {
+            if (change.version <= version) continue
+            val id = change.stroke.stroke.id
+            if (changed.remove(id) == null) changed[id] = change.stroke
+        }
+        return changed.values.filter { it.isShown }.sortedWith(PageStroke.DRAWING_ORDER)
     }
 }
 

@@ -10,10 +10,19 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Pages kept ready on each side of those on screen. */
 private const val LOADED_AROUND = 2
 
+/** What a gesture of the stylus does, from where it lands. */
+enum class Landing {
+    /** What its tool does. */
+    TOOL,
+
+    /** The same, unless it turns out to be a tap: that one was only to drop the selection. */
+    TOOL_UNLESS_TAP,
+}
+
 /**
  * An open notebook: its pages, their [ink], which of them are loaded, the part on screen and the
- * undo [history]. It outlives the [InkCanvasView], which is created again when the tablet rotates.
- * Main thread only.
+ * undo [history], and the [selection]. It outlives the [InkCanvasView], which is created again when
+ * the tablet rotates. Main thread only.
  */
 class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     val viewport = Viewport()
@@ -24,8 +33,22 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when the ruler appears or disappears. Set by the view while it is on screen. */
     var onRulerChanged: (() -> Unit)? = null
 
-    /** What the stylus does, to read when it lands. Set by the ViewModel. */
-    var tool = Tool.PEN
+    /** The strokes chosen with the lasso. */
+    val selection = InkSelection(ink)
+
+    /** What the stylus does, to read when it lands: a button can give it another tool. */
+    val tools = ToolSwitch()
+
+    /** The tool chosen in the toolbar. Set by the ViewModel. */
+    var tool: Tool
+        get() = tools.chosen
+        set(value) {
+            tools.choose(value)
+            if (value != Tool.LASSO) selection.clear()
+        }
+
+    /** Called when the stylus gets another tool. Set by the view while it is on screen. */
+    var onToolChanged: (() -> Unit)? = null
 
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
     var toolSettings = ToolSettings()
@@ -54,6 +77,12 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
     var onPageShown: (() -> Unit)? = null
+
+    init {
+        ink.onStrokesChanged = selection::follow
+        selection.onActiveChanged = { tools.hasSelection = it }
+        tools.onChanged = { onToolChanged?.invoke() }
+    }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
     fun setPages(pages: List<Page>) {
@@ -84,6 +113,43 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         if (isShown == ruler.isShown) return
         if (isShown) ruler.show(viewport) else ruler.hide()
         onRulerChanged?.invoke()
+    }
+
+    /**
+     * The stylus lands. The selection made with a button is dropped by any gesture outside it. The
+     * tool of the gesture is then the one of [tools].
+     *
+     * @param isOnSelection whether it lands on what the selection can be grabbed by
+     * @param isSelectionVisible whether a part of the selection is on screen: nobody taps to drop
+     *   what they do not see
+     */
+    fun land(isOnSelection: Boolean, isSelectionVisible: Boolean): Landing {
+        if (tools.isOnlyForSelection) {
+            if (isOnSelection) return Landing.TOOL
+            selection.clear()
+            return if (isSelectionVisible) Landing.TOOL_UNLESS_TAP else Landing.TOOL
+        }
+        if (tools.tool.value != Tool.LASSO) selection.clear()
+        return Landing.TOOL
+    }
+
+    /** The index in [pages] of a page on screen, or [PageLayout.NO_PAGE]. Does not allocate. */
+    fun visiblePageIndex(id: UUID): Int {
+        for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
+            if (pages[index].id == id) return index
+        }
+        return PageLayout.NO_PAGE
+    }
+
+    /** A point of the view on a page of [pages], in millimeters. Null if the page is not there. */
+    fun pointOnPage(id: UUID, xPx: Float, yPx: Float): MmPoint? {
+        val index = pages.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val scale = viewport.pixelsPerMm.toFloat()
+        return MmPoint(
+            (xPx - viewport.pageLeftPx(index)) / scale,
+            (yPx - viewport.pageTopPx(index)) / scale,
+        )
     }
 
     /** Scrolls to a page, now or when it arrives: the list follows a page action a bit later. */
@@ -132,7 +198,10 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         }
     }
 
-    private fun loadInk() = ink.keepLoaded(pages.slice(loadedPages))
+    private fun loadInk() {
+        ink.keepLoaded(pages.slice(loadedPages))
+        selection.follow()
+    }
 
     private class PageToShow(val id: UUID, val updatedAt: Long, val evenOnScreen: Boolean)
 }

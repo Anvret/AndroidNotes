@@ -102,6 +102,7 @@ private fun OpenPageMenu(menu: PageMenuUiState, viewModel: NotebookViewModel) {
                         onInsertAfter = { ifOpen { viewModel.insertPageAfter(page.id) } },
                         onDuplicate = { ifOpen { viewModel.duplicatePage(page.id) } },
                         onDelete = { ifOpen { viewModel.deletePage(page.id) } },
+                        onPaste = { ifOpen { viewModel.paste() } },
                     )
                 }
             }
@@ -133,6 +134,7 @@ private fun MenuEntries(
     onInsertAfter: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
+    onPaste: () -> Unit,
 ) {
     Text(
         text = stringResource(R.string.page_menu_title, menu.pageNumber),
@@ -145,6 +147,7 @@ private fun MenuEntries(
                 bottom = dimensionResource(R.dimen.spacing_4),
             ),
     )
+    if (menu.canPaste) MenuItem(R.drawable.ic_paste, R.string.page_menu_paste, onPaste)
     MenuItem(
         icon = R.drawable.ic_page,
         label = R.string.page_menu_format,

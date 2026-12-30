@@ -10,6 +10,8 @@ package com.anvret.androidnotes.ink
 class Viewport {
     /** Pixels per millimeter of paper at 100% zoom, where a page has its real size. */
     private var realScale = 1.0
+
+    /** The size of the screen. */
     var widthPx = 0
         private set
 
@@ -100,6 +102,14 @@ class Viewport {
 
     fun pageTopPx(index: Int): Float =
         ((layout.topMm(index) - topMm) * pixelsPerMm - overscrollPx).toFloat()
+
+    /** The part of a page that is on screen, in millimeters. It can go past the page. */
+    fun visiblePart(index: Int): MmBox {
+        val scale = pixelsPerMm.toFloat()
+        val left = -pageLeftPx(index) / scale
+        val top = -pageTopPx(index) / scale
+        return MmBox(left, top, left + widthPx / scale, top + heightPx / scale)
+    }
 
     /** The page under a point of the view, or [PageLayout.NO_PAGE]. */
     fun pageAt(xPx: Float, yPx: Float): Int = layout.pageAt(xMmAt(xPx), yMmAt(yPx))

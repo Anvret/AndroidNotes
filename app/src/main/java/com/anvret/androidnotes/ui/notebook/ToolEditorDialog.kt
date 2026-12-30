@@ -121,8 +121,10 @@ private fun OptionsDialog(
             )
         Tool.LASSO ->
             LassoDialog(
-                initial = settings.lassoMode,
-                onConfirm = { mode -> onChange { it.copy(lassoMode = mode) } },
+                initial = settings,
+                onConfirm = { mode, scalesWidths ->
+                    onChange { it.copy(lassoMode = mode, lassoScalesWidths = scalesWidths) }
+                },
                 onDismiss = onDismiss,
             )
     }
@@ -214,12 +216,17 @@ private fun EraserDialog(
 
 @Composable
 private fun LassoDialog(
-    initial: LassoMode,
-    onConfirm: (LassoMode) -> Unit,
+    initial: ToolSettings,
+    onConfirm: (LassoMode, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var mode by rememberSaveable { mutableStateOf(initial) }
-    EditorFrame(Tool.LASSO.label, onConfirm = { onConfirm(mode) }, onDismiss = onDismiss) {
+    var mode by rememberSaveable { mutableStateOf(initial.lassoMode) }
+    var scalesWidths by rememberSaveable { mutableStateOf(initial.lassoScalesWidths) }
+    EditorFrame(
+        title = Tool.LASSO.label,
+        onConfirm = { onConfirm(mode, scalesWidths) },
+        onDismiss = onDismiss,
+    ) {
         Column(Modifier.selectableGroup()) {
             for (option in LassoMode.entries) {
                 OptionRow(
@@ -235,6 +242,34 @@ private fun LassoDialog(
                 }
             }
         }
+        OptionRow(
+            label = R.string.option_scale_widths,
+            modifier =
+                Modifier.toggleable(
+                    value = scalesWidths,
+                    role = Role.Switch,
+                    onValueChange = { scalesWidths = it },
+                ),
+        ) {
+            Switch(checked = scalesWidths, onCheckedChange = null)
+        }
+    }
+}
+
+/** Chooses one color for the selected strokes. */
+@Composable
+internal fun SelectionColorDialog(
+    initialColor: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var color by rememberSaveable { mutableStateOf(HsvColor.of(initialColor)) }
+    EditorFrame(
+        title = R.string.selection_color_title,
+        onConfirm = { onConfirm(color.toArgb()) },
+        onDismiss = onDismiss,
+    ) {
+        ColorPicker(color, onChange = { color = it })
     }
 }
 
@@ -333,6 +368,12 @@ private val LassoMode.label: Int
 @Composable
 private fun PenOptionsPreview() {
     AppTheme { ToolEditorDialog(ToolEditor.Options(Tool.PEN), ToolSettings(), {}, {}) }
+}
+
+@PreviewLightDark
+@Composable
+private fun LassoOptionsPreview() {
+    AppTheme { ToolEditorDialog(ToolEditor.Options(Tool.LASSO), ToolSettings(), {}, {}) }
 }
 
 @PreviewLightDark
