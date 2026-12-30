@@ -150,11 +150,14 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
-  ViewModels.
+  ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
+  `viewModel { XxxViewModel(container.xxxRepository) }`.
+- Repositories report storage failures as `IOException`, SQLite ones included. A ViewModel catches
+  only those, and shows them in its `uiState`.
 
-**Libraries**: Compose + Material 3, Navigation Compose, Lifecycle, Coroutines, Room, DataStore
-Preferences, Wire (protobuf), `androidx.ink`, `androidx.input:input-motionprediction`. Anything else
-needs the owner's OK.
+**Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
+Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
+`androidx.input:input-motionprediction`. Anything else needs the owner's OK.
 
 **PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
 `FileProvider`. No library.
