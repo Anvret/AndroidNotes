@@ -5,8 +5,8 @@
     <string name="test_notebook_explanation">Ajoute à la bibliothèque un carnet de %1$d pages remplies d\'encre. Gardez cet écran ouvert jusqu\'à la fin.</string>
     <string name="test_notebook_start">Générer</string>
     <string name="test_notebook_progress">Page %1$d sur %2$d</string>
-    <string name="test_notebook_done">Le carnet est dans la bibliothèque. Pour l\'enlever, supprimez-le, puis videz la corbeille.</string>
-    <string name="test_notebook_failed">Le carnet n\'a pas pu être généré. Vérifiez l\'espace disponible. S\'il a été commencé, il est dans la corbeille.</string>
+    <string name="test_notebook_done">Le carnet est dans la bibliothèque. Pour l\'enlever, supprimez-le : il quittera la corbeille tout seul après 30 jours. Vider la corbeille l\'enlève tout de suite, mais supprime aussi définitivement tous les autres carnets qui s\'y trouvent.</string>
+    <string name="test_notebook_failed">Le carnet n\'a pas pu être généré. Vérifiez l\'espace disponible, et ne l\'ouvrez pas avant la fin. S\'il a été commencé, il est dans la corbeille ou, si le stockage est plein, peut-être encore dans la bibliothèque, marqué « incomplet ».</string>
     <string name="test_notebook_open_library">Ouvrir la bibliothèque</string>
     <!-- Names of the notebook, once complete and until then. -->
     <string name="test_notebook_name">Carnet de test</string>
