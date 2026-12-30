@@ -10,7 +10,10 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.res.dimensionResource
 import com.anvret.androidnotes.R
 
-/** Material 3 theme of the app. It follows the system's light or dark mode. */
+/**
+ * Material 3 theme of the app. The theme setting reaches it through the configuration: see
+ * `AndroidNotesApp.followThemeSetting`.
+ */
 @Composable
 fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalAppColors provides appColorsFor(darkTheme)) {
