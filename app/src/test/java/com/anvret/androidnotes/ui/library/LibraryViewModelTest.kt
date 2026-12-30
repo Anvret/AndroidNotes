@@ -13,7 +13,6 @@ import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.ui.export.PdfExportError
 import com.anvret.androidnotes.ui.export.PdfExportUiState
-import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -75,7 +74,7 @@ class LibraryViewModelTest {
     }
 
     @Test
-    fun `an export shows its progress, then its file`() {
+    fun `an export shows its progress, then that it is saved`() {
         create("Maths")
 
         viewModel.exportNotebook(idOf("Maths"))
@@ -86,8 +85,8 @@ class LibraryViewModelTest {
         assertEquals(PdfExportUiState.Running(2, 5), state.export)
         exporter.steps.trySend(ExportStep.Writing)
         assertEquals(PdfExportUiState.Running(isWriting = true), state.export)
-        exporter.steps.trySend(ExportStep.Done(File("a.pdf")))
-        assertEquals(PdfExportUiState.Ready(File("a.pdf")), state.export)
+        exporter.steps.trySend(ExportStep.Done("content://a"))
+        assertEquals(PdfExportUiState.Saved("content://a"), state.export)
     }
 
     @Test

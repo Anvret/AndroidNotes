@@ -23,6 +23,7 @@ import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
+import com.anvret.androidnotes.export.DownloadsFolder
 import com.anvret.androidnotes.export.ExportNames
 import com.anvret.androidnotes.export.NotebookExporter
 import com.anvret.androidnotes.export.PdfExportDocument
@@ -82,8 +83,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
 
     val notebookExporter: NotebookExporter =
         PdfNotebookExporter(
-            // The only folder that the FileProvider shares, see export_paths.xml.
-            File(context.cacheDir, "export"),
+            DownloadsFolder(context.contentResolver),
             notebookRepository,
             strokeRepository,
             ExportNames(

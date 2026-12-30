@@ -3,12 +3,9 @@ package com.anvret.androidnotes.export
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.export.ExportException.Reason
-import java.io.File
 import java.io.IOException
 import java.io.OutputStream
-import java.nio.file.Files
 import java.util.UUID
-import kotlin.time.Duration.Companion.days
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -19,25 +16,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 
-/** The app that receives a file may read it long after the share: a mail waiting for a network. */
-private val KEPT_FOR = 1.days
-
-/**
- * Makes PDFs in [directory], each in its own folder, so that two exports of a notebook never
- * overwrite each other and the file keeps a readable name. Android can empty it at any time.
- */
+/** Makes PDFs in [folder]. */
 internal class PdfNotebookExporter(
-    private val directory: File,
+    private val folder: ExportFolder,
     private val notebookRepository: NotebookRepository,
     private val strokeRepository: StrokeRepository,
     private val names: ExportNames,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val now: () -> Long = System::currentTimeMillis,
-    private val openFile: (File) -> OutputStream = File::outputStream,
     private val newDocument: () -> ExportDocument,
 ) : NotebookExporter {
     override fun export(notebookId: UUID, pageId: UUID?): Flow<ExportStep> = flow {
-        deleteOldFiles()
         val notebook =
             notebookRepository.notebooks.first().find { it.id == notebookId }
                 ?: throw ExportException(Reason.MISSING)
@@ -48,7 +36,7 @@ internal class PdfNotebookExporter(
         if (pages.isEmpty()) throw ExportException(Reason.MISSING)
         val pageNumber = if (pageId == null) null else pages.single().index + 1
 
-        val file =
+        val uri =
             newDocument().use { document ->
                 emit(ExportStep.Drawing(0, pages.size))
                 // One page at a time: only its drawing stays in memory, not its strokes.
@@ -63,34 +51,31 @@ internal class PdfNotebookExporter(
                 emit(ExportStep.Writing)
                 write(document, names.fileName(notebook.title, pageNumber))
             }
-        emit(ExportStep.Done(file))
+        emit(ExportStep.Done(uri))
     }
         .flowOn(dispatcher)
 
-    /** Leaves nothing on the disk if it fails or is cancelled. */
-    private suspend fun write(document: ExportDocument, name: String): File {
+    /** Leaves nothing in the folder if it fails or is cancelled. */
+    private suspend fun write(document: ExportDocument, name: String): String {
         val context = currentCoroutineContext()
-        val folder = File(directory, UUID.randomUUID().toString())
+        val file = folder.create(name)
         try {
-            Files.createDirectories(folder.toPath())
-            val file = File(folder, name)
-            openFile(file).use { stream ->
+            file.openOutput().use { stream ->
                 val output = FailureKeepingStream(stream) { context.isActive }
                 document.writeTo(output)
                 output.failure?.let { throw it }
             }
             context.ensureActive()
-            return file
+            return file.publish()
         } catch (e: Throwable) {
-            folder.deleteRecursively()
+            try {
+                file.delete()
+            } catch (deletion: IOException) {
+                // Never shown to the other apps: Android deletes it later.
+                e.addSuppressed(deletion)
+            }
             throw e
         }
-    }
-
-    /** The recent files stay: another app may still be reading them. */
-    private fun deleteOldFiles() {
-        val limit = now() - KEPT_FOR.inWholeMilliseconds
-        directory.listFiles()?.forEach { if (it.lastModified() < limit) it.deleteRecursively() }
     }
 }
 
