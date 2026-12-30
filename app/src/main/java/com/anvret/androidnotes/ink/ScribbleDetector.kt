@@ -16,13 +16,14 @@ import kotlin.math.sin
  * A pass is one way of the zigzag, so 2 back-and-forths are 4 passes.
  */
 private object ScribbleLimits {
+    /** Short ones do not count: a hand hesitates in the middle of a scribble. */
     const val MIN_PASSES = 4
 
     /** The median length of the passes. Letters of normal writing are smaller. */
     const val MIN_PASS_MM = 5.0
 
-    /** Every pass, compared with the median one. */
-    const val MIN_PASS_RATIO = 0.2
+    /** A pass is short below this, compared with the median one. */
+    const val MIN_PASS_RATIO = 0.4
 
     /** The length of the passes, compared with that of the whole stroke. Below, it is a circle. */
     const val MIN_STRAIGHTNESS = 0.7
@@ -43,11 +44,10 @@ private object ScribbleLimits {
     const val MIN_PASSES_OVER_STROKE = 3
 
     /**
-     * Or so many over any ink, for example small letters, if they are half of the passes. A third
-     * is enough over several strokes: a loose zigzag along a word has passes between the letters.
+     * Or so many over any ink, if they are a third of the passes: a loose zigzag along a word has
+     * passes between the letters, and one over a single letter has some beside it.
      */
-    const val MIN_PASSES_OVER_INK = 3
-    const val MIN_STROKES = 3
+    const val MIN_PASSES_OVER_INK = 2
 
     /** A stroke up to twice this width is a line: a pass must cross it, not only touch it. */
     const val LINE_HALF_WIDTH_MM = 0.5
@@ -64,6 +64,8 @@ private object ScribbleLimits {
 /** What [ScribbleLimits] are compared with. */
 class ScribbleMeasures(
     val passes: Int,
+    /** Those that are not short. */
+    val fullPasses: Int,
     val medianPassMm: Double,
     /** The shortest pass, compared with the median one. */
     val shortestPassRatio: Double,
@@ -75,9 +77,8 @@ class ScribbleMeasures(
 ) {
     val isScribble: Boolean
         get() =
-            passes >= ScribbleLimits.MIN_PASSES &&
+            fullPasses >= ScribbleLimits.MIN_PASSES &&
                 medianPassMm >= ScribbleLimits.MIN_PASS_MM &&
-                shortestPassRatio >= ScribbleLimits.MIN_PASS_RATIO &&
                 straightness >= ScribbleLimits.MIN_STRAIGHTNESS
 
     /** A tight zigzag, however large. A scribble can be one too. */
@@ -89,7 +90,7 @@ class ScribbleMeasures(
                 straightness >= ScribbleLimits.MIN_STRAIGHTNESS
 
     override fun toString(): String =
-        "passes=$passes length=%.1f shortest=%.2f gap=%.2f spread=%.1f straight=%.2f ms=%.0f"
+        "passes=$passes full=$fullPasses length=%.1f shortest=%.2f gap=%.2f spread=%.1f straight=%.2f ms=%.0f"
             .format(medianPassMm, shortestPassRatio, gapRatio, spreadMm, straightness, passMs)
 }
 
@@ -131,6 +132,7 @@ fun measureScribble(points: StrokePoints): ScribbleMeasures? {
             .sorted()
     return ScribbleMeasures(
         passes = passes,
+        fullPasses = lengths.count { it >= ScribbleLimits.MIN_PASS_RATIO * median },
         medianPassMm = median,
         shortestPassRatio = lengths.min() / median,
         gapRatio = gaps[(ScribbleLimits.SHADING_GAP_RANK * gaps.lastIndex).toInt()] / median,
@@ -152,30 +154,24 @@ class Scribble(private val passes: List<PassLine>) {
      */
     fun isOver(strokes: List<Stroke>): Boolean {
         val isOverInk = BooleanArray(passes.size)
-        var strokesUnder = 0
         for (stroke in strokes) {
             // A second layer of shading goes over the first one, and must not erase it.
             if (measureScribble(stroke.points)?.isShading == true) continue
             val halfWidth = stroke.width / MICROMETERS_PER_MM.toDouble() / 2
             val reach = maxOf(0.0, halfWidth - ScribbleLimits.LINE_HALF_WIDTH_MM)
             var inRow = 0
-            var isUnder = false
             for ((index, pass) in passes.withIndex()) {
                 if (pass.isNear(stroke.points, reach)) {
                     isOverInk[index] = true
-                    isUnder = true
                     inRow++
                     if (inRow >= ScribbleLimits.MIN_PASSES_OVER_STROKE) return true
                 } else {
                     inRow = 0
                 }
             }
-            if (isUnder) strokesUnder++
         }
         val over = isOverInk.count { it }
-        return over >= ScribbleLimits.MIN_PASSES_OVER_INK &&
-            (2 * over >= passes.size ||
-                (3 * over >= passes.size && strokesUnder >= ScribbleLimits.MIN_STROKES))
+        return over >= ScribbleLimits.MIN_PASSES_OVER_INK && 3 * over >= passes.size
     }
 }
 

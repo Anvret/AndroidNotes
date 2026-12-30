@@ -93,6 +93,19 @@ class ScribbleOverTest {
                     val word = letters(r).map { pen(it.points.turned(PI / 2)) }
                     Drawing(over(r, 12, 12.0, 1.7), word)
                 },
+            "loose, over one letter" to
+                { r ->
+                    Drawing(over(r, 6, 12.0, 1.6), listOf(pen(letter(r, 4.0, 0.0))))
+                },
+            "with a hesitation" to
+                { r ->
+                    // The third pass goes back 2.5 mm only.
+                    val ends = listOf(-10.0, 10.0, -10.0, 2.0, -0.5, 10.0, -10.0, 10.0, -10.0)
+                    val corners = ends.mapIndexed { i, x ->
+                        x + r.nextDouble(-1.0, 1.0) to i * 0.9 - 3.6
+                    }
+                    Drawing(through(r, corners, 90, 0.0), listOf(pen(cursive(r, 3.0))))
+                },
             "in place" to
                 { r ->
                     Drawing(over(r, 6, 22.0, 0.05), listOf(pen(cursive(r, 3.0))))
