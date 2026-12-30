@@ -110,7 +110,8 @@ Anything not listed here is out of v1; ask before adding it.
 - **Undo**: two-finger double tap. **Redo**: three-finger double tap. Undo / redo buttons in the
   toolbar too.
 - **Scribble to erase**: a zigzag of at least 2 back-and-forths, tight or not, over ink deletes
-  itself and every stroke it touches. On by default; can be turned off in the settings. Undo restores everything.
+  itself, every stroke it touches, and the dots and accents of the letters it erases. On by default;
+  can be turned off in the settings. Undo restores everything.
 
 ### Stylus buttons
 - Main button = **eraser**, second button = **lasso**.
