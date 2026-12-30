@@ -10,6 +10,7 @@ import com.anvret.androidnotes.AppContainer
 import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
+import com.anvret.androidnotes.ui.notebook.NotebookViewModel
 import com.anvret.androidnotes.ui.settings.SettingsScreen
 import com.anvret.androidnotes.ui.settings.SettingsViewModel
 import java.util.UUID
@@ -47,8 +48,10 @@ fun AppNavHost(container: AppContainer) {
             )
         }
         composable<NotebookRoute> { entry ->
+            val notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId)
             NotebookScreen(
-                notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId),
+                viewModel =
+                    viewModel { NotebookViewModel(notebookId, container.notebookRepository) },
                 onBack = backToLibrary,
             )
         }
