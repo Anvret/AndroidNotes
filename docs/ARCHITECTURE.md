@@ -24,6 +24,7 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
 | Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
+| Viewport | The part of the pages on screen: position and zoom. | Camera, Window |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
 
 ## Data model
@@ -43,6 +44,9 @@ export use them directly (PDF points = mm × 72 / 25.4).
 
 - `format`: A4, A5, LETTER. `orientation`: PORTRAIT, LANDSCAPE. `background`: BLANK, LINED, GRID,
   DOTTED. Stored as text, never as enum positions.
+- Deleting a notebook marks only the notebook, not its pages, so that restoring it does not bring
+  back the pages deleted before.
+- The Room schema of each version is exported to `app/schemas/` and committed.
 - Page extension (after v1) will add a column; nothing to prepare now.
 - A page **has received ink** when its page file or journal exists. This one rule decides whether
   the format can still change and whether an empty last page is removed. There is no flag to keep
@@ -81,15 +85,15 @@ cache/thumbnails/<pageId>.webp      rebuilt when missing
 cache/export/                       PDFs being shared
 ```
 
-- **Settings** (DataStore Preferences): everything in the Settings section of `mvp.md`, plus the
-  favorites, the toolbar position and `deviceId`.
+- **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
+  Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
 - **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
 
 ## Ink pipeline
 
-Engine: ADR 0003 (proposed until the prototype passes).
+Engine: ADR 0003.
 
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
@@ -99,17 +103,31 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
    covering the viewport.
-2. Pen down picks the page under the tip. The stroke belongs to that page until pen up, and is
-   clipped to its edges.
+2. Pen down picks the page under the tip. The stroke belongs to that page until pen up. While wet it
+   may cross the page edge or the toolbar (no `maskPath`); dry, it is clipped to its page.
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
-4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
+4. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
+   the dry layer and leaves the wet layer **in the same frame**.
 5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
    thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
 
 - **Predicted points** are only displayed, never stored.
-- **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
-  recorded again only when its content changes. Scroll and zoom only change the transform.
+- **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
+  tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
+  worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
+  is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
+  directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
+  `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
+  The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
+- **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
+  size, from the density the screen reports. It is kept by the session, so a rotation keeps the
+  place. When the page list changes, the page being read stays where it is on screen.
+- **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
+  allocating; only a change of current page reaches `uiState`.
+- **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
+  pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
+  as soon as one pointer is on it.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it.
@@ -134,22 +152,33 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 | Package | Contains | May use |
 | --- | --- | --- |
-| `model` | Notebook, Page, stroke data, page formats, fractional index. Pure Kotlin. | nothing |
+| `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the loaded
-  pages, the selection and the undo history.
+  pages, the viewport, the selection and the undo history.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
 - `AppContainer`, created by the `Application`, builds the repositories and passes them to the
-  ViewModels.
+  ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
+  `viewModel { XxxViewModel(container.xxxRepository) }`.
+- `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
+- `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
+  in each direction), so that it is valid in any window. It is saved when a drag ends.
+- The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
+  screen reads its own part of `uiState`: neither recomposes the canvas.
+- The theme setting is given to Android (`UiModeManager.setApplicationNightMode`), which remembers it
+  for the splash screen and changes the `uiMode` configuration that `AppTheme` reads. `MainActivity`
+  handles this change itself, so it is not recreated.
+- Repositories report storage failures as `IOException`, SQLite ones included. A ViewModel catches
+  only those, and shows them in its `uiState`.
 
-**Libraries**: Compose + Material 3, Navigation Compose, Lifecycle, Coroutines, Room, DataStore
-Preferences, Wire (protobuf), `androidx.ink`, `androidx.input:input-motionprediction`. Anything else
-needs the owner's OK.
+**Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
+Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
+`androidx.input:input-motionprediction`. Anything else needs the owner's OK.
 
 **PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
 `FileProvider`. No library.
@@ -174,5 +203,4 @@ block it either:
 
 ## Not decided yet
 
-- Ink engine confirmation: the prototype of ADR 0003.
 - After v1: PDF import (`PdfRenderer` or PDFium), backup format.

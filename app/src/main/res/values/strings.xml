@@ -1,5 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AndroidNotes</string>
-    <string name="start_placeholder">Vos carnets apparaîtront ici</string>
+
+    <!-- Shared -->
+    <string name="action_cancel">Annuler</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="format_a4">Format A4</string>
+    <string name="format_a5">Format A5</string>
+    <string name="format_letter">Format Lettre US</string>
+    <string name="orientation_portrait">Portrait</string>
+    <string name="orientation_landscape">Paysage</string>
+    <string name="background_blank">Vierge</string>
+    <string name="background_lined">Ligné</string>
+    <string name="background_grid">Quadrillé</string>
+    <string name="background_dotted">Pointillé</string>
+
+    <!-- Library -->
+    <string name="library_title">Documents</string>
+    <string name="library_new">Nouveau</string>
+    <string name="library_empty_title">Aucun carnet</string>
+    <string name="library_empty_message">Touchez « Nouveau » pour créer votre premier carnet.</string>
+    <string name="library_load_error">Impossible de lire vos carnets</string>
+    <!-- Pattern of java.time.DateTimeFormatter. -->
+    <string name="notebook_date_pattern">d MMM yyyy \'à\' HH:mm</string>
+    <string name="notebook_options">Options du carnet</string>
+    <string name="notebook_rename">Renommer</string>
+    <string name="notebook_delete">Mettre à la corbeille</string>
+    <string name="notebook_untitled">Carnet sans titre</string>
+    <string name="create_notebook_title">Nouveau carnet</string>
+    <string name="create_notebook_background">Fond de page</string>
+    <string name="create_notebook_confirm">Créer</string>
+    <string name="rename_notebook_title">Renommer le carnet</string>
+    <string name="notebook_name">Nom</string>
+    <string name="create_notebook_error">Le carnet n\'a pas pu être créé. Vérifiez l\'espace disponible.</string>
+    <string name="rename_notebook_error">Le carnet n\'a pas pu être renommé. Vérifiez l\'espace disponible.</string>
+    <string name="delete_notebook_error">Le carnet n\'a pas pu être mis à la corbeille. Vérifiez l\'espace disponible.</string>
+
+    <!-- Notebook -->
+    <string name="notebook_back">Retour à la bibliothèque</string>
+    <!-- The page on screen, then the number of pages. -->
+    <string name="notebook_page_counter">%1$d sur %2$d</string>
+    <string name="notebook_load_error">Impossible de lire ce carnet</string>
+
+    <!-- Toolbar of the notebook -->
+    <string name="toolbar_move">Déplacer la barre d\'outils</string>
+    <string name="toolbar_undo">Annuler</string>
+    <string name="toolbar_redo">Rétablir</string>
+    <string name="toolbar_ruler">Règle</string>
+    <string name="tool_pen">Stylo</string>
+    <string name="tool_highlighter">Surligneur</string>
+    <string name="tool_eraser">Gomme</string>
+    <string name="tool_lasso">Lasso</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_appearance">Apparence</string>
+    <string name="settings_theme">Thème</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="theme_system">Comme le système</string>
+    <string name="settings_toolbar">Barre d\'outils</string>
+    <string name="settings_favorite_count">Nombre de couleurs et d\'épaisseurs favorites</string>
+    <string name="settings_ruler_button">Afficher le bouton de la règle</string>
+    <string name="settings_stylus">Stylet</string>
+    <string name="settings_stylus_buttons">Boutons du stylet</string>
+    <string name="stylus_button_hold">Maintenir</string>
+    <string name="stylus_button_press">Appuyer</string>
+    <string name="settings_scribble">Gribouiller pour effacer</string>
+    <string name="settings_new_notebooks">Nouveaux carnets</string>
+    <string name="settings_default_format">Format par défaut</string>
+    <string name="settings_default_background">Fond de page par défaut</string>
+    <string name="settings_load_error">Impossible de lire les paramètres</string>
+    <string name="settings_save_error">Le paramètre n\'a pas pu être enregistré. Vérifiez l\'espace disponible.</string>
 </resources>
