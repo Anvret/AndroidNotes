@@ -43,6 +43,9 @@ class StrokeLasso(
     var loopPage: Page? = null
         private set
 
+    /** When the gesture started: with another one, it is given up. */
+    private var tool = session.tool
+
     val loop = LassoLoop()
     val frame = SelectionFrame(session, sizes.framePadding, sizes.minGrab)
 
@@ -71,6 +74,7 @@ class StrokeLasso(
     fun start(pointerId: Int, xPx: Float, yPx: Float): Boolean {
         cancel()
         if (!xPx.isFinite() || !yPx.isFinite()) return true
+        tool = session.tool
         if (frame.update() && frame.contains(xPx, yPx)) {
             val index = session.visiblePageIndex(checkNotNull(selection.selected).pageId)
             grabX = pageX(index, xPx)
@@ -101,7 +105,12 @@ class StrokeLasso(
 
     /** Where the stylus is now: the end of each event. */
     fun moveTo(xPx: Float, yPx: Float) {
-        if (!isActive || !xPx.isFinite() || !yPx.isFinite()) return
+        if (!isActive) return
+        if (session.tool != tool) {
+            cancel()
+            return
+        }
+        if (!xPx.isFinite() || !yPx.isFinite()) return
         if (loopPage != null) {
             addPoint(xPx, yPx)
             return

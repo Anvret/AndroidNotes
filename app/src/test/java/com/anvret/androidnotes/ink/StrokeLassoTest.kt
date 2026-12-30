@@ -242,6 +242,26 @@ class StrokeLassoTest {
     }
 
     @Test
+    fun `another tool chosen during a gesture gives it up`() {
+        val stroke = write(at = 40)
+        session.tool = Tool.LASSO
+        startLoop(5f, 20f, 80f, 20f, 80f, 60f, 5f, 60f)
+        session.tool = Tool.PEN
+        lasso.lift(PEN, 5f, 60f, isCanceled = false)
+        assertNull(session.selection.selected)
+        assertFalse(lasso.isActive)
+
+        session.tool = Tool.LASSO
+        select()
+        lasso.start(PEN, 50f, 40f)
+        lasso.moveTo(60f, 70f)
+        session.tool = Tool.PEN
+        lasso.lift(PEN, 60f, 70f, isCanceled = false)
+        assertNull(session.selection.selected)
+        assertEquals(listOf(stroke), storage.strokes[page.id])
+    }
+
+    @Test
     fun `a selection dropped during its move ends the move`() {
         val stroke = write(at = 40)
         select()
