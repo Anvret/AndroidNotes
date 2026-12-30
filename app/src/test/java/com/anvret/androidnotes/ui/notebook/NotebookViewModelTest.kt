@@ -10,6 +10,8 @@ import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.AppSettings
@@ -101,6 +103,44 @@ class NotebookViewModelTest {
         assertEquals(Tool.PEN, state.toolbar.tool)
         viewModel.selectTool(Tool.LASSO)
         assertEquals(Tool.LASSO, state.toolbar.tool)
+    }
+
+    @Test
+    fun `the stylus follows the chosen tool`() {
+        assertEquals(Tool.PEN, viewModel.session.tool)
+        viewModel.selectTool(Tool.HIGHLIGHTER)
+        assertEquals(Tool.HIGHLIGHTER, viewModel.session.tool)
+    }
+
+    @Test
+    fun `a message stays while ink cannot be written`() {
+        assertFalse(state.hasUnsavedInk)
+        strokes.unsavedPages.value = setOf(pages[3].id)
+        assertTrue(state.hasUnsavedInk)
+        strokes.unsavedPages.value = emptySet()
+        assertFalse(state.hasUnsavedInk)
+    }
+
+    @Test
+    fun `a read-only page says so while it is being read`() {
+        strokes.readOnlyPages[pages[8].id] = ReadOnlyReason.UNREADABLE
+        val session = viewModel.session
+        session.viewport.resize(2400, 1600, 10.0)
+        session.onViewportChanged()
+        assertNull(state.readOnly)
+
+        session.showPage(pages[8].id)
+        assertEquals(ReadOnlyReason.UNREADABLE, state.readOnly)
+        session.showPage(pages[0].id)
+        assertNull(state.readOnly)
+    }
+
+    @Test
+    fun `the journals are merged when the app goes to the background`() {
+        viewModel.session.viewport.resize(2400, 1600, 10.0)
+        viewModel.session.onViewportChanged()
+        viewModel.onStop()
+        assertEquals(pages.take(3).map { it.id }.toSet(), strokes.compactedPages.toSet())
     }
 
     @Test
@@ -370,6 +410,8 @@ class NotebookViewModelTest {
             tools,
             strokes,
             openNotebooks,
+            deviceId = { TEST_DEVICE_ID },
+            computing = Dispatchers.Unconfined,
         )
 
     private fun shownIds(viewModel: NotebookViewModel) =

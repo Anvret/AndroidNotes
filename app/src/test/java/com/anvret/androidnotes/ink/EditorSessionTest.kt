@@ -8,7 +8,7 @@ import org.junit.Test
 class EditorSessionTest {
     // One A4 page and its gap are 305 mm, the screen is 160 mm high.
     private val session =
-        EditorSession().apply {
+        testSession().apply {
             viewport.resize(2400, 1600, 10.0)
             setPages(testPages(100))
         }

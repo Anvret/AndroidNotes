@@ -9,7 +9,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
 /** To increase when [PageRenderer] draws the same page differently. */
-private const val LOOK_VERSION = 1
+private const val LOOK_VERSION = 2
 
 /** Sharp on a notebook cover, and about 1 MB in memory. */
 private const val LONG_SIDE_PX = 600

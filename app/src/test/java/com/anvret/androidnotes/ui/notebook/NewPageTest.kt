@@ -14,6 +14,7 @@ import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
@@ -173,6 +174,8 @@ class NewPageTest {
                     FakeToolSettingsRepository(),
                     FakeStrokeRepository(storage.inkedPages),
                     openNotebooks,
+                    deviceId = { TEST_DEVICE_ID },
+                    computing = Dispatchers.Unconfined,
                 )
             }
         }

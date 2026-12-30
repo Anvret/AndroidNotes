@@ -76,7 +76,10 @@ class PageRendererTest {
             )
 
         assertEquals(Color.RED, bitmap.getPixel(750, 500))
-        assertEquals(Color.YELLOW, bitmap.getPixel(750, 400))
+        // Half transparent, on white paper.
+        val highlighted = bitmap.getPixel(750, 400)
+        assertEquals(255, Color.red(highlighted))
+        assertEquals(127f, Color.blue(highlighted).toFloat(), 1f)
     }
 
     @Test
@@ -93,7 +96,12 @@ class PageRendererTest {
     private fun draw(background: PageBackground, strokes: List<Stroke> = emptyList()): Bitmap {
         val bitmap = Bitmap.createBitmap(1480, 2100, Bitmap.Config.ARGB_8888)
         PageRenderer(PageColors(paper = Color.WHITE, pattern = Color.BLACK))
-            .draw(Canvas(bitmap), testPage(background), strokes, pixelsPerMm = 10f)
+            .draw(
+                Canvas(bitmap),
+                testPage(background),
+                strokes.sortedWith(Stroke.DRAWING_ORDER),
+                pixelsPerMm = 10f,
+            )
         return bitmap
     }
 }
