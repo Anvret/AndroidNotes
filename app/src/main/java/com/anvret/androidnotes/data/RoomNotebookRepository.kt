@@ -1,13 +1,16 @@
 package com.anvret.androidnotes.data
 
+import android.database.SQLException
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 class RoomNotebookRepository(
@@ -16,10 +19,10 @@ class RoomNotebookRepository(
     private val now: () -> Long = System::currentTimeMillis,
 ) : NotebookRepository {
     override val notebooks: Flow<List<Notebook>> =
-        dao.notebooks().map { rows -> rows.map { it.toModel() } }
+        dao.notebooks().map { rows -> rows.map { it.toModel() } }.withIOExceptions()
 
     override fun pages(notebookId: UUID): Flow<List<Page>> =
-        dao.pages(notebookId).map { rows -> rows.map { it.toModel() } }
+        dao.pages(notebookId).map { rows -> rows.map { it.toModel() } }.withIOExceptions()
 
     override suspend fun createNotebook(
         title: String,
@@ -54,13 +57,25 @@ class RoomNotebookRepository(
                 deletedAt = null,
                 deviceId = deviceId,
             )
-        dao.insert(notebook.toEntity(), firstPage.toEntity())
+        withIOExceptions { dao.insert(notebook.toEntity(), firstPage.toEntity()) }
         return notebook
     }
 
-    override suspend fun renameNotebook(id: UUID, title: String) = dao.rename(id, title, now())
+    override suspend fun renameNotebook(id: UUID, title: String) = withIOExceptions {
+        dao.rename(id, title, now())
+    }
 
-    override suspend fun deleteNotebook(id: UUID) = dao.delete(id, now())
+    override suspend fun deleteNotebook(id: UUID) = withIOExceptions { dao.delete(id, now()) }
 
-    override suspend fun restoreNotebook(id: UUID) = dao.restore(id, now())
+    override suspend fun restoreNotebook(id: UUID) = withIOExceptions { dao.restore(id, now()) }
 }
+
+/** SQLite reports a full or broken disk with its own unchecked exceptions. */
+private inline fun <T> withIOExceptions(block: () -> T): T =
+    try {
+        block()
+    } catch (e: SQLException) {
+        throw IOException("Database access failed", e)
+    }
+
+private fun <T> Flow<T>.withIOExceptions(): Flow<T> = catch { withIOExceptions { throw it } }

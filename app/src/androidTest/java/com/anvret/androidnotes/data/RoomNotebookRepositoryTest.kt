@@ -1,5 +1,7 @@
 package com.anvret.androidnotes.data
 
+import android.database.sqlite.SQLiteDiskIOException
+import android.database.sqlite.SQLiteFullException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,12 +10,14 @@ import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -167,6 +171,25 @@ class RoomNotebookRepositoryTest {
 
         assertTrue(result.isFailure)
         assertEquals(listOf(existing), notebooks())
+    }
+
+    @Test
+    fun databaseFailuresAreIOExceptions() = runTest {
+        val brokenDao =
+            object : NotebookDao by dao {
+                override fun notebooks() =
+                    flow<List<NotebookEntity>> { throw SQLiteDiskIOException() }
+
+                override suspend fun rename(id: UUID, title: String, now: Long) =
+                    throw SQLiteFullException()
+            }
+        val broken = RoomNotebookRepository(brokenDao, deviceIdStore)
+
+        val read = runCatching { broken.notebooks.first() }
+        val write = runCatching { broken.renameNotebook(UUID.randomUUID(), "Maths") }
+
+        assertTrue(read.exceptionOrNull() is IOException)
+        assertTrue(write.exceptionOrNull() is IOException)
     }
 
     private fun runTest(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }

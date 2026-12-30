@@ -8,7 +8,12 @@ import com.anvret.androidnotes.model.PageOrientation
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-/** The notebooks and the metadata of their pages. */
+/**
+ * The notebooks and the metadata of their pages.
+ *
+ * Every function and flow fails with a [java.io.IOException] when the storage cannot be read or
+ * written, for example when the disk is full.
+ */
 interface NotebookRepository {
     /** The notebooks out of the trash, the most recently modified first. */
     val notebooks: Flow<List<Notebook>>
