@@ -173,10 +173,12 @@ class RulerGesture(private val ruler: Ruler) {
     private var count = 0
     private var mode = Mode.NONE
 
-    /** Until the finger has moved enough: it may only be resting. */
+    /**
+     * Until a finger has moved enough from where it was at the last landing: they may only rest.
+     */
     private var isWaiting = false
-    private var landedX = 0.0
-    private var landedY = 0.0
+    private val waitingXs = DoubleArray(2)
+    private val waitingYs = DoubleArray(2)
 
     // What the fingers hold: a point of the ruler, from its center.
     private var heldAlong = 0.0
@@ -219,9 +221,9 @@ class RulerGesture(private val ruler: Ruler) {
         val isOnHandle = abs(along) >= ruler.lengthMm / 2 - handleMm
         hold(if (count == 2) Mode.TURN else if (isOnHandle) Mode.RESIZE else Mode.MOVE)
         side = if (along < 0) -1 else 1
-        landedX = xMm
-        landedY = yMm
-        isWaiting = count == 1
+        xs.copyInto(waitingXs)
+        ys.copyInto(waitingYs)
+        isWaiting = true
         return true
     }
 
@@ -233,9 +235,13 @@ class RulerGesture(private val ruler: Ruler) {
             xs[0] = xs[1]
             ys[0] = ys[1]
             ids[0] = ids[1]
+            waitingXs[0] = waitingXs[1]
+            waitingYs[0] = waitingYs[1]
         }
         count--
+        val wasWaiting = isWaiting
         hold(if (count == 0) Mode.NONE else Mode.MOVE)
+        isWaiting = wasWaiting
     }
 
     /** The new place of a finger. Its effect comes with [apply]. */
@@ -250,7 +256,7 @@ class RulerGesture(private val ruler: Ruler) {
     fun apply(slopMm: Double): Boolean {
         if (mode == Mode.NONE) return false
         if (isWaiting) {
-            if (hypot(xs[0] - landedX, ys[0] - landedY) <= slopMm) return false
+            if (!hasMovedBeyond(slopMm)) return false
             // Starts from here, so that the ruler does not jump.
             isWaiting = false
             hold(mode)
@@ -275,6 +281,14 @@ class RulerGesture(private val ruler: Ruler) {
             }
         }
         return true
+    }
+
+    private fun hasMovedBeyond(slopMm: Double): Boolean {
+        for (index in 0 until count) {
+            val moved = hypot(xs[index] - waitingXs[index], ys[index] - waitingYs[index])
+            if (moved > slopMm) return true
+        }
+        return false
     }
 
     private fun indexOf(id: Int): Int {

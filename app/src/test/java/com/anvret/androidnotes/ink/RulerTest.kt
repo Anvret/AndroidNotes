@@ -177,10 +177,27 @@ class RulerTest {
     }
 
     @Test
+    fun `two fingers that only rest do not turn it, and there is no jump when they do`() {
+        show(length = 100.0)
+        land(1, -5.0, 100.0)
+        gesture.apply(slopMm = -1.0)
+        land(2, 5.0, 100.0)
+        gesture.move(2, 5.0, 100.5)
+        assertFalse(gesture.apply(slopMm = 1.0))
+        assertEquals(0.0, ruler.angleDegrees, 0.0)
+        gesture.move(2, 5.0, 101.5)
+        assertFalse(gesture.apply(slopMm = 1.0))
+        gesture.apply(slopMm = 1.0)
+        assertEquals(0.0, ruler.angleDegrees, 0.0)
+        assertPlace(0.0, 100.0)
+    }
+
+    @Test
     fun `two fingers turn it, and a slow turn leaves a snapped angle`() {
         show(length = 100.0)
         land(1, -20.0, 100.0)
         land(2, 20.0, 100.0)
+        gesture.apply(slopMm = -1.0)
         val angles =
             listOf(1.0, 2.0, 3.0, 4.0).map {
                 putFingers(it)
@@ -197,6 +214,7 @@ class RulerTest {
         show(length = 100.0)
         land(1, -20.0, 100.0)
         land(2, 20.0, 100.0)
+        gesture.apply(slopMm = -1.0)
         for (degrees in 10..200 step 10) putFingers(degrees.toDouble())
         assertEquals(200.0, ruler.angleDegrees, 1e-6)
         assertEquals(20, ruler.shownAngle)
@@ -207,6 +225,7 @@ class RulerTest {
         show(length = 100.0)
         land(1, -20.0, 100.0)
         land(2, 20.0, 100.0)
+        gesture.apply(slopMm = -1.0)
         gesture.lift(1)
         assertPlace(0.0, 100.0)
         gesture.move(2, 25.0, 100.0)
