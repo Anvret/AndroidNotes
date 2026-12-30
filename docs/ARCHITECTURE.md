@@ -180,7 +180,7 @@ hand-over    → the stroke is not wet any more → dry stroke
   one and without allocating, and does the same to the predicted points from a copy of its state. The
   side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
   draws nothing until pen up. One that starts within 3 mm of a long edge, or 1 mm inside it, stays on
-  that line until pen up, unless the line would start outside the page. Another one slides along the
+  that line until the pen goes more than 3 mm away, unless it would start outside the page. Another one slides along the
   side it reaches, until it passes the end or comes back more than 3 mm away. A stroke that the ruler
   held, even for one point, is never a scribble. The eraser and the lasso ignore the ruler, whether
   they come from the toolbar or from a button. The frame of the selection, its handles and the circle
