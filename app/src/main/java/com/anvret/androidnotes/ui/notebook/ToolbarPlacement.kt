@@ -25,10 +25,21 @@ class ToolbarPlacement {
     private var bounds: ToolbarBounds? = null
     private var offset = Offset.Zero
 
+    /**
+     * Where the bar was when its size changed. It keeps its left edge there as far as it fits, so
+     * that the tools stay under the finger when the favorites come and go. A bar that had to move
+     * to fit does not go back when it shrinks: the second tap of a double tap would miss it.
+     */
+    private var anchor: Offset? = null
+
     /** Returns the top left corner of the bar. Called again when it moves. */
     fun place(bounds: ToolbarBounds, saved: ToolbarPosition): IntOffset {
+        val previous = this.bounds
+        if (previous != null && previous != bounds) {
+            anchor = if (previous.hasSameArea(bounds)) offset else null
+        }
         this.bounds = bounds
-        offset = dragged?.let(bounds::clamp) ?: bounds.offsetOf(dropped ?: saved)
+        offset = (dragged ?: anchor)?.let(bounds::clamp) ?: bounds.offsetOf(dropped ?: saved)
         return offset.round()
     }
 
@@ -45,9 +56,13 @@ class ToolbarPlacement {
         val place = dragged ?: return null
         val position = bounds?.positionOf(place, pxPerCmX, pxPerCmY)
         dragged = null
+        anchor = null
         if (position != null) dropped = position
         return position
     }
+
+    /** From a point of the bar to the same point of the area it moves in. */
+    fun toArea(pointInBar: Offset): Offset = offset + pointInBar
 
     /** Whether the bar is over this point. */
     fun covers(x: Float, y: Float): Boolean {
@@ -62,5 +77,6 @@ class ToolbarPlacement {
     fun remove() {
         bounds = null
         dragged = null
+        anchor = null
     }
 }

@@ -26,6 +26,7 @@ import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.ui.CenteredMessage
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 
 /** The home screen: the notebooks, and the dialogs to create and rename them. */
 @Composable
@@ -40,6 +41,7 @@ fun LibraryScreen(
 
     LibraryContent(
         uiState = uiState,
+        thumbnail = { viewModel.thumbnail(it.id) },
         onNew = { creating = true },
         onOpenSettings = onOpenSettings,
         onRetry = viewModel::load,
@@ -76,6 +78,7 @@ fun LibraryScreen(
 @Composable
 internal fun LibraryContent(
     uiState: LibraryUiState,
+    thumbnail: (Notebook) -> Flow<ByteArray?>,
     onNew: () -> Unit,
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
@@ -108,7 +111,7 @@ internal fun LibraryContent(
                 // Loading takes an instant: showing nothing avoids a flash.
                 uiState.notebooks == null -> Unit
                 uiState.notebooks.isEmpty() -> EmptyLibrary()
-                else -> NotebookGrid(uiState.notebooks, onOpen, onRename, onDelete)
+                else -> NotebookGrid(uiState.notebooks, thumbnail, onOpen, onRename, onDelete)
             }
         }
     }
@@ -127,7 +130,7 @@ private fun EmptyLibrary() {
 }
 
 @Composable
-private fun LoadError(onRetry: () -> Unit) {
+internal fun LoadError(onRetry: () -> Unit) {
     CenteredMessage(stringResource(R.string.library_load_error)) {
         OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
     }

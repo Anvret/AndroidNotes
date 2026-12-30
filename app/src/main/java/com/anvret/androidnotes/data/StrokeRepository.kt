@@ -3,6 +3,7 @@ package com.anvret.androidnotes.data
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 /** The strokes of the pages, saved as described in ADR 0002. */
@@ -43,6 +44,19 @@ interface StrokeRepository {
      * @throws java.io.IOException if it fails. The page must then not be used.
      */
     suspend fun saveNewPage(page: Page, strokes: List<Stroke>)
+
+    /**
+     * A text that changes each time the ink of [page] changes on disk: the current one, then every
+     * new one. It stays the same after a restart, but a compaction can also change it.
+     */
+    fun inkVersions(page: Page): Flow<String>
+
+    /**
+     * Deletes the files of a notebook for good, and drops its edits that are not on disk yet: from
+     * now on, nothing is written for this notebook. Only for the purge of the trash. After a
+     * failure, it can be called again.
+     */
+    suspend fun deleteNotebook(notebookId: UUID)
 }
 
 /** One undoable user action on the ink of a page. */

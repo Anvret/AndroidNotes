@@ -13,6 +13,8 @@ import com.anvret.androidnotes.ui.notebook.NotebookScreen
 import com.anvret.androidnotes.ui.notebook.NotebookViewModel
 import com.anvret.androidnotes.ui.settings.SettingsScreen
 import com.anvret.androidnotes.ui.settings.SettingsViewModel
+import com.anvret.androidnotes.ui.trash.TrashScreen
+import com.anvret.androidnotes.ui.trash.TrashViewModel
 import java.util.UUID
 import kotlinx.serialization.Serializable
 
@@ -23,6 +25,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object SettingsRoute
 
+@Serializable data object TrashRoute
+
 /** The screens of the app. The only place that knows both the routes and the [container]. */
 @Composable
 fun AppNavHost(container: AppContainer) {
@@ -31,21 +35,44 @@ fun AppNavHost(container: AppContainer) {
     val backToLibrary: () -> Unit = {
         navController.popBackStack<LibraryRoute>(inclusive = false)
     }
+    val openSection: (LibrarySection) -> Unit = { section ->
+        when (section) {
+            LibrarySection.DOCUMENTS -> backToLibrary()
+            LibrarySection.TRASH -> navController.navigate(TrashRoute) { launchSingleTop = true }
+        }
+    }
 
     NavHost(navController, startDestination = LibraryRoute) {
         composable<LibraryRoute> {
-            LibraryScreen(
-                viewModel =
-                    viewModel {
-                        LibraryViewModel(container.notebookRepository, container.settingsRepository)
+            SidebarLayout(selected = LibrarySection.DOCUMENTS, onSelect = openSection) {
+                LibraryScreen(
+                    viewModel =
+                        viewModel {
+                            LibraryViewModel(
+                                container.notebookRepository,
+                                container.settingsRepository,
+                                container.thumbnailRepository,
+                            )
+                        },
+                    onOpenNotebook = { id ->
+                        navController.navigate(NotebookRoute(id.toString())) {
+                            launchSingleTop = true
+                        }
                     },
-                onOpenNotebook = { id ->
-                    navController.navigate(NotebookRoute(id.toString())) { launchSingleTop = true }
-                },
-                onOpenSettings = {
-                    navController.navigate(SettingsRoute) { launchSingleTop = true }
-                },
-            )
+                    onOpenSettings = {
+                        navController.navigate(SettingsRoute) { launchSingleTop = true }
+                    },
+                )
+            }
+        }
+        composable<TrashRoute> {
+            SidebarLayout(selected = LibrarySection.TRASH, onSelect = openSection) {
+                TrashScreen(
+                    viewModel {
+                        TrashViewModel(container.notebookRepository, container.trashPurge)
+                    },
+                )
+            }
         }
         composable<NotebookRoute> { entry ->
             val notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId)
@@ -57,6 +84,7 @@ fun AppNavHost(container: AppContainer) {
                             container.notebookRepository,
                             container.settingsRepository,
                             container.toolbarRepository,
+                            container.toolSettingsRepository,
                             container.strokeRepository,
                         )
                     },

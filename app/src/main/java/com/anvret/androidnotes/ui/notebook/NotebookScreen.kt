@@ -14,13 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
@@ -28,10 +29,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.InkCanvasView
-import com.anvret.androidnotes.ink.PageColors
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
+import com.anvret.androidnotes.ui.theme.pageColors
 
 /**
  * An open notebook: its pages, and what floats over them. The state is read only by what shows it:
@@ -83,6 +84,7 @@ private fun NotebookToolbar(
     onBack: () -> Unit,
 ) {
     val toolbar by remember(uiState) { derivedStateOf { uiState.value.toolbar } }
+    var editor by rememberSaveable { mutableStateOf<ToolEditor?>(null) }
     FloatingToolbar(
         uiState = toolbar,
         placement = placement,
@@ -95,9 +97,21 @@ private fun NotebookToolbar(
                 onSelectTool = viewModel::selectTool,
                 // The ruler itself does not exist yet.
                 onRuler = {},
+                onChangeSettings = viewModel::changeToolSettings,
+                onEdit = { editor = it },
             ),
         onMoved = viewModel::moveToolbar,
     )
+    val shownEditor = editor
+    // Without a position, the settings are not loaded yet.
+    if (shownEditor != null && toolbar.position != null) {
+        ToolEditorDialog(
+            editor = shownEditor,
+            settings = toolbar.toolSettings,
+            onChange = viewModel::changeToolSettings,
+            onDismiss = { editor = null },
+        )
+    }
 }
 
 /** The View that draws the pages. Scroll and zoom happen inside it, without recomposition. */
@@ -108,9 +122,7 @@ private fun PageCanvas(
     onPageLongPress: (page: Page, xPx: Float, yPx: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val paper = AppTheme.colors.paperCream
-    val pattern = AppTheme.colors.coverSlate.copy(alpha = 0.3f).compositeOver(paper)
-    val colors = PageColors(paper = paper.toArgb(), pattern = pattern.toArgb())
+    val colors = AppTheme.colors.pageColors
     AndroidView(
         factory = { context -> InkCanvasView(context, session, toolbarPlacement::covers) },
         update = {

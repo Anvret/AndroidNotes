@@ -4,6 +4,7 @@ import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
+import com.anvret.androidnotes.data.FakeToolSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.testPages
@@ -12,6 +13,8 @@ import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.StrokeTool
+import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
@@ -34,9 +37,10 @@ class NotebookViewModelTest {
         }
     private val settings = FakeSettingsRepository()
     private val toolbar = FakeToolbarRepository(ToolbarPosition(0.2f, 0.9f))
+    private val tools = FakeToolSettingsRepository()
     private val strokes = FakeStrokeRepository(repository.inkedPages)
     private val viewModel by lazy {
-        NotebookViewModel(notebookId, repository, settings, toolbar, strokes)
+        NotebookViewModel(notebookId, repository, settings, toolbar, tools, strokes)
     }
     private val loadedToolbar = ToolbarUiState(position = toolbar.saved)
 
@@ -98,6 +102,60 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `a change of the tools is saved, shown and given to the ink`() {
+        val change = { all: ToolSettings ->
+            all.withBrush(StrokeTool.HIGHLIGHTER) { it.withFavoriteWidth(1, 6_000) }
+        }
+        val changed = change(ToolSettings())
+        viewModel.changeToolSettings(change)
+
+        assertEquals(changed, tools.saved)
+        assertEquals(changed, state.toolbar.toolSettings)
+        assertEquals(changed, viewModel.session.toolSettings)
+    }
+
+    @Test
+    fun `the saved tools are read when the notebook opens`() {
+        tools.saved = ToolSettings().withBrush(StrokeTool.PEN) { it.copy(width = 1_234) }
+
+        assertEquals(tools.saved, state.toolbar.toolSettings)
+        assertEquals(tools.saved, viewModel.session.toolSettings)
+    }
+
+    @Test
+    fun `favorites that could not be read are not replaced by the defaults`() {
+        val mine = ToolSettings().withBrush(StrokeTool.PEN) { it.withFavoriteColor(0, -1) }
+        tools.saved = mine
+        tools.failure = IOException("broken")
+        assertEquals(ToolSettings(), state.toolbar.toolSettings)
+
+        tools.failure = null
+        viewModel.changeToolSettings { all ->
+            all.withBrush(StrokeTool.PEN) { it.copy(width = 800) }
+        }
+
+        assertEquals(mine.withBrush(StrokeTool.PEN) { it.copy(width = 800) }, tools.saved)
+    }
+
+    @Test
+    fun `fewer favorites hide the last ones without losing them`() {
+        settings.saved.value = AppSettings(favoriteCount = 6)
+        viewModel.changeToolSettings { all ->
+            all.withBrush(StrokeTool.PEN) { it.withFavoriteColor(5, -1) }
+        }
+
+        settings.saved.value = AppSettings(favoriteCount = 2)
+        assertEquals(2, state.toolbar.favoriteCount)
+        viewModel.changeToolSettings { all ->
+            all.withBrush(StrokeTool.PEN) { it.withFavoriteColor(0, -2) }
+        }
+        settings.saved.value = AppSettings(favoriteCount = 6)
+
+        assertEquals(6, state.toolbar.favoriteCount)
+        assertEquals(-1, state.toolbar.toolSettings.pen.favoriteColors[5])
+    }
+
+    @Test
     fun `a dropped toolbar is saved`() {
         val position = ToolbarPosition(1f, 0.5f)
         viewModel.moveToolbar(position)
@@ -110,10 +168,16 @@ class NotebookViewModelTest {
     fun `the toolbar is shown and moves even if nothing can be read or saved`() {
         toolbar.failure = IOException("broken")
         settings.failure = IOException("broken")
+        tools.failure = IOException("broken")
         assertEquals(ToolbarUiState(position = ToolbarPosition.DEFAULT), state.toolbar)
 
         viewModel.moveToolbar(ToolbarPosition(1f, 1f))
         assertEquals(ToolbarPosition(1f, 1f), state.toolbar.position)
+
+        viewModel.changeToolSettings { all ->
+            all.withBrush(StrokeTool.PEN) { it.copy(width = 800) }
+        }
+        assertEquals(800, state.toolbar.toolSettings.pen.width)
     }
 
     @Test

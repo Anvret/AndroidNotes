@@ -4,6 +4,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Only knows which pages have ink: give it [FakeNotebookRepository.inkedPages]. */
@@ -25,6 +26,10 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
     override fun compact(page: Page): Unit = notFaked()
 
     override suspend fun saveNewPage(page: Page, strokes: List<Stroke>): Unit = notFaked()
+
+    override fun inkVersions(page: Page): Flow<String> = notFaked()
+
+    override suspend fun deleteNotebook(notebookId: UUID): Unit = notFaked()
 
     private fun notFaked(): Nothing = error("Not faked yet")
 }
