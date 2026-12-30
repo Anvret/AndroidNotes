@@ -31,7 +31,7 @@ class StrokePathRenderer {
         val startX = points.x(0) / MICROMETERS_PER_MM
         val startY = points.y(0) / MICROMETERS_PER_MM
         if (points.stayInPlace()) {
-            // A line without length may be left out of a PDF: a filled disc never is.
+            // A disc does not depend on how PDF code and viewers treat a line without length.
             paint.style = Paint.Style.FILL
             canvas.drawCircle(startX, startY, width / 2, paint)
             return

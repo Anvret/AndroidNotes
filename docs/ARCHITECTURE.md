@@ -285,8 +285,8 @@ chooses how a stroke becomes a path:
 - **Exact outline** (default): the filled outline of the stroke as `androidx.ink` shapes it, from
   `ink-geometry`.
 - **Simple line**: a line through its points with a constant width, as in the thumbnails
-  (`StrokePathRenderer`). A stroke that stays in place is a filled disc, because a line without
-  length may be left out of a PDF.
+  (`StrokePathRenderer`). A stroke that stays in place is a filled disc, so that it does not depend
+  on how PDF code and viewers treat a line without length.
 
 In both, the highlighter is transparent and under pen ink.
 
