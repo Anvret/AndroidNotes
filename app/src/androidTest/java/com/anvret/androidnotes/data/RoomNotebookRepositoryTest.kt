@@ -1,0 +1,200 @@
+package com.anvret.androidnotes.data
+
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Tests the repository and its DAO on the SQLite of the device. */
+@RunWith(AndroidJUnit4::class)
+class RoomNotebookRepositoryTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val database = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
+    private val dao = database.notebookDao()
+
+    private val scope = CoroutineScope(Dispatchers.IO + Job())
+    private val preferencesFile = File(context.cacheDir, "${UUID.randomUUID()}.preferences_pb")
+    private val deviceIdStore = DeviceIdStore(openPreferences(scope) { preferencesFile })
+
+    private var now = 1_000L
+    private val repository = RoomNotebookRepository(dao, deviceIdStore, now = { now })
+
+    @After
+    fun tearDown() {
+        database.close()
+        scope.cancel()
+        preferencesFile.delete()
+    }
+
+    @Test
+    fun aNewNotebookHasOnePageInItsDefaults() = runTest {
+        val notebook =
+            repository.createNotebook(
+                "Maths",
+                PageFormat.A5,
+                PageOrientation.LANDSCAPE,
+                PageBackground.GRID,
+            )
+
+        assertEquals(listOf(notebook), notebooks())
+        val page = repository.pages(notebook.id).first().single()
+        assertEquals(PageFormat.A5, page.format)
+        assertEquals(PageOrientation.LANDSCAPE, page.orientation)
+        assertEquals(PageBackground.GRID, page.background)
+        assertEquals(deviceIdStore.get(), page.deviceId)
+    }
+
+    @Test
+    fun enumsAndIdsAreStoredAsText() = runTest {
+        val notebook = create("Maths")
+
+        database
+            .query(
+                "SELECT id, defaultFormat, defaultOrientation, defaultBackground FROM notebook",
+                null,
+            )
+            .use {
+                it.moveToFirst()
+                val row = List(it.columnCount) { column -> it.getString(column) }
+                assertEquals(listOf(notebook.id.toString(), "A4", "PORTRAIT", "LINED"), row)
+            }
+    }
+
+    @Test
+    fun aRenamedNotebookComesFirst() = runTest {
+        val old = create("Old")
+        now = 2_000
+        val recent = create("Recent")
+        assertEquals(listOf(recent, old), notebooks())
+
+        now = 3_000
+        repository.renameNotebook(old.id, "Renamed")
+
+        assertEquals(listOf(old.copy(title = "Renamed", updatedAt = 3_000), recent), notebooks())
+    }
+
+    @Test
+    fun updatedAtIncreasesWhenTheClockGoesBack() = runTest {
+        val notebook = create("Maths")
+
+        now = 500
+        repository.renameNotebook(notebook.id, "Physics")
+
+        assertEquals(1_001L, notebooks().single().updatedAt)
+    }
+
+    @Test
+    fun aDeletedNotebookIsHiddenUntilRestored() = runTest {
+        val notebook = create("Maths")
+        val pages = repository.pages(notebook.id).first()
+
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+        assertTrue(notebooks().isEmpty())
+
+        now = 3_000
+        repository.restoreNotebook(notebook.id)
+        assertEquals(listOf(notebook.copy(updatedAt = 3_000)), notebooks())
+        assertEquals(pages, repository.pages(notebook.id).first())
+    }
+
+    @Test
+    fun deletingTwiceKeepsTheFirstDate() = runTest {
+        val notebook = create("Maths")
+
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+        now = 3_000
+        repository.deleteNotebook(notebook.id)
+
+        database.query("SELECT deletedAt FROM notebook", null).use {
+            it.moveToFirst()
+            assertEquals(2_000L, it.getLong(0))
+        }
+    }
+
+    @Test
+    fun pagesAreOrderedByTheBytesOfTheirKeyWithoutTheDeletedOnes() = runTest {
+        // Upper case sorts before lower case.
+        val notebook = create("Maths")
+        listOf("aa", "a0V", "Zz", "aA").forEach { insertPage(notebook, it, deletedAt = null) }
+        insertPage(notebook, "a1", deletedAt = 2_000)
+
+        val keys = repository.pages(notebook.id).first().map { it.orderKey.value }
+
+        assertEquals(listOf("Zz", "a0", "a0V", "aA", "aa"), keys)
+    }
+
+    @Test
+    fun pagesOfAnotherNotebookAreNotListed() = runTest {
+        val first = create("First")
+        val second = create("Second")
+
+        val page = repository.pages(first.id).first().single()
+
+        assertEquals(first.id, page.notebookId)
+        assertNull(repository.pages(second.id).first().find { it.id == page.id })
+    }
+
+    @Test
+    fun aNotebookWhosePageCannotBeInsertedIsNotCreated() = runTest {
+        val existing = create("Maths")
+        val notebook = existing.toEntity().copy(id = UUID.randomUUID())
+        val orphan = dao.pages(existing.id).first().single().copy(id = UUID.randomUUID())
+
+        val result = runCatching {
+            // The page points to a notebook that does not exist, so its insertion fails.
+            dao.insert(notebook, orphan.copy(notebookId = UUID.randomUUID()))
+        }
+
+        assertTrue(result.isFailure)
+        assertEquals(listOf(existing), notebooks())
+    }
+
+    private fun runTest(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }
+
+    private suspend fun notebooks(): List<Notebook> = repository.notebooks.first()
+
+    private suspend fun create(title: String): Notebook =
+        repository.createNotebook(
+            title,
+            PageFormat.A4,
+            PageOrientation.PORTRAIT,
+            PageBackground.LINED,
+        )
+
+    /** Copies the first page of [notebook]: the DAO cannot add pages yet. */
+    private fun insertPage(notebook: Notebook, orderKey: String, deletedAt: Long?) {
+        database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO page (id, notebookId, orderKey, format, orientation, background, " +
+                "createdAt, updatedAt, deletedAt, deviceId) " +
+                "SELECT ?, notebookId, ?, format, orientation, background, " +
+                "createdAt, updatedAt, ?, deviceId FROM page " +
+                "WHERE notebookId = ? AND orderKey = 'a0'",
+            arrayOf<Any?>(
+                UUID.randomUUID().toString(),
+                orderKey,
+                deletedAt,
+                notebook.id.toString(),
+            ),
+        )
+    }
+}
