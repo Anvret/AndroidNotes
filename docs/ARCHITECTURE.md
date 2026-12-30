@@ -244,8 +244,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   (held, or pressed once, as the setting says), else the lasso while strokes are selected, else the
   one chosen in the toolbar (`EditorSession.tool`). `StylusButtonReader`
   reads the buttons in every event of the stylus, so a missed press or release is found at the next
-  one. Hover events are not believed while the button events of the stylus say otherwise: Compose
-  sends old ones again when the layout changes. A gesture
+  one. Compose sends old hover events again when the layout changes, so once the stylus sent button
+  events, a hover event counts only if it comes back in range, or moved well after them. A gesture
   keeps its tool until pen up. The toolbar shows `ToolSwitch.tool`, which only changes with the tool.
 - **After the lasso button**: the selection can still be changed without the button. A gesture outside
   it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
