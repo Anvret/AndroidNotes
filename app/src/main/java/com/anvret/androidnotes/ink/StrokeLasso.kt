@@ -108,6 +108,8 @@ class StrokeLasso(
         if (index == PageLayout.NO_PAGE) return true
         val page = session.pages[index]
         if (session.ink.target(page) == null) return false
+        // No frame may have been drawn since a button gave the lasso.
+        prepare()
         loopPage = page
         loop.start(LOOP_STEP_PX / session.viewport.pixelsPerMm.toFloat())
         // Now that the selection is gone, which can change it.

@@ -296,6 +296,20 @@ class StrokeLassoTest {
     }
 
     @Test
+    fun `the page is prepared when the loop starts, even without a frame before`() {
+        write(at = 40)
+        val prepared = mutableListOf<HitPreparation>()
+        val hitTest =
+            object : StrokeHitTest by PolylineHitTest {
+                override fun prepare(preparation: HitPreparation) {
+                    prepared += preparation
+                }
+            }
+        StrokeLasso(session, hitTest, SIZES).start(PEN, 5f, 20f)
+        assertEquals(session.ink.pageInk(page.id), prepared.first().ink)
+    }
+
+    @Test
     fun `the eraser button drops the selection when it acts`() {
         write(at = 40)
         selectWithButton()
