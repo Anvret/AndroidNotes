@@ -4,13 +4,17 @@ import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
+import com.anvret.androidnotes.data.FakeThumbnailRepository
 import com.anvret.androidnotes.data.FakeToolSettingsRepository
 import com.anvret.androidnotes.data.FakeToolbarRepository
+import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
@@ -19,8 +23,11 @@ import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -43,9 +50,7 @@ class NotebookViewModelTest {
     private val tools = FakeToolSettingsRepository()
     private val strokes = FakeStrokeRepository(repository.inkedPages)
     private val openNotebooks = OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined))
-    private val viewModel by lazy {
-        NotebookViewModel(notebookId, repository, settings, toolbar, tools, strokes, openNotebooks)
-    }
+    private val viewModel by lazy { viewModelOf(repository) }
     private val loadedToolbar = ToolbarUiState(position = toolbar.saved)
 
     private val state
@@ -282,6 +287,110 @@ class NotebookViewModelTest {
         viewModel.duplicatePage(pages[0].id)
         assertEquals(PageError.STORAGE, state.pageError)
         assertEquals(pages, viewModel.session.pages)
+    }
+
+    @Test
+    fun `the thumbnail view shows the pages while it is open`() {
+        assertNull(state.pageOverview)
+
+        viewModel.openPageOverview()
+        assertEquals(PageOverviewUiState(pages, pages[0].id), state.pageOverview)
+
+        repository.allPages.value = pages.drop(1)
+        assertEquals(PageOverviewUiState(pages.drop(1), pages[1].id), state.pageOverview)
+
+        viewModel.closePageOverview()
+        assertNull(state.pageOverview)
+    }
+
+    @Test
+    fun `a page chosen in the thumbnail view is scrolled to`() {
+        viewModel.session.viewport.resize(2400, 1600, 10.0)
+        viewModel.openPageOverview()
+
+        viewModel.openPage(pages[5].id)
+
+        assertNull(state.pageOverview)
+        assertEquals(6, state.currentPage)
+    }
+
+    @Test
+    fun `a moved page is saved in its new place`() {
+        viewModel.openPageOverview()
+
+        viewModel.movePage(pages[0].id, afterPageId = pages[2].id)
+
+        val expected = ids(listOf(pages[1], pages[2], pages[0]) + pages.drop(3))
+        assertEquals(expected, ids(viewModel.session.pages))
+        assertEquals(expected, shownIds(viewModel))
+    }
+
+    @Test
+    fun `a moved page never goes back while the new order is on its way`() {
+        val slow = SlowRepository(repository, pages)
+        val viewModel = viewModelOf(slow)
+        val moved = ids(listOf(pages[8]) + pages.dropLast(1))
+        viewModel.openPageOverview()
+
+        viewModel.movePage(pages[8].id, afterPageId = null)
+        assertEquals("while it is saved", moved, shownIds(viewModel))
+
+        slow.canMove.complete(Unit)
+        assertEquals("saved, before the new list", moved, shownIds(viewModel))
+
+        val saved = repository.allPages.value.filter { it.notebookId == notebookId }
+        slow.pages.value = saved.sortedBy { it.orderKey }
+        assertEquals("with the new list", moved, shownIds(viewModel))
+
+        // The move is over: it does not win over later changes.
+        slow.pages.value = pages.map { it.copy(updatedAt = Long.MAX_VALUE) }
+        assertEquals(ids(pages), shownIds(viewModel))
+    }
+
+    @Test
+    fun `a move that fails is taken back, with a message`() {
+        viewModel.openPageOverview()
+        repository.failure = IOException("full")
+
+        viewModel.movePage(pages[0].id, afterPageId = pages[8].id)
+
+        assertEquals(ids(pages), shownIds(viewModel))
+        assertEquals(PageError.STORAGE, state.pageError)
+        viewModel.onPageErrorShown()
+        assertNull(state.pageError)
+    }
+
+    private fun viewModelOf(repository: NotebookRepository) =
+        NotebookViewModel(
+            notebookId,
+            repository,
+            FakeThumbnailRepository(),
+            settings,
+            toolbar,
+            tools,
+            strokes,
+            openNotebooks,
+        )
+
+    private fun shownIds(viewModel: NotebookViewModel) =
+        viewModel.uiState.value.pageOverview?.let { ids(it.pages) }
+
+    private fun ids(pages: List<Page>) = pages.map { it.id }
+
+    /** Moves wait for [canMove], and [pages] only changes when the test says so. */
+    private class SlowRepository(
+        private val repository: NotebookRepository,
+        initialPages: List<Page>,
+    ) : NotebookRepository by repository {
+        val canMove = CompletableDeferred<Unit>()
+        val pages = MutableStateFlow(initialPages)
+
+        override fun pages(notebookId: UUID): Flow<List<Page>> = pages
+
+        override suspend fun movePage(pageId: UUID, afterPageId: UUID?): PageEdit? {
+            canMove.await()
+            return repository.movePage(pageId, afterPageId)
+        }
     }
 }
 

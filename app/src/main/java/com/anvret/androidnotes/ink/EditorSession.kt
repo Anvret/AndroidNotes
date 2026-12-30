@@ -42,6 +42,9 @@ class EditorSession {
      */
     var onPagesChanged: (() -> Unit)? = null
 
+    /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
+    var onPageShown: (() -> Unit)? = null
+
     /** The page being read stays in place when others are added, removed or moved around it. */
     fun setPages(pages: List<Page>) {
         val oldIndex = viewport.currentPage
@@ -69,6 +72,7 @@ class EditorSession {
         if (index < 0) return false
         pageToShow = null
         viewport.scrollToPage(index)
+        onPageShown?.invoke()
         return true
     }
 
