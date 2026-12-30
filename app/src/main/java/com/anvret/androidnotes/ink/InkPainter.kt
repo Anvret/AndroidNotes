@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
-import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.StrokeTool
 import kotlin.math.ceil
 
@@ -20,11 +19,14 @@ class InkPainter {
     private val strokeRenderers = ThreadLocal.withInitial { CanvasStrokeRenderer.create() }
     private val pageRenderers = ThreadLocal.withInitial { StrokePathRenderer() }
 
-    /** Returns null if there is no ink in the tile, or if it is not needed any more. */
+    /**
+     * Returns null if there is no ink in the tile, or if it is not needed any more. Its corner is
+     * at [leftPx], [topPx] from the one of the page.
+     */
     fun paintTile(
         request: PictureRequest<Bitmap>,
-        leftPx: Int,
-        topPx: Int,
+        leftPx: Float,
+        topPx: Float,
         widthPx: Int,
         heightPx: Int,
         pixelsPerMm: Float,
@@ -39,7 +41,7 @@ class InkPainter {
             if (canvas == null) {
                 bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
                 canvas = Canvas(bitmap)
-                canvas.translate(-leftPx.toFloat(), -topPx.toFloat())
+                canvas.translate(-leftPx, -topPx)
                 canvas.scale(pixelsPerMm, pixelsPerMm)
             }
             renderer.draw(canvas, stroke.shape.ink, toPixels)
@@ -50,22 +52,26 @@ class InkPainter {
     }
 
     /**
-     * Draws the whole page. The pen strokes are plain lines: ink would first have to compute the
-     * outline of all of them, and at this size they look the same.
+     * Draws the whole page, or the whole area of the picture. The pen strokes are plain lines: ink
+     * would first have to compute the outline of all of them, and at this size they look the same.
      */
-    fun paintPreview(request: PictureRequest<Bitmap>, size: PageSize): Bitmap? {
+    fun paintPreview(request: PictureRequest<Bitmap>): Bitmap? {
         if (request.ink.strokes.none { it.isShown }) return null
+        val area = request.picture.area
+        val widthMm = area.right - area.left
+        val heightMm = area.bottom - area.top
         val bitmap =
             Bitmap.createBitmap(
-                ceil(size.widthMm * PREVIEW_PIXELS_PER_MM).toInt(),
-                ceil(size.heightMm * PREVIEW_PIXELS_PER_MM).toInt(),
+                ceil(widthMm * PREVIEW_PIXELS_PER_MM).toInt(),
+                ceil(heightMm * PREVIEW_PIXELS_PER_MM).toInt(),
                 Bitmap.Config.ARGB_8888,
             )
         val canvas = Canvas(bitmap)
         // Filled exactly, because it is drawn on the exact size of the page.
-        val scaleX = bitmap.width / size.widthMm
-        val scaleY = bitmap.height / size.heightMm
+        val scaleX = bitmap.width / widthMm
+        val scaleY = bitmap.height / heightMm
         canvas.scale(scaleX, scaleY)
+        canvas.translate(-area.left, -area.top)
         val toPixels = Matrix().apply { setScale(scaleX, scaleY) }
         val inkRenderer = strokeRenderers.get()!!
         val pathRenderer = pageRenderers.get()!!

@@ -66,6 +66,12 @@ class InkCanvasView(
     /** Called when the stylus lands on a page that cannot be written on. */
     var onReadOnlyPage: (() -> Unit)? by stylus::onReadOnlyPage
 
+    /**
+     * Called for each frame with the frame of the selection, or null if there is none on screen or
+     * if it is moving. The same object each time: its values must be read at once.
+     */
+    var onSelectionFrame: ((SelectionFrame?) -> Unit)? = null
+
     // Fingers.
     private val configuration = ViewConfiguration.get(context)
     private val gesture = PanZoomGesture(configuration.scaledTouchSlop.toFloat())
@@ -138,6 +144,7 @@ class InkCanvasView(
         session.onToolChanged = ::invalidate
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
+        session.selection.onChanged = ::invalidate
         stylus.open()
         surfaceControl = rootSurfaceControl?.also {
             it.addOnBufferTransformHintChangedListener(onSurfaceTurned)
@@ -151,9 +158,10 @@ class InkCanvasView(
         session.onPageShown = null
         surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
         surfaceControl = null
-        stylus.stopErasing()
+        stylus.stopGestures()
         stylus.close()
         session.ink.onInkChanged = null
+        session.selection.onChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
         removeCallbacks(longPressTimeout)
@@ -169,7 +177,7 @@ class InkCanvasView(
         if (visibility == VISIBLE) {
             stylus.open()
         } else {
-            stylus.stopErasing()
+            stylus.stopGestures()
             stylus.onSurfaceLost()
         }
     }
@@ -220,10 +228,14 @@ class InkCanvasView(
             canvas.restore()
             val pageId = background.page.id
             val drafts = session.ink.dryDrafts(pageId)
-            dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
+            val selected = session.selection.selected?.takeIf { it.pageId == pageId }
+            dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts, selected)
         }
         dryLayer.endFrame()
-        stylus.prepareEraser()
+        stylus.prepareTool()
+        val frame = stylus.drawSelection(canvas)
+        val isMoving = session.selection.selected?.isMoving == true
+        onSelectionFrame?.invoke(frame.takeIf { !isMoving })
         stylus.drawCursor(canvas)
     }
 

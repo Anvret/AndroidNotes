@@ -22,8 +22,8 @@ import com.anvret.androidnotes.model.StrokeTool
  * The real points are recorded here ([StrokeRecorder]), and ink is given those, never the events.
  * So a stroke is saved when the pen is up, without waiting for ink to hand it over. Nothing on the
  * way of a move event allocates, except inside the libraries. What happens to a stroke is decided
- * in [StrokeWriter]; here are the events, the points and ink. The eraser has its own class,
- * [StylusEraser], which is given the events of its gestures.
+ * in [StrokeWriter]; here are the events, the points and ink. The eraser and the lasso have their
+ * own classes, [StylusEraser] and [StylusLasso], which are given the events of their gestures.
  *
  * The [parent] shows the wet strokes over everything it draws. Main thread only.
  */
@@ -38,6 +38,7 @@ class StylusWriter(
 
     private val strokes = StrokeWriter(session.ink, this)
     private val eraser = StylusEraser(parent, session)
+    private val lasso = StylusLasso(parent, session)
 
     /** Asked too early when the palm was there first: Android then only takes it from a move. */
     private var needsUnbufferedDispatch = false
@@ -68,26 +69,33 @@ class StylusWriter(
     val isErasing: Boolean
         get() = eraser.isErasing
 
-    /** See [StrokeWriter.holdsPages]. Nor must they move under the eraser. */
-    fun holdsPages(timeMs: Long): Boolean = eraser.isErasing || strokes.holdsPages(timeMs)
+    /** See [StrokeWriter.holdsPages]. Nor must they move under the eraser or the lasso. */
+    fun holdsPages(timeMs: Long): Boolean =
+        eraser.isErasing || lasso.isActive || strokes.holdsPages(timeMs)
 
-    /** To call for each frame: gets the pages on screen ready as soon as the eraser is chosen. */
-    fun prepareEraser() {
-        when {
-            eraser.isErasing -> Unit
-            session.tool == Tool.ERASER -> eraser.prepare()
-            else -> eraser.cancelPreparation()
-        }
+    /** To call for each frame: gets the pages on screen ready for the tool that is chosen. */
+    fun prepareTool() {
+        if (eraser.isErasing) return
+        if (session.tool == Tool.ERASER) eraser.prepare() else eraser.cancelPreparation()
+        if (session.tool == Tool.LASSO) lasso.prepare() else lasso.cancelPreparation()
     }
 
-    /** The view goes away: the end of the gesture may never come. */
-    fun stopErasing() {
+    /**
+     * The view goes away: the end of the gesture may never come. What was erased is saved, a move
+     * of the selection is not.
+     */
+    fun stopGestures() {
         eraser.stop()
         eraser.cancelPreparation()
+        lasso.cancel()
+        lasso.cancelPreparation()
     }
 
     /** Draws what follows the stylus, over the pages. */
     fun drawCursor(canvas: Canvas) = eraser.drawCursor(canvas)
+
+    /** See [StylusLasso.draw]. */
+    fun drawSelection(canvas: Canvas): SelectionFrame? = lasso.draw(canvas)
 
     /** Shows the wet layer. Does nothing if it is already there. */
     fun open() {
@@ -132,14 +140,22 @@ class StylusWriter(
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     cancelStroke(event)
                     eraser.stop()
+                    lasso.cancel()
                 }
                 val isStylus = event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS
-                if (strokes.canStart(isStylus, isIgnored) && !eraser.isErasing) start(event, index)
+                val isBusy = eraser.isErasing || lasso.isActive
+                if (strokes.canStart(isStylus, isIgnored) && !isBusy) start(event, index)
             }
-            MotionEvent.ACTION_MOVE -> if (eraser.isErasing) eraser.extend(event) else extend(event)
+            MotionEvent.ACTION_MOVE ->
+                when {
+                    eraser.isErasing -> eraser.extend(event)
+                    lasso.isActive -> lasso.extend(event)
+                    else -> extend(event)
+                }
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_POINTER_UP -> {
                 eraser.finish(event)
+                lasso.finish(event)
                 if (event.getPointerId(index) != strokes.writingPointerId) return
                 predictor.record(event)
                 // The system took the stylus for something else.
@@ -148,6 +164,7 @@ class StylusWriter(
             }
             MotionEvent.ACTION_CANCEL -> {
                 eraser.stop()
+                lasso.cancel()
                 cancelStroke(event)
             }
         }
@@ -157,6 +174,11 @@ class StylusWriter(
         if (session.tool == Tool.ERASER) {
             onLand?.invoke()
             startErasing(event, index)
+            return
+        }
+        if (session.tool == Tool.LASSO) {
+            onLand?.invoke()
+            if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
             return
         }
         val wetView = wetView ?: return

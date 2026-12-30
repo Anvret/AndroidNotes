@@ -29,6 +29,10 @@ class Picture<B : Any>(val area: MmBox) {
     var isWrong = false
         private set
 
+    /** Whether [image] alone is what must be shown. */
+    val isRight: Boolean
+        get() = isDrawn && !isWrong && missing.isEmpty()
+
     /** The version of the ink in [image]. */
     private var version = 0
 
@@ -84,6 +88,13 @@ class Picture<B : Any>(val area: MmBox) {
         return true
     }
 
+    /** Takes the [image] of another picture instead of being drawn: the ink there is the same. */
+    fun adopt(image: B?) {
+        forget()
+        this.image = image
+        isDrawn = true
+    }
+
     /** Gives its memory back. It has to be drawn again. */
     fun forget() {
         cancelRequest()
@@ -123,27 +134,47 @@ class PictureRequest<B : Any>(val picture: Picture<B>, ink: PageInk) {
     @Volatile var isCanceled = false
 }
 
-/** The tiles of a page at one zoom. Those of the last column and row can be smaller. */
-class PageTiles<B : Any>(size: PageSize, val pixelsPerMm: Float) {
-    val widthPx = ceil(size.widthMm * pixelsPerMm).toInt()
-    val heightPx = ceil(size.heightMm * pixelsPerMm).toInt()
+/**
+ * The tiles of an [area] at one zoom: a page, or strokes that can go past its edges. Those of the
+ * last column and row can be smaller.
+ */
+class PageTiles<B : Any>(val area: MmBox, val pixelsPerMm: Float) {
+    val widthPx = ceil((area.right - area.left) * pixelsPerMm).toInt()
+    val heightPx = ceil((area.bottom - area.top) * pixelsPerMm).toInt()
     val columns = (widthPx + TILE_PX - 1) / TILE_PX
     val rows = (heightPx + TILE_PX - 1) / TILE_PX
 
     private val tiles = arrayOfNulls<Picture<B>>(columns * rows)
+
+    constructor(size: PageSize, pixelsPerMm: Float) : this(size.toBox(), pixelsPerMm)
 
     fun tile(column: Int, row: Int): Picture<B> {
         val index = row * columns + column
         return tiles[index]
             ?: Picture<B>(
                     MmBox(
-                        column * TILE_PX / pixelsPerMm,
-                        row * TILE_PX / pixelsPerMm,
-                        (column * TILE_PX + tileWidth(column)) / pixelsPerMm,
-                        (row * TILE_PX + tileHeight(row)) / pixelsPerMm,
+                        area.left + column * TILE_PX / pixelsPerMm,
+                        area.top + row * TILE_PX / pixelsPerMm,
+                        area.left + (column * TILE_PX + tileWidth(column)) / pixelsPerMm,
+                        area.top + (row * TILE_PX + tileHeight(row)) / pixelsPerMm,
                     ),
                 )
                 .also { tiles[index] = it }
+    }
+
+    /**
+     * Whether what is shown there is exact: every tile is, or for one not drawn yet, the [preview]
+     * of the whole area if it is given.
+     */
+    fun isReady(columns: IntRange, rows: IntRange, preview: Picture<B>? = null): Boolean {
+        for (row in rows) {
+            for (column in columns) {
+                val tile = tile(column, row)
+                val isReady = if (tile.isDrawn) tile.isRight else preview?.isRight == true
+                if (!isReady) return false
+            }
+        }
+        return true
     }
 
     fun tileWidth(column: Int) = min(TILE_PX, widthPx - column * TILE_PX)
@@ -156,6 +187,41 @@ class PageTiles<B : Any>(size: PageSize, val pixelsPerMm: Float) {
     }
 
     @PublishedApi internal fun existing(index: Int): Picture<B>? = tiles[index]
+}
+
+/** The whole page. */
+fun PageSize.toBox() = MmBox(0f, 0f, widthMm, heightMm)
+
+/**
+ * Chooses who draws a page with selected strokes: the page itself, or its two lifted parts
+ * ([LiftedInk]). The parts take over during a move, and keep the strokes in their new place until
+ * the page is drawn again. The change always happens in one frame, once the other side is ready: no
+ * stroke is ever shown twice, nor disappears.
+ */
+class LiftSwitch {
+    /** A move is not shown by the page yet. */
+    var isActive = false
+        private set
+
+    /** The parts are drawn. If they are not while [isActive], the page stays as it was. */
+    var isLifted = false
+        private set
+
+    /** To call for each frame. The parts are ready once their tiles on screen are drawn. */
+    fun update(isMoving: Boolean, isPageReady: Boolean, areThePartsReady: Boolean) {
+        if (isMoving) {
+            isActive = true
+        } else if (isPageReady) {
+            isActive = false
+            isLifted = false
+        }
+        if (isActive && areThePartsReady) isLifted = true
+    }
+
+    /** The parts changed: those of [previous] are gone, but not the move it was showing. */
+    fun follow(previous: LiftSwitch) {
+        isActive = previous.isActive
+    }
 }
 
 /** The first tile that can be seen when a page starts at [startPx] of the view. */

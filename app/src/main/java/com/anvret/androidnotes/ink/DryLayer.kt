@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +28,9 @@ private const val MAX_MISSING_IN_PREVIEW = 32
 /** How many strokes a frame draws itself. An undo can bring back hundreds of them at once. */
 private const val MAX_DIRECT_STROKES = 64
 
+/** The selected strokes must keep something of their color. */
+private const val MARK_ALPHA = 0x70
+
 /** The ink being written and the frames come first: a late tile is hidden by the preview. */
 const val WORKER_PRIORITY =
     Process.THREAD_PRIORITY_DEFAULT + 4 * Process.THREAD_PRIORITY_LESS_FAVORABLE
@@ -42,10 +47,16 @@ const val WORKER_PRIORITY =
  * @param requestFrame called when there is something new to draw
  */
 class DryLayer(private val requestFrame: () -> Unit) {
-    private class DryPage(val size: PageSize, val ink: PageInk, pixelsPerMm: Float) {
-        val preview = Picture<Bitmap>(MmBox(0f, 0f, size.widthMm, size.heightMm))
+    /** The ink of a page, or a part of it that can go past its edges. */
+    private class DryPage(val area: MmBox, val ink: PageInk, pixelsPerMm: Float) {
+        val preview = Picture<Bitmap>(area)
         var latestInk = ink
-        var tiles = PageTiles<Bitmap>(size, pixelsPerMm)
+        var tiles = PageTiles<Bitmap>(area, pixelsPerMm)
+
+        fun changeZoom(pixelsPerMm: Float) {
+            tiles.forEach { it.forget() }
+            tiles = PageTiles(area, pixelsPerMm)
+        }
 
         fun forget() {
             preview.forget()
@@ -53,9 +64,43 @@ class DryLayer(private val requestFrame: () -> Unit) {
         }
     }
 
+    /** Where the ink of a [DryPage] is in the view, and which of its tiles are on screen. */
+    private class Place(
+        page: DryPage,
+        /** The corner of the page the ink belongs to. */
+        val pageLeft: Float,
+        val pageTop: Float,
+        viewWidth: Int,
+        viewHeight: Int,
+    ) {
+        /** The corner of the first tile. */
+        val left = pageLeft + page.area.left * page.tiles.pixelsPerMm
+        val top = pageTop + page.area.top * page.tiles.pixelsPerMm
+        val columns =
+            maxOf(0, firstTile(left))..minOf(page.tiles.columns - 1, lastTile(left, viewWidth))
+        val rows = maxOf(0, firstTile(top))..minOf(page.tiles.rows - 1, lastTile(top, viewHeight))
+    }
+
+    /** The two parts of a page with a selection. */
+    private inner class Lift(val pageId: UUID, page: DryPage, var selected: SelectedStrokes) {
+        val ink = selected.lifted
+        val base = DryPage(page.area, ink.base, scale)
+        val strokes = DryPage(ink.bounds, ink.strokes, scale)
+        val switch = LiftSwitch()
+        var lastFrame = frame
+
+        fun forget() {
+            base.forget()
+            strokes.forget()
+        }
+    }
+
     private class Job(val request: PictureRequest<Bitmap>, val paint: () -> Bitmap?)
 
     private val pages = HashMap<UUID, DryPage>()
+
+    /** Only one page has a selection. */
+    private var lift: Lift? = null
 
     /** By page ID, the most recently used last. */
     private val oldPreviews = LinkedHashMap<UUID, Bitmap>(MAX_OLD_PREVIEWS, 0.75f, true)
@@ -81,6 +126,13 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private val renderer = CanvasStrokeRenderer.create()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /** Colors the selected strokes, over themselves. */
+    private val markPaint =
+        Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = PorterDuffColorFilter(SELECTION_COLOR, PorterDuff.Mode.SRC_IN)
+            alpha = MARK_ALPHA
+        }
     private val strokeToScreen = Matrix()
     private val destination = RectF()
 
@@ -92,10 +144,9 @@ class DryLayer(private val requestFrame: () -> Unit) {
         if (!isZooming) return
         scale = pixelsPerMm
         strokeToScreen.setScale(scale, scale)
-        for (page in pages.values) {
-            page.tiles.forEach { it.forget() }
-            page.tiles = PageTiles(page.size, scale)
-        }
+        for (page in pages.values) page.changeZoom(scale)
+        lift?.base?.changeZoom(scale)
+        lift?.strokes?.changeZoom(scale)
     }
 
     /** Forgets the pages that are not loaded any more, except their previews. */
@@ -111,25 +162,30 @@ class DryLayer(private val requestFrame: () -> Unit) {
 
     /** Follows the [ink] of a loaded page, on screen or not: its preview must be ready before. */
     fun prepare(pageId: UUID, size: PageSize, ink: PageInk) {
+        val area = size.toBox()
         val known = pages[pageId]
         val page =
-            if (known != null && known.ink.origin === ink.origin && known.size == size) {
+            if (known != null && known.ink.origin === ink.origin && known.area == area) {
                 known
             } else {
                 // Loaded again: the versions start over.
                 known?.forget()
-                DryPage(size, ink, scale).also { pages[pageId] = it }
+                DryPage(area, ink, scale).also { pages[pageId] = it }
             }
         page.latestInk = ink
+        requestPreview(page) { image ->
+            if (image == null) oldPreviews.remove(pageId) else keepPreview(pageId, image)
+        }
+    }
+
+    private fun requestPreview(page: DryPage, onDelivered: (Bitmap?) -> Unit = {}) {
         val preview = page.preview
         preview.lastFrame = frame
-        preview.follow(ink)
+        preview.follow(page.latestInk)
         val isTooOld = preview.isWrong || preview.missing.size > MAX_MISSING_IN_PREVIEW
         if ((!preview.isDrawn || (isTooOld && !isErasing)) && !preview.isRequested) {
-            val request = preview.request(ink)
-            submit(previewWorkers, Job(request) { painter.paintPreview(request, size) }) { image ->
-                if (image == null) oldPreviews.remove(pageId) else keepPreview(pageId, image)
-            }
+            val request = preview.request(page.latestInk)
+            submit(previewWorkers, Job(request) { painter.paintPreview(request) }, onDelivered)
         }
     }
 
@@ -138,6 +194,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
      * for the tiles it misses, those just around the view included.
      *
      * @param drafts the strokes to show although the page is still being read
+     * @param selected the selected strokes, if they are on this page
      */
     fun drawPage(
         canvas: Canvas,
@@ -148,15 +205,30 @@ class DryLayer(private val requestFrame: () -> Unit) {
         viewWidth: Int,
         viewHeight: Int,
         drafts: List<PageStroke>,
+        selected: SelectedStrokes?,
     ) {
         val page = pages[pageId]
         canvas.save()
         canvas.clipRect(left, top, left + size.widthMm * scale, top + size.heightMm * scale)
         if (page == null) {
             // Being read. It was maybe on screen a moment ago.
-            oldPreviews[pageId]?.let { drawPreview(canvas, it, size, left, top) }
+            oldPreviews[pageId]?.let {
+                drawPreview(canvas, it, size.toBox(), left, top, previewPaint)
+            }
         } else {
-            drawTiles(canvas, page, pageId, left, top, viewWidth, viewHeight)
+            val place = Place(page, left, top, viewWidth, viewHeight)
+            requestTiles(page, place, around = 1)
+            val lift = follow(pageId, page, selected)
+            if (lift == null) {
+                drawInk(canvas, page, place, oldPreviews[pageId])
+            } else {
+                val offsetX = lift.selected.liftedXMm * scale
+                val offsetY = lift.selected.liftedYMm * scale
+                val strokesPlace =
+                    Place(lift.strokes, left + offsetX, top + offsetY, viewWidth, viewHeight)
+                update(lift, page, place, strokesPlace)
+                drawLift(canvas, lift, page, pageId, place, strokesPlace, selected != null)
+            }
         }
         if (drafts.isNotEmpty()) {
             canvas.translate(left, top)
@@ -170,45 +242,44 @@ class DryLayer(private val requestFrame: () -> Unit) {
         canvas.restore()
     }
 
-    private fun drawTiles(
-        canvas: Canvas,
-        page: DryPage,
-        pageId: UUID,
-        left: Float,
-        top: Float,
-        viewWidth: Int,
-        viewHeight: Int,
-    ) {
+    /** Asks for the tiles on screen, and for those just around them. */
+    private fun requestTiles(page: DryPage, place: Place, around: Int) {
+        if (place.columns.isEmpty() || place.rows.isEmpty()) return
         val tiles = page.tiles
-        val columns = firstTile(left)..lastTile(left, viewWidth)
-        val rows = firstTile(top)..lastTile(top, viewHeight)
-        val around = if (isErasing) 0 else 1
-        for (row in maxOf(0, rows.first - around)..minOf(tiles.rows - 1, rows.last + around)) {
-            for (column in
-                maxOf(0, columns.first - around)..minOf(
-                        tiles.columns - 1,
-                        columns.last + around,
-                    )) {
-                val isVisible = row in rows && column in columns
+        val margin = if (isErasing) 0 else around
+        for (row in rangeAround(place.rows, margin, tiles.rows)) {
+            for (column in rangeAround(place.columns, margin, tiles.columns)) {
+                val isVisible = row in place.rows && column in place.columns
                 val tile = tiles.tile(column, row)
                 tile.lastFrame = frame
                 // Until it is drawn, the changes of the preview are used.
                 if (tile.isDrawn) tile.follow(page.latestInk)
                 tile.updateRequest(page.latestInk)
-                val isLate = !tile.isDrawn || tile.isWrong || tile.missing.isNotEmpty()
-                if (isLate && !tile.isRequested && !isZooming) {
+                if (!tile.isRight && !tile.isRequested && !isZooming) {
                     val jobs = if (isVisible) visibleJobs else aheadJobs
                     jobs += tileJob(page, tile, column, row)
                 }
             }
         }
-        val visibleRows = maxOf(0, rows.first)..minOf(tiles.rows - 1, rows.last)
-        val visibleColumns = maxOf(0, columns.first)..minOf(tiles.columns - 1, columns.last)
-        drawUnderTiles(canvas, page, pageId, visibleRows, visibleColumns, left, top)
-        for (row in visibleRows) {
-            for (column in visibleColumns) {
-                val tile = tiles.tile(column, row)
-                if (tile.isDrawn) drawTile(canvas, tile, column, row, left, top)
+    }
+
+    private fun rangeAround(range: IntRange, margin: Int, count: Int) =
+        maxOf(0, range.first - margin)..minOf(count - 1, range.last + margin)
+
+    /** @param withMissing whether to also draw the strokes that its pictures do not have yet */
+    private fun drawInk(
+        canvas: Canvas,
+        page: DryPage,
+        place: Place,
+        oldPreview: Bitmap? = null,
+        withMissing: Boolean = true,
+        paint: Paint? = null,
+    ) {
+        drawUnderTiles(canvas, page, place, oldPreview, withMissing, paint)
+        for (row in place.rows) {
+            for (column in place.columns) {
+                val tile = page.tiles.tile(column, row)
+                if (tile.isDrawn) drawTile(canvas, tile, column, row, place, withMissing, paint)
             }
         }
     }
@@ -220,19 +291,18 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private fun drawUnderTiles(
         canvas: Canvas,
         page: DryPage,
-        pageId: UUID,
-        rows: IntRange,
-        columns: IntRange,
-        left: Float,
-        top: Float,
+        place: Place,
+        oldPreview: Bitmap?,
+        withMissing: Boolean,
+        paint: Paint?,
     ) {
         canvas.save()
         var isNeeded = false
-        for (row in rows) {
-            for (column in columns) {
+        for (row in place.rows) {
+            for (column in place.columns) {
                 if (page.tiles.tile(column, row).isDrawn) {
-                    val tileLeft = left + column * TILE_PX
-                    val tileTop = top + row * TILE_PX
+                    val tileLeft = place.left + column * TILE_PX
+                    val tileTop = place.top + row * TILE_PX
                     canvas.clipOutRect(tileLeft, tileTop, tileLeft + TILE_PX, tileTop + TILE_PX)
                 } else {
                     isNeeded = true
@@ -241,12 +311,16 @@ class DryLayer(private val requestFrame: () -> Unit) {
         }
         if (isNeeded) {
             val preview = page.preview
-            val image = if (preview.isDrawn) preview.image else oldPreviews[pageId]
-            image?.let { drawPreview(canvas, it, page.size, left, top) }
-            canvas.translate(left, top)
-            // The preview may miss a few strokes for a long time: they must show.
-            val isLimited = preview.missing.size > MAX_MISSING_IN_PREVIEW
-            drawStrokes(canvas, preview.missing, preview.area, isLimited)
+            val image = if (preview.isDrawn) preview.image else oldPreview
+            image?.let {
+                drawPreview(canvas, it, page.area, place.left, place.top, paint ?: previewPaint)
+            }
+            if (withMissing) {
+                canvas.translate(place.pageLeft, place.pageTop)
+                // The preview may miss a few strokes for a long time: they must show.
+                val isLimited = preview.missing.size > MAX_MISSING_IN_PREVIEW
+                drawStrokes(canvas, preview.missing, preview.area, isLimited)
+            }
         }
         canvas.restore()
     }
@@ -256,18 +330,105 @@ class DryLayer(private val requestFrame: () -> Unit) {
         tile: Picture<Bitmap>,
         column: Int,
         row: Int,
-        left: Float,
-        top: Float,
+        place: Place,
+        withMissing: Boolean,
+        paint: Paint?,
     ) {
-        val tileLeft = left + column * TILE_PX
-        val tileTop = top + row * TILE_PX
-        tile.image?.let { canvas.drawBitmap(it, tileLeft, tileTop, null) }
-        if (tile.missing.isEmpty()) return
+        val tileLeft = place.left + column * TILE_PX
+        val tileTop = place.top + row * TILE_PX
+        tile.image?.let { canvas.drawBitmap(it, tileLeft, tileTop, paint) }
+        if (!withMissing || tile.missing.isEmpty()) return
         canvas.save()
         canvas.clipRect(tileLeft, tileTop, tileLeft + TILE_PX, tileTop + TILE_PX)
-        canvas.translate(left, top)
+        canvas.translate(place.pageLeft, place.pageTop)
         drawStrokes(canvas, tile.missing, tile.area, isLimited = true)
         canvas.restore()
+    }
+
+    // Selected strokes
+
+    /**
+     * The parts of the page to use for [selected], or null if there is none. A selection dropped
+     * just after a move keeps them until the page shows that move.
+     */
+    private fun follow(pageId: UUID, page: DryPage, selected: SelectedStrokes?): Lift? {
+        val last = lift?.takeIf { it.pageId == pageId }
+        if (selected == null) {
+            val isNeeded =
+                last != null && last.switch.isActive && last.selected.ink === page.latestInk
+            return last.takeIf { isNeeded }?.also { it.lastFrame = frame }
+        }
+        if (last != null && last.ink === selected.lifted) {
+            last.selected = selected
+            last.lastFrame = frame
+            return last
+        }
+        val new = Lift(pageId, page, selected)
+        if (last != null) new.switch.follow(last.switch)
+        lift?.forget()
+        lift = new
+        return new
+    }
+
+    /**
+     * Gets the parts drawn ahead, but after the page itself: the selection may never be moved, and
+     * most tiles of what stays in place are those of the page.
+     */
+    private fun update(lift: Lift, page: DryPage, place: Place, strokesPlace: Place) {
+        val isMoving = lift.selected.isMoving
+        // Not when only its preview is: none of its tiles could be adopted.
+        val areTilesReady = page.tiles.isReady(place.columns, place.rows)
+        if (isMoving || lift.switch.isActive || areTilesReady) {
+            adoptTiles(lift, page, place)
+            requestTiles(lift.base, place, around = 0)
+            requestTiles(lift.strokes, strokesPlace, around = 1)
+            requestPreview(lift.base)
+            requestPreview(lift.strokes)
+        }
+        val areThePartsReady =
+            lift.base.tiles.isReady(place.columns, place.rows) &&
+                lift.strokes.tiles.isReady(strokesPlace.columns, strokesPlace.rows)
+        val isPageReady = page.tiles.isReady(place.columns, place.rows, page.preview)
+        lift.switch.update(isMoving, isPageReady, areThePartsReady)
+    }
+
+    /** Where no selected stroke is, what stays in place is the whole page. */
+    private fun adoptTiles(lift: Lift, page: DryPage, place: Place) {
+        val selected = lift.selected
+        if (selected.ink !== page.latestInk) return
+        for (row in place.rows) {
+            for (column in place.columns) {
+                val tile = lift.base.tiles.tile(column, row)
+                if (tile.isDrawn || tile.isRequested) continue
+                val whole = page.tiles.tile(column, row)
+                if (!whole.isRight) continue
+                if (selected.strokes.any { it.shape.bounds.intersects(tile.area) }) continue
+                tile.adopt(whole.image)
+            }
+        }
+    }
+
+    private fun drawLift(
+        canvas: Canvas,
+        lift: Lift,
+        page: DryPage,
+        pageId: UUID,
+        place: Place,
+        strokesPlace: Place,
+        isMarked: Boolean,
+    ) {
+        val switch = lift.switch
+        if (switch.isLifted) {
+            drawInk(canvas, lift.base, place)
+            // Above the others while they move: their place in the stack comes back with the page.
+            drawInk(canvas, lift.strokes, strokesPlace)
+        } else {
+            // Without the strokes it misses: they are still where they were.
+            drawInk(canvas, page, place, oldPreviews[pageId], withMissing = !switch.isActive)
+        }
+        if (isMarked && (switch.isLifted || !switch.isActive)) {
+            drawInk(canvas, lift.strokes, strokesPlace, withMissing = false, paint = markPaint)
+        }
     }
 
     /** Draws the [strokes] that touch [area] of a page whose corner is at the origin. */
@@ -286,12 +447,15 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private fun drawPreview(
         canvas: Canvas,
         preview: Bitmap,
-        size: PageSize,
+        area: MmBox,
         left: Float,
         top: Float,
+        paint: Paint,
     ) {
-        destination.set(left, top, left + size.widthMm * scale, top + size.heightMm * scale)
-        canvas.drawBitmap(preview, null, destination, previewPaint)
+        val width = (area.right - area.left) * scale
+        val height = (area.bottom - area.top) * scale
+        destination.set(left, top, left + width, top + height)
+        canvas.drawBitmap(preview, null, destination, paint)
     }
 
     private fun tileJob(page: DryPage, tile: Picture<Bitmap>, column: Int, row: Int): Job {
@@ -302,8 +466,8 @@ class DryLayer(private val requestFrame: () -> Unit) {
         return Job(request) {
             painter.paintTile(
                 request,
-                column * TILE_PX,
-                row * TILE_PX,
+                page.area.left * pixelsPerMm + column * TILE_PX,
+                page.area.top * pixelsPerMm + row * TILE_PX,
                 width,
                 height,
                 pixelsPerMm,
@@ -313,6 +477,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
 
     /** Gives the work of the frame to the workers, what is on screen first. */
     fun endFrame() {
+        if (lift?.lastFrame != frame) dropLift()
         for (job in visibleJobs) submit(tileWorkers, job)
         for (job in aheadJobs) submit(tileWorkers, job)
         visibleJobs.clear()
@@ -323,15 +488,28 @@ class DryLayer(private val requestFrame: () -> Unit) {
             if (running[index].isCanceled) running.removeAt(index)
         }
         var images = 0
-        for (page in pages.values) page.tiles.forEach { if (it.image != null) images++ }
+        forEachPage { page -> page.tiles.forEach { if (it.image != null) images++ } }
         if (images > MAX_TILES) trimTiles()
         if (isZooming) requestFrame()
     }
 
     private fun trimTiles() {
         val tiles = ArrayList<Picture<Bitmap>>()
-        for (page in pages.values) page.tiles.forEach { tiles += it }
+        forEachPage { page -> page.tiles.forEach { tiles += it } }
         trimPictures(tiles, MAX_TILES, frame)
+    }
+
+    /** The parts of the page with a selection included. */
+    private inline fun forEachPage(action: (DryPage) -> Unit) {
+        for (page in pages.values) action(page)
+        val lift = lift ?: return
+        action(lift.base)
+        action(lift.strokes)
+    }
+
+    private fun dropLift() {
+        lift?.forget()
+        lift = null
     }
 
     private fun submit(workers: Executor, job: Job, onDelivered: (Bitmap?) -> Unit = {}) {
@@ -366,6 +544,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
     fun release() {
         for (page in pages.values) page.forget()
         pages.clear()
+        dropLift()
         oldPreviews.clear()
         running.clear()
     }

@@ -160,6 +160,59 @@ class PicturesTest {
     }
 
     @Test
+    fun `tiles can start outside the page`() {
+        val tiles = PageTiles<String>(MmBox(-20f, 10f, 80f, 20f), 10f)
+        assertEquals(2, tiles.columns)
+        assertEquals(1, tiles.rows)
+        assertEquals(MmBox(31.2f, 10f, 80f, 20f), tiles.tile(1, 0).area)
+    }
+
+    @Test
+    fun `tiles are ready once all those on screen are exact`() {
+        val tiles = PageTiles<String>(PageSize(210f, 297f), 10f)
+        val preview = Picture<String>(PageSize(210f, 297f).toBox())
+        assertFalse(tiles.isReady(0..1, 0..0))
+        tiles.tile(0, 0).adopt("a")
+        assertFalse(tiles.isReady(0..1, 0..0, preview))
+        preview.adopt("whole page")
+        assertTrue("shown by the preview", tiles.isReady(0..1, 0..0, preview))
+        assertFalse(tiles.isReady(0..1, 0..0))
+        tiles.tile(1, 0).adopt(null)
+        assertTrue(tiles.isReady(0..1, 0..0))
+
+        val ink = PageInk(PageStrokes(emptyList()))
+        tiles.tile(0, 0).follow(ink.with(StrokeEdit(added = listOf(near))))
+        assertFalse("it misses a stroke", tiles.isReady(0..1, 0..0, preview))
+    }
+
+    @Test
+    fun `the lifted strokes are shown from the first move until the page shows it`() {
+        val switch = LiftSwitch()
+        switch.update(isMoving = false, isPageReady = true, areThePartsReady = true)
+        assertFalse(switch.isActive || switch.isLifted)
+
+        switch.update(isMoving = true, isPageReady = true, areThePartsReady = false)
+        assertTrue("they wait", switch.isActive && !switch.isLifted)
+        switch.update(isMoving = true, isPageReady = true, areThePartsReady = true)
+        assertTrue(switch.isLifted)
+        switch.update(isMoving = true, isPageReady = true, areThePartsReady = false)
+        assertTrue("a tile that comes on screen is late", switch.isLifted)
+
+        // The stylus is up: the tiles of the page are old.
+        switch.update(isMoving = false, isPageReady = false, areThePartsReady = false)
+        assertTrue(switch.isLifted)
+        switch.update(isMoving = false, isPageReady = true, areThePartsReady = true)
+        assertFalse(switch.isActive || switch.isLifted)
+    }
+
+    @Test
+    fun `parts that change during a move wait for their pictures`() {
+        val old = LiftSwitch().apply { update(true, isPageReady = true, areThePartsReady = true) }
+        val new = LiftSwitch().apply { follow(old) }
+        assertTrue(new.isActive && !new.isLifted)
+    }
+
+    @Test
     fun `the tiles on screen are found from the place of the page`() {
         assertEquals(0, firstTile(0f))
         assertEquals(1, firstTile(-600f))

@@ -5,7 +5,6 @@ import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
-import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 import org.junit.Assert.assertEquals
@@ -65,11 +64,26 @@ class InkPainterTest {
         val ink = pageInk(testStroke(100 to 200, 140 to 200, color = Color.RED, widthMm = 4))
         val request = Picture<Bitmap>(MmBox(0f, 0f, 148f, 210f)).request(ink)
 
-        val bitmap = checkNotNull(InkPainter().paintPreview(request, PageSize(148f, 210f)))
+        val bitmap = checkNotNull(InkPainter().paintPreview(request))
 
         assertEquals(222, bitmap.width)
         assertEquals(315, bitmap.height)
         assertEquals(Color.RED, bitmap.getPixel(180, 300))
+    }
+
+    @Test
+    fun aPictureCanStartOutsideThePage() {
+        val ink = pageInk(testStroke(-30 to 10, -10 to 10, color = Color.RED, widthMm = 4))
+        val area = MmBox(-40f, 0f, 0f, 20f)
+
+        val tile = Picture<Bitmap>(area).request(ink)
+        val bitmap = checkNotNull(InkPainter().paintTile(tile, -400f, 0f, TILE_PX, TILE_PX, 10f))
+        assertEquals(Color.RED, bitmap.getPixel(200, 100))
+        assertEquals(Color.TRANSPARENT, bitmap.getPixel(350, 100))
+
+        val preview = checkNotNull(InkPainter().paintPreview(Picture<Bitmap>(area).request(ink)))
+        assertEquals(60, preview.width)
+        assertEquals(Color.RED, preview.getPixel(30, 15))
     }
 
     @Test
@@ -84,6 +98,6 @@ class InkPainterTest {
 
     private fun tile(ink: PageInk): Bitmap? {
         val picture = Picture<Bitmap>(MmBox(0f, 0f, 51.2f, 51.2f))
-        return InkPainter().paintTile(picture.request(ink), 0, 0, TILE_PX, TILE_PX, 10f)
+        return InkPainter().paintTile(picture.request(ink), 0f, 0f, TILE_PX, TILE_PX, 10f)
     }
 }
