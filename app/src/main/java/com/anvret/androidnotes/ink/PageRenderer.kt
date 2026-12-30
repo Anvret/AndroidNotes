@@ -21,7 +21,6 @@ data class PageColors(val paper: Int, val pattern: Int)
 
 private const val LINE_WIDTH_MM = 0.2f
 private const val DOT_DIAMETER_MM = 0.5f
-private const val MICROMETERS_PER_MM = 1000f
 
 /**
  * Draws pages on any canvas: the screen, a bitmap. It knows nothing about the view, but it reuses

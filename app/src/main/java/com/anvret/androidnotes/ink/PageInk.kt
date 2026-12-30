@@ -1,0 +1,141 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.model.FractionalIndex
+import java.util.UUID
+
+/** How many changes a page remembers for the pictures drawn before them. */
+private const val MAX_CHANGES = 256
+
+/**
+ * The ink of a loaded page at one moment. Immutable: an edit makes another one, so a worker thread
+ * can draw from the one it was given while the main thread goes on.
+ *
+ * It remembers the last strokes that appeared or disappeared, so that a picture of an older
+ * [version] can tell what it misses, and whether it is still right ([changesSince]).
+ */
+class PageInk
+private constructor(
+    /** In drawing order. The deleted strokes and the wet ones are there too. */
+    val strokes: List<PageStroke>,
+    /** Why the page must not be written on, or null when it can be. */
+    val readOnly: ReadOnlyReason?,
+    /** The same object for all the versions made from one loading of the page. */
+    val origin: Any,
+    /** Increases when what the dry layer shows changes. */
+    val version: Int,
+    private val changes: List<Change>,
+    /** The oldest version [changes] can be counted from. */
+    private val changesFrom: Int,
+    private val lastOrderKey: FractionalIndex?,
+) {
+    constructor(
+        content: PageStrokes,
+    ) : this(
+        strokes =
+            content.strokes
+                .map { PageStroke(it, isWet = false) }
+                .sortedWith(PageStroke.DRAWING_ORDER),
+        readOnly = content.readOnly,
+        origin = Any(),
+        version = 0,
+        changes = emptyList(),
+        changesFrom = 0,
+        lastOrderKey = content.strokes.maxOfOrNull { it.orderKey },
+    )
+
+    /** A stroke that appeared or disappeared, as it is since [version]. */
+    private class Change(val version: Int, val stroke: PageStroke)
+
+    /**
+     * The place of a new stroke, above all the others. The deleted ones count: once restored, they
+     * must not share it.
+     */
+    fun nextOrderKey(): FractionalIndex = FractionalIndex.between(lastOrderKey, null)
+
+    /**
+     * The page after [edit]. Applying an edit twice changes nothing: like in the files, the newest
+     * version of a stroke wins. The added strokes that are in [wetIds] are wet.
+     */
+    fun with(edit: StrokeEdit, wetIds: Set<UUID> = emptySet()): PageInk {
+        val changesById = edit.deletionChanges.associateBy { it.strokeId }
+        val addedById = edit.added.associateByTo(LinkedHashMap()) { it.id }
+        val result = ArrayList<PageStroke>(strokes.size + edit.added.size)
+        for (current in strokes) {
+            var stroke = current.stroke
+            addedById.remove(stroke.id)?.let { if (it.updatedAt > stroke.updatedAt) stroke = it }
+            val change = changesById[stroke.id]
+            if (change != null && change.updatedAt > stroke.updatedAt) {
+                stroke = stroke.copy(deletedAt = change.deletedAt, updatedAt = change.updatedAt)
+            }
+            result += if (stroke === current.stroke) current else current.with(stroke = stroke)
+        }
+        val added = addedById.values.map { PageStroke(it, isWet = it.id in wetIds) }
+        val toggled = result.filterIndexed { i, new -> new.isShown != strokes[i].isShown }
+        for (stroke in added) {
+            val place = result.binarySearch(stroke, PageStroke.DRAWING_ORDER)
+            result.add(if (place >= 0) place else -place - 1, stroke)
+        }
+        return changed(result, toggled + added.filter { it.isShown })
+    }
+
+    /** The page once the wet layer has given back the strokes [ids]. */
+    fun dried(ids: Set<UUID>): PageInk {
+        val dried = ArrayList<PageStroke>()
+        val result = strokes.map { stroke ->
+            if (stroke.isWet && stroke.stroke.id in ids) {
+                stroke.with(isWet = false).also { dried += it }
+            } else {
+                stroke
+            }
+        }
+        return if (dried.isEmpty()) this else changed(result, dried.filter { it.isShown })
+    }
+
+    private fun changed(strokes: List<PageStroke>, toggled: List<PageStroke>): PageInk {
+        val newVersion = if (toggled.isEmpty()) version else version + 1
+        val all = changes + toggled.map { Change(newVersion, it) }
+        val dropped = all.size - MAX_CHANGES
+        // A version is forgotten entirely, or not at all.
+        val from = if (dropped > 0) all[dropped - 1].version else changesFrom
+        return PageInk(
+            strokes = strokes,
+            readOnly = readOnly,
+            origin = origin,
+            version = newVersion,
+            changes = if (dropped > 0) all.filter { it.version > from } else all,
+            changesFrom = from,
+            lastOrderKey =
+                listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull(),
+        )
+    }
+
+    /**
+     * What appeared and disappeared in [area] since [version], or null if that is forgotten. A
+     * stroke that came back to what it was is not a change.
+     */
+    fun changesSince(version: Int, area: MmBox): InkChanges? {
+        if (version < changesFrom) return null
+        // A stroke that changed twice is as it was: each change is the opposite of the last one.
+        val changed = LinkedHashMap<UUID, PageStroke>()
+        for (change in changes) {
+            if (change.version <= version || !change.stroke.shape.bounds.intersects(area)) continue
+            val id = change.stroke.stroke.id
+            if (changed.remove(id) == null) changed[id] = change.stroke
+        }
+        val (added, removed) = changed.values.partition { it.isShown }
+        return InkChanges(added.sortedWith(PageStroke.DRAWING_ORDER), removed.isNotEmpty())
+    }
+}
+
+/** What a part of a page shows now and did not show before. */
+class InkChanges(
+    /** In drawing order. */
+    val added: List<PageStroke>,
+    val hasRemoved: Boolean,
+) {
+    val isEmpty: Boolean
+        get() = added.isEmpty() && !hasRemoved
+}
