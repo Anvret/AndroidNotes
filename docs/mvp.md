@@ -69,6 +69,8 @@ Anything not listed here is out of v1; ask before adding it.
   **fully enclosed**.
 - Actions on a selection: move, delete, copy / paste, recolor, **resize** (keeps proportions, 4
   corner handles) and **rotate** (a rotation handle; snaps to 0°, 90°, 180°, 270° within ±2°).
+- Resizing also scales the stroke widths. A lasso option turns this off, so widths stay the same.
+- A stroke moved past the edge of its page is cut at the edge.
 - Resize, rotate and recolor delete the strokes and create new ones (strokes are immutable, ADR
   0001).
 
@@ -156,7 +158,7 @@ v1 succeeds only if, on the Lenovo Idea Tab:
 
 - ink follows the stylus tip with no visible lag (front-buffered rendering, 90 Hz);
 - a 100-page notebook opens in under 1 second;
-- scrolling stays smooth at 90 frames per second;
+- scrolling stays smooth (90 frames per second is the aim, about 80 is fine);
 - no data is lost if the app is killed mid-stroke.
 
 Open: the owner will complete this list.
