@@ -39,6 +39,7 @@ import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.BrushSettings
 import com.anvret.androidnotes.model.EraserSettings
 import com.anvret.androidnotes.model.LassoMode
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.ui.theme.AppTheme
@@ -166,8 +167,15 @@ private fun BrushDialog(
 ) {
     var color by rememberSaveable { mutableStateOf(initialColor?.let { HsvColor.of(it) }) }
     var width by rememberSaveable { mutableStateOf(initialWidth) }
+    val theme = AppTheme.colors.pageTheme
     EditorFrame(title, onConfirm = { onConfirm(color?.toArgb(), width) }, onDismiss = onDismiss) {
-        color?.let { shown -> ColorPicker(shown, onChange = { color = it }) }
+        // The real color: the wheel would make no sense with the inverted ones.
+        color?.let { real ->
+            ColorPicker(real, onChange = { color = it })
+            if (theme == PageTheme.DARK) {
+                OptionRow(R.string.option_dark_color) { ColorSwatch(theme.shown(real.toArgb())) }
+            }
+        }
         width?.let { shown ->
             SizeSlider(
                 label = R.string.option_width,
@@ -175,7 +183,7 @@ private fun BrushDialog(
                 range = BrushSettings.widthRange(tool),
                 onChange = { width = it },
             ) {
-                val ink = color?.let { Color(it.toArgb()) }
+                val ink = color?.let { Color(theme.shown(it.toArgb())) }
                 WidthMark(tool, shown, ink ?: MaterialTheme.colorScheme.onSurface)
             }
         }
