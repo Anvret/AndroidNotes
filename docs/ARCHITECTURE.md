@@ -90,7 +90,7 @@ cache/export/                       PDFs being shared
 
 ## Ink pipeline
 
-Engine: ADR 0003 (proposed until the prototype passes).
+Engine: ADR 0003.
 
 ```
 stylus event → InProgressStrokesView + prediction → wet stroke on screen
@@ -100,16 +100,21 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
    covering the viewport.
-2. Pen down picks the page under the tip. The stroke belongs to that page until pen up, and is
-   clipped to its edges.
+2. Pen down picks the page under the tip. The stroke belongs to that page until pen up. While wet it
+   may cross the page edge or the toolbar (no `maskPath`); dry, it is clipped to its page.
 3. Input is converted to page units by the matrix given to `startStroke`. The screen never
    influences what is stored.
-4. At pen up, the stroke joins the dry layer and leaves the wet layer **in the same frame**.
+4. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
+   the dry layer and leaves the wet layer **in the same frame**.
 5. The edit is then sent to the page writer through a channel. The main thread never waits for it.
 
 - **Predicted points** are only displayed, never stored.
-- **Dry layer**: one `RenderNode` per visible page and per layer (background, highlighter, pen),
-  recorded again only when its content changes. Scroll and zoom only change the transform.
+- **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
+  tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
+  worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
+  is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
+  directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
+  `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it.
@@ -177,5 +182,4 @@ block it either:
 
 ## Not decided yet
 
-- Ink engine confirmation: the prototype of ADR 0003.
 - After v1: PDF import (`PdfRenderer` or PDFium), backup format.
