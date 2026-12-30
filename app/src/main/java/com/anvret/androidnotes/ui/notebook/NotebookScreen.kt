@@ -139,6 +139,7 @@ private fun PageCanvas(
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
+    val theme = AppTheme.colors.pageTheme
     AndroidView(
         factory = { context ->
             InkCanvasView(context, viewModel.session, toolbarPlacement::covers).apply {
@@ -150,7 +151,7 @@ private fun PageCanvas(
                 onReadOnlyPage = viewModel::onReadOnlyPageTouched
             }
         },
-        update = { it.setColors(colors) },
+        update = { it.setColors(colors, theme) },
         modifier = modifier.clipToBounds(),
     )
 }

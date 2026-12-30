@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 import kotlin.math.ceil
 
@@ -28,6 +29,7 @@ class InkPainter {
         widthPx: Int,
         heightPx: Int,
         pixelsPerMm: Float,
+        theme: PageTheme,
     ): Bitmap? {
         val renderer = strokeRenderers.get()!!
         val toPixels = Matrix().apply { setScale(pixelsPerMm, pixelsPerMm) }
@@ -42,7 +44,7 @@ class InkPainter {
                 canvas.translate(-leftPx.toFloat(), -topPx.toFloat())
                 canvas.scale(pixelsPerMm, pixelsPerMm)
             }
-            renderer.draw(canvas, stroke.shape.ink, toPixels)
+            renderer.draw(canvas, stroke.shape.ink(theme), toPixels)
         }
         // Sent to the GPU now, rather than in the frame that shows it.
         bitmap?.prepareToDraw()
@@ -53,7 +55,11 @@ class InkPainter {
      * Draws the whole page. The pen strokes are plain lines: ink would first have to compute the
      * outline of all of them, and at this size they look the same.
      */
-    fun paintPreview(request: PictureRequest<Bitmap>, size: PageSize): Bitmap? {
+    fun paintPreview(
+        request: PictureRequest<Bitmap>,
+        size: PageSize,
+        theme: PageTheme,
+    ): Bitmap? {
         if (request.ink.strokes.none { it.isShown }) return null
         val bitmap =
             Bitmap.createBitmap(
@@ -74,8 +80,9 @@ class InkPainter {
             if (!stroke.isShown) continue
             when (stroke.stroke.tool) {
                 // Its tip is not round, which shows even at this size.
-                StrokeTool.HIGHLIGHTER -> inkRenderer.draw(canvas, stroke.shape.ink, toPixels)
-                StrokeTool.PEN -> pathRenderer.draw(canvas, stroke.stroke)
+                StrokeTool.HIGHLIGHTER ->
+                    inkRenderer.draw(canvas, stroke.shape.ink(theme), toPixels)
+                StrokeTool.PEN -> pathRenderer.draw(canvas, stroke.stroke, theme)
             }
         }
         bitmap.prepareToDraw()

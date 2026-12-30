@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.OverScroller
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageTheme
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -46,6 +47,7 @@ class InkCanvasView(
     // Pages.
     private var renderer: PageRenderer? = null
     private var colors: PageColors? = null
+    private var theme = PageTheme.LIGHT
     private var shownPages: List<Page> = emptyList()
     private var shownRange = IntRange.EMPTY
 
@@ -117,11 +119,15 @@ class InkCanvasView(
         stylus.onLand = ::stopPages
     }
 
-    fun setColors(colors: PageColors) {
-        if (colors == this.colors) return
+    /** Shows the pages with these real [colors] in this [theme], from the next frame on. */
+    fun setColors(colors: PageColors, theme: PageTheme) {
+        if (colors == this.colors && theme == this.theme) return
         this.colors = colors
-        renderer = PageRenderer(colors)
-        shadowPaint.color = colors.paper
+        this.theme = theme
+        renderer = PageRenderer(colors, theme)
+        dryLayer.setTheme(theme)
+        stylus.theme = theme
+        shadowPaint.color = theme.shown(colors.paper)
         shadowPaint.setShadowLayer(
             resources.getDimension(R.dimen.page_shadow_radius),
             0f,

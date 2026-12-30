@@ -12,6 +12,7 @@ import androidx.ink.brush.Brush
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
 import androidx.input.motionprediction.MotionEventPredictor
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 
 /**
@@ -55,6 +56,10 @@ class StylusWriter(
     private var brushTool = StrokeTool.PEN
     private var brushColor = 0
     private var brushWidth = 0
+    private var brushTheme = PageTheme.LIGHT
+
+    /** How the next strokes are shown. Those already wet keep their look until they are dry. */
+    var theme = PageTheme.LIGHT
 
     /** Called when the stylus lands: the pages must not move under it. */
     var onLand: (() -> Unit)? = null
@@ -303,12 +308,19 @@ class StylusWriter(
 
     private fun brush(tool: StrokeTool, color: Int, width: Int): Brush {
         val last = brush
-        if (last != null && tool == brushTool && color == brushColor && width == brushWidth) {
+        if (
+            last != null &&
+                tool == brushTool &&
+                color == brushColor &&
+                width == brushWidth &&
+                theme == brushTheme
+        ) {
             return last
         }
         brushTool = tool
         brushColor = color
         brushWidth = width
-        return inkBrush(tool, color, width).also { brush = it }
+        brushTheme = theme
+        return inkBrush(tool, color, width, theme).also { brush = it }
     }
 }
