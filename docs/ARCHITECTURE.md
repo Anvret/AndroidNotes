@@ -93,7 +93,7 @@ files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
-cache/export/                       PDFs being shared
+cache/export/<random UUID>/<title>.pdf   PDFs being shared, deleted by an export made a day later
 ```
 
 - **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
@@ -227,7 +227,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
-| `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
+| `export` | PDF export: `NotebookExporter`, and how a stroke becomes a path (`PdfStrokeRenderer`) | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
@@ -286,6 +286,23 @@ Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.i
 - **Simple line**: a line through its points with a constant width, as in the thumbnails.
 
 In both, the highlighter is transparent and under pen ink.
+
+- **One path per stroke**, filled with the "winding" rule, as ink does: a stroke that crosses itself
+  has no hole and, transparent, gets no darker.
+- **One page at a time**: `PdfNotebookExporter` loads the strokes of a page, draws it, and forgets
+  them. `PdfDocument` still keeps the drawing of every page, in native memory, until the file is
+  written.
+- **Size**: `PdfDocument` only takes whole points, so a page is at most 0.18 mm away from its real
+  size. What is on it is exactly at scale.
+- **Read-only pages**: a page that cannot be read completely stops the export with a message. A PDF
+  never misses ink silently.
+- **Full disk**: `PdfDocument.writeTo` hides the exceptions of its stream. The exporter keeps the
+  first one itself, and deletes the file.
+- **Sharing**: the `FileProvider` only exposes `cache/export/`, is not exported, and the share intent
+  gives read access to one file. The export runs in the `viewModelScope` of the screen (`PdfExport`):
+  a rotation keeps it, leaving the screen cancels it.
+- An export first waits for the strokes that are not given to `StrokeRepository` yet: those of a
+  notebook just left (`OpenNotebooks`), or of a page still being read (`NotebookInk.awaitLoaded`).
 
 ## Screens and navigation
 
