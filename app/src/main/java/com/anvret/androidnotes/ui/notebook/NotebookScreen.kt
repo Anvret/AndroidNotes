@@ -95,9 +95,8 @@ private fun NotebookToolbar(
         actions =
             ToolbarActions(
                 onBack = onBack,
-                // Both buttons are disabled until there is an undo history.
-                onUndo = {},
-                onRedo = {},
+                onUndo = viewModel::undo,
+                onRedo = viewModel::redo,
                 onSelectTool = viewModel::selectTool,
                 // The ruler itself does not exist yet.
                 onRuler = {},
@@ -132,6 +131,8 @@ private fun PageCanvas(
                 onNewPageInvitation = viewModel::showNewPageInvitation
                 onNewPage = viewModel::createPage
                 onPageLongPress = viewModel::openPageMenu
+                onUndo = viewModel::undo
+                onRedo = viewModel::redo
             }
         },
         update = { it.setColors(colors) },

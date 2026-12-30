@@ -79,6 +79,18 @@ class InkCanvasView(
     /** Called when a finger is held on a page, with its place in view pixels. */
     var onPageLongPress: ((page: Page, xPx: Float, yPx: Float) -> Unit)? = null
 
+    private val doubleTaps =
+        FingerDoubleTaps(
+            configuration.scaledTouchSlop.toFloat(),
+            ViewConfiguration.getDoubleTapTimeout().toLong(),
+        )
+
+    /** Called by a double tap of two fingers. */
+    var onUndo: (() -> Unit)? = null
+
+    /** Called by a double tap of three fingers. */
+    var onRedo: (() -> Unit)? = null
+
     /** Set by [readFingers]. */
     private var fingerCount = 0
     private var centerX = 0f
@@ -187,6 +199,7 @@ class InkCanvasView(
         }
         val isIgnored = isIgnoredChange(event)
         followLongPress(event, isIgnored)
+        val doubleTapFingers = followDoubleTaps(event, isIgnored)
         // After a long press, the fingers neither scroll nor fling.
         if (isIgnored || longPress.isDone) return true
         if (action == MotionEvent.ACTION_CANCEL) {
@@ -204,6 +217,9 @@ class InkCanvasView(
             // The finger already there may be the palm of the hand that now writes.
             newPageSwipe.ignoreTouch()
         }
+        // Last, because they can scroll to another page.
+        if (doubleTapFingers == 2) onUndo?.invoke()
+        if (doubleTapFingers == 3) onRedo?.invoke()
         return true
     }
 
@@ -253,6 +269,39 @@ class InkCanvasView(
         onPageLongPress?.invoke(session.pages[index], longPress.x, longPress.y)
     }
 
+    /**
+     * Returns how many fingers just made a double tap, or 0. Any other pointer cancels it: the
+     * stylus, or one on the toolbar.
+     */
+    private fun followDoubleTaps(event: MotionEvent, isIgnored: Boolean): Int {
+        val action = event.actionMasked
+        val index = event.actionIndex
+        when (action) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (action == MotionEvent.ACTION_DOWN) doubleTaps.start(event.eventTime)
+                if (isIgnored || event.getToolType(index) != MotionEvent.TOOL_TYPE_FINGER) {
+                    doubleTaps.cancel()
+                } else {
+                    doubleTaps.land(event.getPointerId(index), event.getX(index), event.getY(index))
+                }
+            }
+            MotionEvent.ACTION_MOVE ->
+                for (i in 0 until event.pointerCount) {
+                    doubleTaps.move(event.getPointerId(i), event.getX(i), event.getY(i))
+                }
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_UP -> {
+                // The system took the finger for a palm.
+                if (event.flags and MotionEvent.FLAG_CANCELED != 0) doubleTaps.cancel()
+                if (action == MotionEvent.ACTION_UP) return doubleTaps.release(event.eventTime)
+                doubleTaps.lift()
+            }
+            MotionEvent.ACTION_CANCEL -> doubleTaps.cancel()
+        }
+        return 0
+    }
+
     private fun onFingersChanged(event: MotionEvent) {
         val lifted =
             event.actionMasked == MotionEvent.ACTION_UP ||
@@ -295,7 +344,9 @@ class InkCanvasView(
 
     private fun onFingersMoved(event: MotionEvent) {
         velocityTracker.addMovement(event)
-        if (!gesture.move(centerX, centerY, span)) return
+        val hasStep = gesture.move(centerX, centerY, span)
+        if (gesture.isMoving) doubleTaps.cancel()
+        if (!hasStep) return
         val scrolledY = newPageSwipe.drag(-gesture.stepY, viewport.roomBelowPx)
         viewport.scrollBy(-gesture.stepX, scrolledY)
         if (gesture.stepZoom != 1f) viewport.zoomBy(gesture.stepZoom, centerX, centerY)

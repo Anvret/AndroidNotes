@@ -110,6 +110,36 @@ class EditorSessionTest {
     }
 
     @Test
+    fun `a page to reveal is scrolled to only if it is off screen`() {
+        scrollTo(page = 50)
+        val top = session.viewport.pageTopPx(50)
+        session.revealPage(session.pages[50].id)
+        assertEquals(top, session.viewport.pageTopPx(50), 0.01f)
+
+        session.revealPage(session.pages[70].id)
+        assertEquals(70, session.currentPage.value)
+        session.revealPage(session.pages[50].id)
+        assertEquals(50, session.currentPage.value)
+    }
+
+    @Test
+    fun `a page to reveal is looked for at its new place`() {
+        val pages = session.pages
+        val moved = pages[0].copy(updatedAt = 5)
+
+        session.revealPage(moved.id, updatedAt = 5)
+        // An older list, still without the move.
+        session.setPages(pages.dropLast(1))
+        assertEquals(0, session.currentPage.value)
+        // Another page is read when the move arrives.
+        scrollTo(page = 10)
+        session.setPages(pages.subList(1, 40) + moved + pages.drop(40))
+
+        assertEquals(39, session.currentPage.value)
+        assertEquals(moved, session.pages[39])
+    }
+
+    @Test
     fun `a notebook without pages loads nothing`() {
         session.setPages(emptyList())
         assertTrue(session.loadedPages.isEmpty())
