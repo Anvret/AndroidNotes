@@ -3,12 +3,18 @@ package com.anvret.androidnotes.ui.notebook
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.SettingsRepository
+import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
@@ -28,6 +34,10 @@ data class NotebookUiState(
     /** The pages could not be read. The user can try again. */
     val loadFailed: Boolean = false,
     val toolbar: ToolbarUiState = ToolbarUiState(),
+    /** Null when it is closed. */
+    val pageMenu: PageMenuUiState? = null,
+    /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
+    val pageError: PageError? = null,
 )
 
 /** Apart from the rest, so that the toolbar does not recompose when a scroll changes the page. */
@@ -50,6 +60,7 @@ class NotebookViewModel(
     private val settingsRepository: SettingsRepository,
     private val toolbarRepository: ToolbarRepository,
     private val toolSettingsRepository: ToolSettingsRepository,
+    private val strokeRepository: StrokeRepository,
 ) : ViewModel() {
     /** What the ink canvas works with, without going through [uiState]. */
     val session = EditorSession()
@@ -58,6 +69,7 @@ class NotebookViewModel(
     val uiState: StateFlow<NotebookUiState> = _uiState.asStateFlow()
 
     private var loading: Job? = null
+    private var inkCheck: Job? = null
 
     init {
         viewModelScope.launch {
@@ -78,7 +90,9 @@ class NotebookViewModel(
             try {
                 repository.pages(notebookId).collect { pages ->
                     session.setPages(pages)
-                    _uiState.update { it.copy(pageCount = pages.size) }
+                    _uiState.update {
+                        it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
+                    }
                 }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true) }
@@ -152,5 +166,74 @@ class NotebookViewModel(
                 ToolbarPosition.DEFAULT
             }
         updateToolbar { it.copy(position = position) }
+    }
+
+    // Page menu
+
+    /** Opens the menu of [page], pressed at this place of the canvas. */
+    fun openPageMenu(page: Page, xPx: Float, yPx: Float) {
+        val pages = session.pages
+        val menu =
+            PageMenuUiState(
+                page = page,
+                pageNumber = pages.indexOfFirst { it.id == page.id } + 1,
+                xPx = xPx,
+                yPx = yPx,
+                canDelete = pages.size > 1,
+            )
+        _uiState.update { it.copy(pageMenu = menu) }
+        inkCheck?.cancel()
+        inkCheck = viewModelScope.launch {
+            val isEmpty =
+                try {
+                    !strokeRepository.hasInk(page)
+                } catch (_: IOException) {
+                    // Unknown: the format stays as it is.
+                    false
+                }
+            _uiState.update { it.copy(pageMenu = it.pageMenu?.copy(canChangeFormat = isEmpty)) }
+        }
+    }
+
+    fun closePageMenu() {
+        inkCheck?.cancel()
+        _uiState.update { it.copy(pageMenu = null) }
+    }
+
+    fun setPageFormat(pageId: UUID, format: PageFormat, orientation: PageOrientation) = editPages {
+        repository.setPageFormat(pageId, format, orientation)
+    }
+
+    fun setPageBackground(pageId: UUID, background: PageBackground) = editPages {
+        repository.setPageBackground(pageId, background)
+    }
+
+    fun insertPageBefore(pageId: UUID) =
+        editPages(showPage = true) { repository.insertPageBefore(pageId) }
+
+    fun insertPageAfter(pageId: UUID) =
+        editPages(showPage = true) { repository.insertPageAfter(pageId) }
+
+    fun duplicatePage(pageId: UUID) =
+        editPages(showPage = true) { repository.duplicatePage(pageId) }
+
+    fun deletePage(pageId: UUID) = editPages { repository.deletePage(pageId) }
+
+    fun onPageErrorShown() = _uiState.update { it.copy(pageError = null) }
+
+    /**
+     * Every page action goes through here, so that the undo history can keep its edit. With
+     * [showPage], scrolls to the page of the edit.
+     */
+    private fun editPages(showPage: Boolean = false, action: suspend () -> PageEdit?) {
+        closePageMenu()
+        viewModelScope.launch {
+            try {
+                val edit = action() ?: return@launch
+                if (showPage) session.showPage(edit.pageId)
+            } catch (e: IOException) {
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+            }
+        }
     }
 }

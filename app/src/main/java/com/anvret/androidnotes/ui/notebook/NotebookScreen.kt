@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.InkCanvasView
+import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.pageColors
@@ -46,6 +47,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
     Scaffold(
         containerColor = AppTheme.colors.canvas,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        snackbarHost = { PageErrorHost(uiState, viewModel::onPageErrorShown) },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
             if (loadFailed) {
@@ -55,7 +57,12 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                     }
                 }
             } else {
-                PageCanvas(viewModel.session, toolbarPlacement, Modifier.fillMaxSize())
+                PageCanvas(
+                    session = viewModel.session,
+                    toolbarPlacement = toolbarPlacement,
+                    onPageLongPress = viewModel::openPageMenu,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 PageCounter(
                     uiState = uiState,
                     modifier =
@@ -64,6 +71,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                 )
             }
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
+            PageMenu(uiState, viewModel)
         }
     }
 }
@@ -111,12 +119,16 @@ private fun NotebookToolbar(
 private fun PageCanvas(
     session: EditorSession,
     toolbarPlacement: ToolbarPlacement,
+    onPageLongPress: (page: Page, xPx: Float, yPx: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
     AndroidView(
         factory = { context -> InkCanvasView(context, session, toolbarPlacement::covers) },
-        update = { it.setColors(colors) },
+        update = {
+            it.setColors(colors)
+            it.onPageLongPress = onPageLongPress
+        },
         modifier = modifier.clipToBounds(),
     )
 }
