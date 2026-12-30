@@ -165,6 +165,18 @@ hand-over    → the stroke is not wet any more → dry stroke
   as soon as one pointer is on it.
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
   nor zoom from pen down to the hand-over (1 s at most after pen up).
+- **Ruler** (`Ruler`): it lies in the millimeters of `PageLayout`, like the pages: x from their common
+  axis, y from the top. So it scrolls and zooms with them, may lie over two pages of different widths,
+  and follows the page under its center when the list changes. It belongs to the session, in memory
+  only. `RulerLayer` draws it over the dry layer and takes the fingers that land on it; for the
+  pages, those are ignored pointers. When the pen writes, the ruler lets go of its fingers until they
+  land again: one may be the palm.
+- **Strokes and the ruler** (`RulerGuide`): it gives each point its place before the recorder, one for
+  one and without allocating, and does the same to the predicted points from a copy of its state. The
+  side of the stroke touches the edge, so no ink is under the ruler. A stroke that starts under it
+  draws nothing until pen up. One that starts within 3 mm of a long edge stays on that line until pen
+  up. Another one slides along the side it reaches, until it passes the end or comes back more than
+  3 mm away. The eraser and the lasso ignore the ruler.
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
   backgrounds. The export does not use it. For the strokes, it belongs in `drawnColor`.
@@ -231,7 +243,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
-  the loaded pages (`NotebookInk`), the viewport, the selection and the undo history.
+  the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
   undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves
   on a read-only page.
