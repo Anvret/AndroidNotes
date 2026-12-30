@@ -57,7 +57,7 @@ export use them directly (PDF points = mm × 72 / 25.4).
 - The Room schema of each version is exported to `app/schemas/` and committed.
 - Page extension (after v1) will add a column; nothing to prepare now.
 - A page **has received ink** when its page file or journal exists. This one rule decides whether
-  the format can still change and whether an empty last page is removed. There is no flag to keep
+  the format can still change and which empty pages at the end are removed. There is no flag to keep
   in step.
 
 **Page file** (`PageFile` protobuf): `schemaVersion`, `pageId`, `strokes`. A stroke has:
@@ -207,9 +207,9 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
   screen, because the bar may have changed size in between. The bar then keeps its left edge as far
   as it fits in the window.
-- `OpenNotebooks` removes the empty last page of a notebook when its `NotebookViewModel` is cleared,
-  in a scope of the application. If the app is killed first, the page stays until the notebook is
-  left again. Opening a notebook waits for this removal.
+- `OpenNotebooks` removes the empty pages at the end of a notebook (never its first page) when its
+  `NotebookViewModel` is cleared, in a scope of the application. If the app is killed first, the
+  pages stay until the notebook is left again. Opening a notebook waits for this removal.
 - The toolbar moves in the placement phase only (`ToolbarPlacement`), and each part of the notebook
   screen reads its own part of `uiState`: neither recomposes the canvas.
 - The thumbnail view of the pages (`PageOverview`) is a panel over the notebook, open while

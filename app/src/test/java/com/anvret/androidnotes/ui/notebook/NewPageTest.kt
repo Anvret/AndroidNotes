@@ -44,9 +44,9 @@ class NewPageTest {
                 return storage.appendPage(notebookId)
             }
 
-            override suspend fun deleteEmptyLastPage(notebookId: UUID): PageEdit? {
+            override suspend fun deleteEmptyLastPages(notebookId: UUID): List<PageEdit> {
                 gate?.await()
-                return storage.deleteEmptyLastPage(notebookId)
+                return storage.deleteEmptyLastPages(notebookId)
             }
         }
     private val openNotebooks = OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined))
