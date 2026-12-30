@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -39,16 +40,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.ui.PageThumbnail
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.notebookTitle
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
 
 @Composable
 internal fun NotebookGrid(
     notebooks: List<Notebook>,
+    thumbnail: (Notebook) -> Flow<ByteArray?>,
     onOpen: (Notebook) -> Unit,
     onRename: (Notebook) -> Unit,
     onDelete: (Notebook) -> Unit,
@@ -64,6 +68,7 @@ internal fun NotebookGrid(
         items(notebooks, key = { it.id }) { notebook ->
             NotebookCard(
                 notebook = notebook,
+                thumbnail = remember(notebook.id) { thumbnail(notebook) },
                 onOpen = { onOpen(notebook) },
                 onRename = { onRename(notebook) },
                 onDelete = { onDelete(notebook) },
@@ -76,12 +81,13 @@ internal fun NotebookGrid(
 @Composable
 private fun NotebookCard(
     notebook: Notebook,
+    thumbnail: Flow<ByteArray?>,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        NotebookCover(title = notebook.title, onClick = onOpen)
+        NotebookCover(title = notebook.title, thumbnail = thumbnail, onClick = onOpen)
         NotebookTitle(title = notebook.title, onRename = onRename, onDelete = onDelete)
         Text(
             text = modifiedDate(notebook.updatedAt),
@@ -91,9 +97,9 @@ private fun NotebookCard(
     }
 }
 
-/** Placeholder until the thumbnail of the first page exists. */
+/** The first page of the notebook, or a plain cover until its picture is ready. */
 @Composable
-private fun NotebookCover(title: String, onClick: () -> Unit) {
+private fun NotebookCover(title: String, thumbnail: Flow<ByteArray?>, onClick: () -> Unit) {
     val spine = dimensionResource(R.dimen.radius_cover_spine)
     val edge = dimensionResource(R.dimen.radius_item)
     Surface(
@@ -114,15 +120,27 @@ private fun NotebookCover(title: String, onClick: () -> Unit) {
         color = AppTheme.colors.coverSlate,
         shadowElevation = dimensionResource(R.dimen.spacing_4),
     ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.align(Alignment.CenterEnd)
-                    .padding(end = dimensionResource(R.dimen.spacing_16))
-                    .width(dimensionResource(R.dimen.cover_band_width))
-                    .fillMaxHeight()
-                    .background(AppTheme.colors.coverBand),
-            )
-        }
+        PageThumbnail(
+            thumbnail = thumbnail,
+            modifier = Modifier.fillMaxSize(),
+            // Fills the cover whatever the page format, from where the writing starts.
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopStart,
+            placeholder = { PlainCover() },
+        )
+    }
+}
+
+@Composable
+private fun PlainCover() {
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = dimensionResource(R.dimen.spacing_16))
+                .width(dimensionResource(R.dimen.cover_band_width))
+                .fillMaxHeight()
+                .background(AppTheme.colors.coverBand),
+        )
     }
 }
 
