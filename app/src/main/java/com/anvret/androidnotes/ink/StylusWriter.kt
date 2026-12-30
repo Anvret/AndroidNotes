@@ -171,9 +171,17 @@ class StylusWriter(
         for (index in 0 until event.pointerCount) {
             val isLifted = isUp && index == event.actionIndex
             val wasLifted = buttons.mayBeAway
-            if (!buttons.read(action, event.buttonState, event.getToolType(index), isLifted)) {
-                continue
-            }
+            val isStylus =
+                buttons.read(
+                    action,
+                    event.buttonState,
+                    event.getToolType(index),
+                    isLifted,
+                    event.getX(index),
+                    event.getY(index),
+                    event.eventTime,
+                )
+            if (!isStylus) continue
             if (wasLifted) parent.removeCallbacks(leaveIfAway)
             if (buttons.mayBeAway) parent.postDelayed(leaveIfAway, AWAY_AFTER_MS)
             return
