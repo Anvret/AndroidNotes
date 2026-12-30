@@ -32,8 +32,8 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     private val path = TipPath()
     private val touched = ArrayList<PageStroke>()
 
-    /** The [PageInk.origin] of the pages given to [hitTest], by page ID. */
-    private val prepared = HashMap<UUID, Any>()
+    /** What [hitTest] was asked to prepare for the pages on screen, by page ID. */
+    private val prepared = HashMap<UUID, HitPreparation>()
     private var preparedTool: StrokeTool? = null
 
     val isErasing: Boolean
@@ -53,36 +53,53 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     fun start(pointerId: Int, xPx: Float, yPx: Float): Boolean {
         finish()
         if (!xPx.isFinite() || !yPx.isFinite()) return false
+        prepare()
         radiusMm = session.toolSettings.eraser.size / MICROMETERS_PER_MM / 2
         onlyTool = eraserTool()
         erasing = session.ink.startErasing()
         this.pointerId = pointerId
         size = 0
         addPoint(xPx, yPx)
-        // Again: strokes may have been written since.
-        prepared.clear()
-        prepare()
         erase()
         return true
     }
 
     /**
-     * Gets the pages on screen ready to be erased, off the main thread. Cheap to call again: it
-     * does each page once.
+     * Gets the pages on screen ready to be erased, off the main thread, and gives up those that are
+     * not on screen any more. Cheap to call again: a page is done again only if its ink changed,
+     * and then only for its new strokes. Not during a gesture, which changes the ink all the time.
      */
     fun prepare() {
+        if (isErasing) return
         val viewport = session.viewport
+        val visible = viewport.firstVisiblePage..viewport.lastVisiblePage
         val tool = eraserTool()
-        if (tool != preparedTool) prepared.clear()
+        if (tool != preparedTool) cancelPreparation()
         preparedTool = tool
-        for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
-            val page = session.pages[index]
-            val ink = session.ink.pageInk(page.id) ?: continue
-            if (ink.readOnly != null || prepared[page.id] === ink.origin) continue
-            if (prepared.size >= MAX_PREPARED) prepared.clear()
-            prepared[page.id] = ink.origin
-            hitTest.prepare(ink, viewport.visiblePart(index), tool)
+        val entries = prepared.entries.iterator()
+        while (entries.hasNext()) {
+            val (pageId, preparation) = entries.next()
+            if (visible.any { session.pages[it].id == pageId }) continue
+            preparation.isCanceled = true
+            entries.remove()
         }
+        for (index in visible) {
+            val pageId = session.pages[index].id
+            val ink = session.ink.pageInk(pageId) ?: continue
+            val last = prepared[pageId]
+            if (ink.readOnly != null || last?.ink === ink) continue
+            last?.isCanceled = true
+            val preparation = HitPreparation(ink, viewport.visiblePart(index), tool)
+            prepared[pageId] = preparation
+            hitTest.prepare(preparation)
+        }
+    }
+
+    /** The eraser is not chosen any more, or the view goes away. */
+    fun cancelPreparation() {
+        if (prepared.isEmpty()) return
+        for (preparation in prepared.values) preparation.isCanceled = true
+        prepared.clear()
     }
 
     private fun eraserTool() =
@@ -153,8 +170,5 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     private companion object {
         /** More than the points of one event. */
         const val INITIAL_CAPACITY = 64
-
-        /** More than the pages on screen. Beyond, all are prepared again. */
-        const val MAX_PREPARED = 32
     }
 }

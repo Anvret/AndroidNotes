@@ -73,11 +73,18 @@ class StylusWriter(
 
     /** To call for each frame: gets the pages on screen ready as soon as the eraser is chosen. */
     fun prepareEraser() {
-        if (session.tool == Tool.ERASER) eraser.prepare()
+        when {
+            eraser.isErasing -> Unit
+            session.tool == Tool.ERASER -> eraser.prepare()
+            else -> eraser.cancelPreparation()
+        }
     }
 
     /** The view goes away: the end of the gesture may never come. */
-    fun stopErasing() = eraser.stop()
+    fun stopErasing() {
+        eraser.stop()
+        eraser.cancelPreparation()
+    }
 
     /** Draws what follows the stylus, over the pages. */
     fun drawCursor(canvas: Canvas) = eraser.drawCursor(canvas)

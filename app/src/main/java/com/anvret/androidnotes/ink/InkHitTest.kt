@@ -5,7 +5,6 @@ import androidx.ink.geometry.AffineTransform
 import androidx.ink.geometry.Intersection.intersects
 import androidx.ink.geometry.MutableBox
 import androidx.ink.geometry.MutableTriangle
-import com.anvret.androidnotes.model.StrokeTool
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -36,13 +35,8 @@ class InkHitTest : StrokeHitTest {
         return false
     }
 
-    override fun prepare(ink: PageInk, first: MmBox, onlyTool: StrokeTool?) = worker.execute {
-        for (isFirst in listOf(true, false)) {
-            for (stroke in ink.strokes) {
-                if (!stroke.isTarget(onlyTool)) continue
-                if (stroke.shape.bounds.intersects(first) == isFirst) stroke.shape.hitMesh
-            }
-        }
+    override fun prepare(preparation: HitPreparation) = worker.execute {
+        preparation.forEachStroke { it.hitMesh }
     }
 
     private companion object {

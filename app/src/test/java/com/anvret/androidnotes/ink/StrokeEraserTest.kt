@@ -270,25 +270,95 @@ class StrokeEraserTest {
     }
 
     @Test
-    fun `the pages are prepared once, then again when the eraser lands`() {
-        val prepared = mutableListOf<StrokeTool?>()
-        val hitTest =
-            object : StrokeHitTest by PolylineHitTest {
-                override fun prepare(ink: PageInk, first: MmBox, onlyTool: StrokeTool?) {
-                    prepared += onlyTool
-                }
-            }
-        // Only the first page is on screen.
-        session.viewport.resize(210, 200, 1.0)
-        val eraser = StrokeEraser(session, hitTest)
+    fun `a page is prepared once, and again only when its ink changed`() {
+        val prepared = mutableListOf<HitPreparation>()
+        val eraser = eraserPreparing(prepared)
         repeat(2) { eraser.prepare() }
-        assertEquals(listOf<StrokeTool?>(null), prepared)
+        eraser.start(PEN, 50f, 50f)
+        eraser.finish()
+        assertEquals(1, prepared.size)
+
+        val stroke = write(at = 20)
+        eraser.prepare()
+        assertEquals(2, prepared.size)
+        assertTrue("replaced", prepared[0].isCanceled)
+        assertEquals(listOf(stroke), prepared[1].computed())
+
         setEraser(EraserSettings(highlighterOnly = true))
         eraser.prepare()
-        assertEquals(StrokeTool.HIGHLIGHTER, prepared.last())
-        eraser.start(PEN, 50f, 50f)
-        assertEquals(3, prepared.size)
+        assertEquals(emptyList<UUID>(), prepared[2].computed())
     }
+
+    @Test
+    fun `a gesture does not prepare its page at each stroke erased`() {
+        write(at = 20)
+        write(at = 60)
+        val prepared = mutableListOf<HitPreparation>()
+        val eraser = eraserPreparing(prepared)
+        eraser.start(PEN, 50f, 10f)
+        for (y in listOf(30f, 80f)) {
+            eraser.moveTo(50f, y)
+            eraser.prepare()
+        }
+        assertEquals(1, prepared.size)
+        assertFalse(prepared[0].isCanceled)
+    }
+
+    @Test
+    fun `a page that leaves the screen is given up, and prepared again when it comes back`() {
+        write(at = 20)
+        val prepared = mutableListOf<HitPreparation>()
+        val eraser = eraserPreparing(prepared)
+        eraser.prepare()
+        session.viewport.scrollToPage(2)
+        session.onViewportChanged()
+        eraser.prepare()
+        assertTrue(prepared[0].isCanceled)
+        assertEquals("nothing more is computed", emptyList<UUID>(), prepared[0].computed())
+        assertFalse(prepared.last().isCanceled)
+
+        session.viewport.scrollToPage(0)
+        session.onViewportChanged()
+        val before = prepared.size
+        eraser.prepare()
+        assertTrue(prepared.drop(before).any { it.computed().size == 1 })
+
+        eraser.cancelPreparation()
+        assertTrue("another tool, or no view", prepared.all { it.isCanceled })
+        eraser.prepare()
+        assertFalse(prepared.last().isCanceled)
+    }
+
+    @Test
+    fun `a preparation starts with what is on screen and stops when canceled`() {
+        val far = write(at = 200)
+        val near = write(at = 20)
+        val ink = checkNotNull(session.ink.pageInk(pages[0].id))
+        val preparation = HitPreparation(ink, MmBox(0f, 0f, 210f, 100f), onlyTool = null)
+        assertEquals(listOf(near, far), preparation.computed())
+
+        val computed = mutableListOf<UUID>()
+        preparation.forEachStroke {
+            computed += it.stroke.id
+            preparation.isCanceled = true
+        }
+        assertEquals(listOf(near), computed)
+    }
+
+    /** With only the first page on screen. */
+    private fun eraserPreparing(prepared: MutableList<HitPreparation>): StrokeEraser {
+        session.viewport.resize(210, 200, 1.0)
+        val hitTest =
+            object : StrokeHitTest by PolylineHitTest {
+                override fun prepare(preparation: HitPreparation) {
+                    prepared += preparation
+                }
+            }
+        return StrokeEraser(session, hitTest)
+    }
+
+    private fun HitPreparation.computed() =
+        mutableListOf<UUID>().also { ids -> forEachStroke { ids += it.stroke.id } }
 
     @Test
     fun `a wet stroke that is erased never becomes dry`() {

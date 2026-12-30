@@ -14,13 +14,34 @@ fun interface StrokeHitTest {
      */
     fun touches(shape: StrokeShape, area: TipArea): Boolean
 
-    /**
-     * Computes ahead, off the main thread, what the strokes of [ink] need, starting with those in
-     * [first].
-     *
-     * @param onlyTool ignores the strokes of the other tools, unless it is null
-     */
-    fun prepare(ink: PageInk, first: MmBox, onlyTool: StrokeTool?) = Unit
+    /** Runs [preparation] off the main thread, after those given before. */
+    fun prepare(preparation: HitPreparation) = Unit
+}
+
+/**
+ * Computes ahead what the strokes of a page need to be measured, those in [first] before the
+ * others. It can be canceled at any time, and then ends at the next stroke.
+ *
+ * @param onlyTool ignores the strokes of the other tools, unless it is null
+ */
+class HitPreparation(
+    val ink: PageInk,
+    private val first: MmBox,
+    private val onlyTool: StrokeTool?,
+) {
+    /** Set by the main thread. */
+    @Volatile var isCanceled = false
+
+    /** Gives the strokes one by one to [compute]. On a worker. */
+    fun forEachStroke(compute: (StrokeShape) -> Unit) {
+        for (isFirst in listOf(true, false)) {
+            for (stroke in ink.strokes) {
+                if (isCanceled) return
+                if (!stroke.isTarget(onlyTool)) continue
+                if (stroke.shape.bounds.intersects(first) == isFirst) compute(stroke.shape)
+            }
+        }
+    }
 }
 
 /** Whether a tool limited to the strokes of [onlyTool], unless it is null, can act on it. */

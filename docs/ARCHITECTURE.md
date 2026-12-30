@@ -208,7 +208,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   `TipArea` is what the tip covers of the page, cut at its edges: ink hidden beyond them is never
   touched. The real `StrokeHitTest`, `InkHitTest`, compares it with the outline of ink with
   `ink-geometry`; unit tests use another. The spatial indexes are built on a worker, for the pages on
-  screen while the eraser is chosen, or at the first measure if it comes sooner.
+  screen while the eraser is chosen, or at the first measure if it comes sooner. A page that leaves
+  the screen, another tool or a view that goes away cancels this work.
 - **Tiles while erasing**: only those on screen are drawn again, neither those around nor the
   previews. A request that waits for a worker follows the ink (`PictureRequest.update`); one being
   drawn is finished and shown, so that changes that never stop do not starve a tile.
