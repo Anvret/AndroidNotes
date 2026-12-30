@@ -18,6 +18,12 @@ private const val LOADED_AROUND = 2
 class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     val viewport = Viewport()
 
+    /** Keeps its place as long as the notebook is open. */
+    val ruler = Ruler()
+
+    /** Called when the ruler appears or disappears. Set by the view while it is on screen. */
+    var onRulerChanged: (() -> Unit)? = null
+
     /** What the stylus does, to read when it lands. Set by the ViewModel. */
     var tool = Tool.PEN
 
@@ -55,6 +61,7 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         val readId = this.pages.getOrNull(oldIndex)?.id
         val newIndex = pages.indexOfFirst { it.id == readId }
         val layout = PageLayout(pages.map { it.size })
+        moveRuler(pages, layout)
         this.pages = pages
         if (newIndex >= 0) viewport.changeLayout(layout, oldIndex, newIndex)
         else viewport.layout = layout
@@ -63,6 +70,20 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         // The same places can now be other pages.
         loadInk()
         onPagesChanged?.invoke()
+    }
+
+    /** The ruler goes with the page it lies on. In a gap, that is the page below. */
+    private fun moveRuler(newPages: List<Page>, newLayout: PageLayout) {
+        val oldLayout = viewport.layout
+        val oldIndex = oldLayout.firstPageEndingBelow(ruler.centerYMm).coerceAtMost(pages.lastIndex)
+        val id = pages.getOrNull(oldIndex)?.id
+        ruler.followPages(oldLayout, newLayout, oldIndex, newPages.indexOfFirst { it.id == id })
+    }
+
+    fun showRuler(isShown: Boolean) {
+        if (isShown == ruler.isShown) return
+        if (isShown) ruler.show(viewport) else ruler.hide()
+        onRulerChanged?.invoke()
     }
 
     /** Scrolls to a page, now or when it arrives: the list follows a page action a bit later. */
