@@ -171,7 +171,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   and dry strokes, backgrounds, thumbnails and the favorites of the toolbar. It inverts the
   lightness and keeps the hue: black shows as white, white as a dark gray, so that a page stands out
   from what is behind it. A color still too dark to read (pure blue, red) is made lighter, until it
-  is as readable as on paper. The highlighter goes through it before it gets its transparency.
+  is as readable as on paper. The highlighter only keeps its hue: all its colors get the same dark
+  luminance, before the transparency, so that pen ink stays readable on them.
   Everything that draws takes a `PageTheme`; the default, `LIGHT`, is the real colors, which the
   export uses. `StrokeShape.ink(theme)` gives a stroke as shown; both share one outline.
 - **Theme change**: `DryLayer.setTheme` forgets every tile and preview, and refuses those the workers

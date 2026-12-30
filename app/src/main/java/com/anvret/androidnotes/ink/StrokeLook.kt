@@ -38,7 +38,7 @@ private const val UNIT_LENGTH_CM = 0.1f
  * @param color the real one
  */
 fun drawnColor(tool: StrokeTool, color: Int, theme: PageTheme = PageTheme.LIGHT): Int {
-    val shown = theme.shown(color)
+    val shown = theme.shown(tool, color)
     return when (tool) {
         StrokeTool.PEN -> shown
         StrokeTool.HIGHLIGHTER -> (shown and 0xFFFFFF) or (HIGHLIGHTER_ALPHA shl 24)

@@ -55,7 +55,12 @@ internal fun FavoriteWidths(
  * and the color.
  */
 @Composable
-internal fun FavoriteColors(brush: BrushSettings, count: Int, onTap: (Int, Int) -> Unit) {
+internal fun FavoriteColors(
+    tool: StrokeTool,
+    brush: BrushSettings,
+    count: Int,
+    onTap: (Int, Int) -> Unit,
+) {
     FavoriteRow {
         brush.favoriteColors.take(count).forEachIndexed { index, color ->
             Favorite(
@@ -65,7 +70,7 @@ internal fun FavoriteColors(brush: BrushSettings, count: Int, onTap: (Int, Int) 
                 onTap = { onTap(index, color) },
                 modifier = Modifier.size(dimensionResource(R.dimen.color_swatch_size)),
             ) {
-                ColorSwatch(AppTheme.colors.pageTheme.shown(color))
+                ColorSwatch(AppTheme.colors.pageTheme.shown(tool, color))
             }
         }
     }

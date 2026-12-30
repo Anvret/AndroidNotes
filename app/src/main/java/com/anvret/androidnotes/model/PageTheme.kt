@@ -10,6 +10,12 @@ private const val DARKEST = 0.08f
 /** A dark color stays as readable as on white paper, up to this contrast ratio of WCAG 2. */
 private const val ENOUGH_CONTRAST = 5f
 
+/**
+ * How light every highlighter is on a dark page, before its transparency. Lighter, the ink of the
+ * pen is hard to read on it; darker, it is lost on the paper.
+ */
+private const val HIGHLIGHTER_LUMINANCE = 0.08f
+
 /** Enough to be exact to one of the 255 levels. */
 private const val SEARCH_STEPS = 8
 
@@ -24,49 +30,79 @@ enum class PageTheme {
     DARK;
 
     /**
-     * The color to show for a real ARGB [color]: ink, paper, or lines. The only place that decides
-     * it, for everything that shows a page. The alpha does not change.
+     * The color to show for a real ARGB [color] of the paper, its lines, or the pen. With the one
+     * below, the only place that decides it, for everything that shows a page. The alpha does not
+     * change.
      */
     fun shown(color: Int): Int = if (this == LIGHT) color else inverted(color)
+
+    /** The same for the ink of a [tool]. */
+    fun shown(tool: StrokeTool, color: Int): Int =
+        when {
+            this == LIGHT -> color
+            tool == StrokeTool.HIGHLIGHTER -> darkHighlighter(color)
+            else -> inverted(color)
+        }
 }
 
 /**
- * Moves the three channels together, which keeps the hue. White becomes [DARKEST]. A saturated blue
- * or red is dark to the eye at a medium lightness, so it is made lighter still.
+ * White becomes [DARKEST]. A saturated blue or red is dark to the eye at a medium lightness, so it
+ * is made lighter still.
  */
 private fun inverted(color: Int): Int {
-    val red = channel(color, 16)
-    val green = channel(color, 8)
-    val blue = channel(color, 0)
-    val max = maxOf(red, green, blue)
-    val min = minOf(red, green, blue)
+    val real = RealColor(color)
+    val shown = DARKEST + (1 - DARKEST) * (1 - real.lightness)
+    val contrastOnPaper = (1 + 0.05f) / (real.luminanceAt(real.lightness) + 0.05f)
+    val page = luminance(DARKEST, DARKEST, DARKEST)
+    val enough = minOf(contrastOnPaper, ENOUGH_CONTRAST) * (page + 0.05f) - 0.05f
+    return real.at(real.lightnessFor(enough, from = shown))
+}
+
+/**
+ * Plain inversion would turn the pale colors of a highlighter into medium ones, too close to the
+ * lightened ink of the pen. Only the hue is kept, as dark for all.
+ */
+private fun darkHighlighter(color: Int): Int {
+    val real = RealColor(color)
+    return real.at(real.lightnessFor(HIGHLIGHTER_LUMINANCE, from = 0f))
+}
+
+/** Its three channels move together, which changes the lightness and keeps the hue. */
+private class RealColor(private val argb: Int) {
+    private val red = channel(argb, 16)
+    private val green = channel(argb, 8)
+    private val blue = channel(argb, 0)
+    private val max = maxOf(red, green, blue)
+    private val min = minOf(red, green, blue)
     val lightness = (max + min) / 2
-    val chroma = max - min
 
     /** A channel at the lightness [to]. Near black and white, there is less room for the hue. */
-    fun moved(channel: Float, to: Float): Float {
+    private fun moved(channel: Float, to: Float): Float {
         val room = 1 - abs(2 * to - 1)
+        val chroma = max - min
         val scale = if (chroma > room) room / chroma else 1f
         return to + (channel - lightness) * scale
     }
-    fun luminanceAt(to: Float) = luminance(moved(red, to), moved(green, to), moved(blue, to))
 
-    val contrastOnPaper = contrast(1f, luminance(red, green, blue))
-    val enough = minOf(contrastOnPaper, ENOUGH_CONTRAST)
-    val page = luminance(DARKEST, DARKEST, DARKEST)
-    var shown = DARKEST + (1 - DARKEST) * (1 - lightness)
-    if (contrast(luminanceAt(shown), page) < enough) {
-        var tooDark = shown
-        shown = 1f
+    fun luminanceAt(to: Float): Float = luminance(moved(red, to), moved(green, to), moved(blue, to))
+
+    /** The smallest lightness, [from] this one, that gives this [luminance]. */
+    fun lightnessFor(luminance: Float, from: Float): Float {
+        if (luminanceAt(from) >= luminance) return from
+        var tooDark = from
+        var enough = 1f
         repeat(SEARCH_STEPS) {
-            val middle = (tooDark + shown) / 2
-            if (contrast(luminanceAt(middle), page) < enough) tooDark = middle else shown = middle
+            val middle = (tooDark + enough) / 2
+            if (luminanceAt(middle) < luminance) tooDark = middle else enough = middle
         }
+        return enough
     }
-    return (color and (0xFF shl 24)) or
-        (level(moved(red, shown)) shl 16) or
-        (level(moved(green, shown)) shl 8) or
-        level(moved(blue, shown))
+
+    fun at(to: Float): Int =
+        (argb and (0xFF shl 24)) or
+            (level(moved(red, to)) shl 16) or
+            (level(moved(green, to)) shl 8) or
+            level(moved(blue, to))
 }
 
 private fun channel(color: Int, shift: Int): Float = (color shr shift and 0xFF) / 255f
@@ -79,5 +115,3 @@ private fun luminance(red: Float, green: Float, blue: Float): Float =
 
 private fun linear(channel: Float): Float =
     if (channel <= 0.04045f) channel / 12.92f else ((channel + 0.055f) / 1.055f).pow(2.4f)
-
-private fun contrast(lighter: Float, darker: Float): Float = (lighter + 0.05f) / (darker + 0.05f)

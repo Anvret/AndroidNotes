@@ -173,7 +173,9 @@ private fun BrushDialog(
         color?.let { real ->
             ColorPicker(real, onChange = { color = it })
             if (theme == PageTheme.DARK) {
-                OptionRow(R.string.option_dark_color) { ColorSwatch(theme.shown(real.toArgb())) }
+                OptionRow(R.string.option_dark_color) {
+                    ColorSwatch(theme.shown(tool, real.toArgb()))
+                }
             }
         }
         width?.let { shown ->
@@ -183,7 +185,7 @@ private fun BrushDialog(
                 range = BrushSettings.widthRange(tool),
                 onChange = { width = it },
             ) {
-                val ink = color?.let { Color(theme.shown(it.toArgb())) }
+                val ink = color?.let { Color(theme.shown(tool, it.toArgb())) }
                 WidthMark(tool, shown, ink ?: MaterialTheme.colorScheme.onSurface)
             }
         }

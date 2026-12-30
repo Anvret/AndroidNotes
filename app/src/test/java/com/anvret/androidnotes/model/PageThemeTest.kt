@@ -80,19 +80,57 @@ class PageThemeTest {
         }
     }
 
+    /**
+     * As on light paper, or at least 2.6: the darkest pen color, red, only has 3.6 on the bare dark
+     * page. For an instant, before it is dry, the highlighter is over the pen.
+     */
     @Test
-    fun `pen ink stays readable under and over the highlighter`() {
-        val paper = appColorsFor(dark = true).shownPaper
-        val pen = Color(DARK.shown(penColors.first()))
-        for (color in highlighterColors) {
-            val highlighter = Color(DARK.shown(color)).copy(alpha = 0.5f)
-            val highlighted = highlighter.compositeOver(paper)
-            val dry = contrast(pen, highlighted)
-            val wet = contrast(highlighter.compositeOver(pen), highlighted)
-            assertTrue("${hex(color)}: dry $dry", dry >= 4.5f)
-            assertTrue("${hex(color)}: wet $wet", wet >= 3f)
-            assertTrue("${hex(color)} is seen", contrast(highlighted, paper) >= 1.2f)
+    fun `every pen color stays readable under and over every highlighter`() {
+        for (highlighter in highlighterColors) {
+            for (pen in penColors) {
+                val (realDry, realWet) = contrastsOnHighlighter(LIGHT, pen, highlighter)
+                val (dry, wet) = contrastsOnHighlighter(DARK, pen, highlighter)
+                val name = "${hex(pen)} on ${hex(highlighter)}"
+                assertTrue("$name: dry $realDry, $dry", dry >= minOf(realDry, 2.6f))
+                assertTrue("$name: wet $realWet, $wet", wet >= minOf(realWet, 1.5f))
+            }
         }
+    }
+
+    @Test
+    fun `any highlighter is seen on the dark paper and lets the pen be read`() {
+        val paper = appColorsFor(dark = true).shownPaper
+        for (color in colors + highlighterColors) {
+            val visible = contrast(highlighted(DARK, color), paper)
+            // A vivid one, like pure blue, is also seen by its hue.
+            val enough = if (color in highlighterColors) 1.3f else 1.15f
+            assertTrue("${hex(color)} on the paper: $visible", visible >= enough)
+            val (dry, _) = contrastsOnHighlighter(DARK, penColors.first(), color)
+            assertTrue("black pen on ${hex(color)}: $dry", dry >= 7f)
+        }
+    }
+
+    @Test
+    fun `the default highlighters keep their hue`() {
+        for (color in highlighterColors) {
+            val shown = HsvColor.of(DARK.shown(StrokeTool.HIGHLIGHTER, color))
+            assertEquals(hex(color), HsvColor.of(color).hue, shown.hue, 3f)
+            assertTrue("${hex(color)}: $shown", shown.saturation > 0.5f)
+        }
+    }
+
+    private fun shownHighlighter(theme: PageTheme, color: Int) =
+        Color(theme.shown(StrokeTool.HIGHLIGHTER, color)).copy(alpha = 0.5f)
+
+    private fun highlighted(theme: PageTheme, color: Int): Color =
+        shownHighlighter(theme, color).compositeOver(appColorsFor(dark = theme == DARK).shownPaper)
+
+    /** With the pen over the highlighter (dry), then under it (wet). */
+    private fun contrastsOnHighlighter(theme: PageTheme, pen: Int, color: Int): Pair<Float, Float> {
+        val ink = Color(theme.shown(StrokeTool.PEN, pen))
+        val paper = highlighted(theme, color)
+        val covered = shownHighlighter(theme, color).compositeOver(ink)
+        return contrast(ink, paper) to contrast(covered, paper)
     }
 
     private fun hex(color: Int) = "#%08X".format(color)
