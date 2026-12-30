@@ -30,7 +30,8 @@ Anything not listed here is out of v1; ask before adding it.
 - Two swipes. The first swipe past the last page overscrolls by about 40 px of background, showing
   "swipe again to create a new page" (in French). A second swipe down creates the page.
 - The new page uses the **notebook's default format** and background.
-- When leaving the notebook, the **last page is removed if it never received a stroke**.
+- When leaving the notebook, **every page at the end that never received a stroke is removed**,
+  from the last one back to the last page with ink. The first page is never removed.
 
 ### Formats and backgrounds
 - Formats: A4, A5, US Letter, each portrait or landscape. Default: A4 portrait.
