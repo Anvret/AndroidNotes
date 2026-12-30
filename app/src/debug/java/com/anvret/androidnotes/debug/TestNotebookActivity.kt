@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.debug
 
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -62,9 +63,15 @@ class TestNotebookActivity : ComponentActivity() {
         )
     }
 
-    /** The shortcut closed the other screens of the app. Leaving this one cancels the work. */
+    /**
+     * Leaving this screen cancels the work. The app starts again as from its icon, in an empty
+     * task: otherwise the icon could later open a second library over the first.
+     */
     private fun openLibrary() {
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(
+            Intent.makeMainActivity(ComponentName(this, MainActivity::class.java))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
         finish()
     }
 }
