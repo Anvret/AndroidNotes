@@ -96,12 +96,17 @@
     <string name="option_highlighter_only">Surligneur seulement</string>
     <string name="lasso_touched">Traits touchés par le lasso</string>
     <string name="lasso_enclosed">Traits entièrement entourés</string>
+    <string name="option_scale_widths">Adapter l\'épaisseur des traits au redimensionnement</string>
 
     <!-- Strokes selected with the lasso -->
+    <string name="selection_copy">Copier la sélection</string>
+    <string name="selection_color">Changer la couleur de la sélection</string>
+    <string name="selection_color_title">Couleur de la sélection</string>
     <string name="selection_delete">Supprimer la sélection</string>
 
     <!-- Page menu -->
     <string name="page_menu_title">Page %1$d</string>
+    <string name="page_menu_paste">Coller</string>
     <string name="page_menu_format">Changer de format</string>
     <string name="page_menu_background">Changer de fond</string>
     <string name="page_menu_insert_before">Insérer une page avant</string>

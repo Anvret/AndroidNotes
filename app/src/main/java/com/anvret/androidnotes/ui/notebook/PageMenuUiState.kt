@@ -18,6 +18,8 @@ data class PageMenuUiState(
     val canChangeFormat: Boolean = false,
     /** False for the only page of a notebook. */
     val canDelete: Boolean = true,
+    /** Strokes were copied. */
+    val canPaste: Boolean = false,
     /** Changes every time a menu is opened. */
     val openingId: UUID = UUID.randomUUID(),
 ) {

@@ -94,7 +94,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                             .padding(dimensionResource(R.dimen.spacing_20)),
                 )
             }
-            SelectionBar(uiState, selectionPlacement, onDelete = viewModel::deleteSelection)
+            SelectionBar(uiState, selectionPlacement, viewModel)
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
             PageMenu(uiState, viewModel)
             PageOverview(uiState, viewModel)
