@@ -5,15 +5,26 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
+import com.anvret.androidnotes.data.DataStoreSettingsRepository
+import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
+import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.RoomTrashPurge
+import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.data.ToolSettingsRepository
+import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
+import com.anvret.androidnotes.ink.WebpThumbnailPainter
+import com.anvret.androidnotes.ui.theme.appColorsFor
+import com.anvret.androidnotes.ui.theme.pageColors
 import java.io.File
 
 /** Builds the objects shared by the whole app. The [AndroidNotesApp] owns the only instance. */
@@ -28,12 +39,29 @@ class AppContainer(context: Context) {
 
     val deviceIdStore = DeviceIdStore(preferences)
 
-    val notebookRepository: NotebookRepository =
-        RoomNotebookRepository(database.notebookDao(), deviceIdStore)
+    val settingsRepository: SettingsRepository = DataStoreSettingsRepository(preferences)
+
+    val toolbarRepository: ToolbarRepository = DataStoreToolbarRepository(preferences)
+
+    val toolSettingsRepository: ToolSettingsRepository =
+        DataStoreToolSettingsRepository(preferences)
 
     /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
     val strokeRepository: StrokeRepository =
         JournalStrokeRepository(File(context.filesDir, "notebooks"))
+
+    /** One instance for the whole app: it runs the page actions one at a time. */
+    val notebookRepository: NotebookRepository =
+        RoomNotebookRepository(database.notebookDao(), deviceIdStore, strokeRepository)
+
+    /** One instance for the whole app: it draws one thumbnail at a time. */
+    val thumbnailRepository: ThumbnailRepository =
+        FileThumbnailRepository(
+            File(context.cacheDir, "thumbnails"),
+            strokeRepository,
+            // Thumbnails are light in both modes for now.
+            WebpThumbnailPainter(appColorsFor(dark = false).pageColors),
+        )
 
     val trashPurge: TrashPurge =
         RoomTrashPurge(

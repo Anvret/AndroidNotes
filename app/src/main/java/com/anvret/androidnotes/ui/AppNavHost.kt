@@ -10,6 +10,9 @@ import com.anvret.androidnotes.AppContainer
 import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
+import com.anvret.androidnotes.ui.notebook.NotebookViewModel
+import com.anvret.androidnotes.ui.settings.SettingsScreen
+import com.anvret.androidnotes.ui.settings.SettingsViewModel
 import com.anvret.androidnotes.ui.trash.TrashScreen
 import com.anvret.androidnotes.ui.trash.TrashViewModel
 import java.util.UUID
@@ -19,6 +22,8 @@ import kotlinx.serialization.Serializable
 
 /** [notebookId] is the text of a UUID: routes only carry simple types. */
 @Serializable data class NotebookRoute(val notebookId: String)
+
+@Serializable data object SettingsRoute
 
 @Serializable data object TrashRoute
 
@@ -41,11 +46,21 @@ fun AppNavHost(container: AppContainer) {
         composable<LibraryRoute> {
             SidebarLayout(selected = LibrarySection.DOCUMENTS, onSelect = openSection) {
                 LibraryScreen(
-                    viewModel = viewModel { LibraryViewModel(container.notebookRepository) },
+                    viewModel =
+                        viewModel {
+                            LibraryViewModel(
+                                container.notebookRepository,
+                                container.settingsRepository,
+                                container.thumbnailRepository,
+                            )
+                        },
                     onOpenNotebook = { id ->
                         navController.navigate(NotebookRoute(id.toString())) {
                             launchSingleTop = true
                         }
+                    },
+                    onOpenSettings = {
+                        navController.navigate(SettingsRoute) { launchSingleTop = true }
                     },
                 )
             }
@@ -60,8 +75,24 @@ fun AppNavHost(container: AppContainer) {
             }
         }
         composable<NotebookRoute> { entry ->
+            val notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId)
             NotebookScreen(
-                notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId),
+                viewModel =
+                    viewModel {
+                        NotebookViewModel(
+                            notebookId,
+                            container.notebookRepository,
+                            container.settingsRepository,
+                            container.toolbarRepository,
+                            container.toolSettingsRepository,
+                        )
+                    },
+                onBack = backToLibrary,
+            )
+        }
+        composable<SettingsRoute> {
+            SettingsScreen(
+                viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
                 onBack = backToLibrary,
             )
         }

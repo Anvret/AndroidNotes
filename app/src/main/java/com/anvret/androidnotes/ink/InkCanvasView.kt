@@ -1,0 +1,287 @@
+package com.anvret.androidnotes.ink
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import android.widget.OverScroller
+import com.anvret.androidnotes.R
+import com.anvret.androidnotes.model.Page
+import kotlin.math.abs
+import kotlin.math.hypot
+
+private const val MM_PER_INCH = 25.4
+private const val SHADOW_COLOR = 0x1F000000
+
+/** The parts of the canvas under something that floats over it. */
+fun interface CoveredArea {
+    /** In view pixels. */
+    fun covers(x: Float, y: Float): Boolean
+}
+
+/**
+ * Shows the pages of a [session] and moves them with the fingers. Only fingers scroll and zoom: the
+ * stylus is for ink. It is a [FrameLayout] so that the wet strokes get their own view on top.
+ *
+ * A pointer that lands in the [coveredArea] is ignored until it is lifted. Compose does not send it
+ * alone, but does send it along with a pointer that is already on the canvas.
+ */
+@SuppressLint("ViewConstructor") // Only created from Compose, never from XML.
+class InkCanvasView(
+    context: Context,
+    private val session: EditorSession,
+    private val coveredArea: CoveredArea,
+) : FrameLayout(context) {
+    private val viewport = session.viewport
+
+    // Dry layer.
+    private var renderer: PageRenderer? = null
+    private var colors: PageColors? = null
+    private var shownPages: List<Page> = emptyList()
+    private var shownRange = IntRange.EMPTY
+
+    /** The loaded pages, in the order of [shownRange]. */
+    private var pageNodes: List<PageNodes> = emptyList()
+    private val shadowPaint = Paint()
+
+    // Fingers.
+    private val configuration = ViewConfiguration.get(context)
+    private val gesture = PanZoomGesture(configuration.scaledTouchSlop.toFloat())
+    private val velocityTracker = VelocityTracker.obtain()
+    private val scroller = OverScroller(context)
+    private var flingX = 0
+    private var flingY = 0
+
+    private val ignoredPointers = PointerSet()
+
+    /** Set by [readFingers]. */
+    private var fingerCount = 0
+    private var centerX = 0f
+    private var centerY = 0f
+    private var span = 0f
+
+    init {
+        setWillNotDraw(false)
+    }
+
+    fun setColors(colors: PageColors) {
+        if (colors == this.colors) return
+        this.colors = colors
+        renderer = PageRenderer(colors)
+        shadowPaint.color = colors.paper
+        shadowPaint.setShadowLayer(
+            resources.getDimension(R.dimen.page_shadow_radius),
+            0f,
+            resources.getDimension(R.dimen.page_shadow_offset),
+            SHADOW_COLOR,
+        )
+        releasePages()
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        session.onPagesChanged = ::invalidate
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        session.onPagesChanged = null
+        scroller.forceFinished(true)
+        releasePages()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        viewport.resize(w, h, resources.displayMetrics.xdpi / MM_PER_INCH)
+        onViewportChanged()
+    }
+
+    // Drawing
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val renderer = renderer ?: return
+        // Same instances as long as nothing changed.
+        if (session.pages !== shownPages || session.loadedPages !== shownRange) loadPages()
+        // Those off screen too: a scroll must not pay for the first drawing of a page.
+        for (index in pageNodes.indices) pageNodes[index].record(renderer)
+
+        val scale = viewport.pixelsPerMm.toFloat()
+        for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
+            val nodes = pageNodes[index - shownRange.first]
+            val size = nodes.size
+            canvas.save()
+            canvas.translate(viewport.pageLeftPx(index), viewport.pageTopPx(index))
+            canvas.drawRect(0f, 0f, size.widthMm * scale, size.heightMm * scale, shadowPaint)
+            canvas.scale(scale, scale)
+            nodes.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    /** Follows the pages to keep loaded. Those already recorded and unchanged are kept. */
+    private fun loadPages() {
+        shownPages = session.pages
+        shownRange = session.loadedPages
+        val previous = pageNodes.associateByTo(HashMap()) { it.page }
+        pageNodes = shownRange.map { index ->
+            val page = shownPages[index]
+            previous.remove(page) ?: PageNodes(page)
+        }
+        for (nodes in previous.values) nodes.release()
+    }
+
+    private fun releasePages() {
+        for (nodes in pageNodes) nodes.release()
+    }
+
+    private fun onViewportChanged() {
+        session.onViewportChanged()
+        invalidate()
+    }
+
+    // Input
+
+    @SuppressLint("ClickableViewAccessibility") // Scroll and zoom only, nothing to click.
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+            scroller.forceFinished(true)
+            ignoredPointers.clear()
+        }
+        if (isIgnoredChange(event)) return true
+        if (action == MotionEvent.ACTION_CANCEL) {
+            velocityTracker.clear()
+            return true
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            readFingers(event, liftedIndex = -1)
+            if (fingerCount > 0) onFingersMoved(event)
+        } else if (event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER) {
+            onFingersChanged(event)
+        }
+        return true
+    }
+
+    /** Whether [event] only says that an ignored pointer landed or was lifted. */
+    private fun isIgnoredChange(event: MotionEvent): Boolean {
+        val index = event.actionIndex
+        val id = event.getPointerId(index)
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val covered = coveredArea.covers(event.getX(index), event.getY(index))
+                if (covered) ignoredPointers.add(id)
+                covered
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_UP -> ignoredPointers.remove(id)
+            else -> false
+        }
+    }
+
+    private fun onFingersChanged(event: MotionEvent) {
+        val lifted =
+            event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_POINTER_UP
+        readFingers(event, liftedIndex = if (lifted) event.actionIndex else -1)
+        when {
+            fingerCount == 0 -> {
+                // The tracker sees with it that the finger stopped before it was lifted.
+                velocityTracker.addMovement(event)
+                val canceled = event.flags and MotionEvent.FLAG_CANCELED != 0
+                // With the stylus still down, the pages must not slide under it.
+                val isLast = event.actionMasked == MotionEvent.ACTION_UP
+                if (isLast && !canceled && gesture.canFling(event.eventTime)) {
+                    fling(event.getPointerId(event.actionIndex))
+                }
+            }
+            fingerCount == 1 && !lifted -> gesture.start(centerX, centerY)
+            lifted -> gesture.liftFinger(centerX, centerY, span, event.eventTime)
+            else -> gesture.changeFingers(centerX, centerY, span)
+        }
+        // The speed is the one since the last change: the end of a pinch must not fling.
+        velocityTracker.clear()
+    }
+
+    private fun onFingersMoved(event: MotionEvent) {
+        velocityTracker.addMovement(event)
+        if (!gesture.move(centerX, centerY, span)) return
+        viewport.scrollBy(-gesture.stepX, -gesture.stepY)
+        if (gesture.stepZoom != 1f) viewport.zoomBy(gesture.stepZoom, centerX, centerY)
+        onViewportChanged()
+    }
+
+    /** Finds the center and the span of the fingers, without the one being lifted. */
+    private fun readFingers(event: MotionEvent, liftedIndex: Int) {
+        fingerCount = 0
+        centerX = 0f
+        centerY = 0f
+        span = 0f
+        for (index in 0 until event.pointerCount) {
+            if (!isFingerDown(event, index, liftedIndex)) continue
+            fingerCount++
+            centerX += event.getX(index)
+            centerY += event.getY(index)
+        }
+        if (fingerCount == 0) return
+        centerX /= fingerCount
+        centerY /= fingerCount
+        for (index in 0 until event.pointerCount) {
+            if (!isFingerDown(event, index, liftedIndex)) continue
+            span += hypot(event.getX(index) - centerX, event.getY(index) - centerY)
+        }
+        span /= fingerCount
+    }
+
+    private fun isFingerDown(event: MotionEvent, index: Int, liftedIndex: Int) =
+        index != liftedIndex &&
+            event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER &&
+            event.getPointerId(index) !in ignoredPointers
+
+    // Fling
+
+    private fun fling(pointerId: Int) {
+        velocityTracker.computeCurrentVelocity(
+            1_000,
+            configuration.scaledMaximumFlingVelocity.toFloat(),
+        )
+        val velocityX = velocityTracker.getXVelocity(pointerId)
+        val velocityY = velocityTracker.getYVelocity(pointerId)
+        val minimum = configuration.scaledMinimumFlingVelocity
+        if (abs(velocityX) < minimum && abs(velocityY) < minimum) return
+        flingX = 0
+        flingY = 0
+        // Relative to where the pages are now.
+        scroller.fling(
+            0,
+            0,
+            -velocityX.toInt(),
+            -velocityY.toInt(),
+            -viewport.roomLeftPx.toInt(),
+            viewport.roomRightPx.toInt(),
+            -viewport.roomAbovePx.toInt(),
+            viewport.roomBelowPx.toInt(),
+        )
+        postInvalidateOnAnimation()
+    }
+
+    override fun computeScroll() {
+        if (!scroller.computeScrollOffset()) return
+        viewport.scrollBy(
+            (scroller.currX - flingX).toFloat(),
+            (scroller.currY - flingY).toFloat(),
+        )
+        flingX = scroller.currX
+        flingY = scroller.currY
+        session.onViewportChanged()
+        postInvalidateOnAnimation()
+    }
+}

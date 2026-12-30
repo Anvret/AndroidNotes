@@ -11,6 +11,22 @@ import java.util.UUID
 /** A longer journal is merged into the page file (ADR 0002). */
 internal const val MAX_JOURNAL_LENGTH = 1024L * 1024
 
+private fun pageFileIn(directory: File, pageId: UUID) = File(directory, "$pageId.pb")
+
+private fun journalFileIn(directory: File, pageId: UUID) = File(directory, "$pageId.journal")
+
+/**
+ * A text that changes with the files of a page, without reading them. An append makes the journal
+ * longer and a compaction removes it, so this does not rely on the time alone.
+ *
+ * The journal is looked at first: a compaction replaces the page file, then deletes the journal. In
+ * the other order, the old page file without its journal would look like the previous compaction.
+ */
+internal fun inkVersion(directory: File, pageId: UUID): String =
+    listOf(journalFileIn(directory, pageId), pageFileIn(directory, pageId)).joinToString(" ") {
+        "${it.lastModified()}:${it.length()}"
+    }
+
 /**
  * The files of one page: its page file and its journal (ADR 0002). Every method blocks, and only
  * one may run at a time. There must be one instance per page, because it remembers which part of
@@ -21,8 +37,8 @@ internal class PageStore(
     private val pageId: UUID,
     private val files: FileLayer,
 ) {
-    private val pageFile = File(directory, "$pageId.pb")
-    private val journalFile = File(directory, "$pageId.journal")
+    private val pageFile = pageFileIn(directory, pageId)
+    private val journalFile = journalFileIn(directory, pageId)
 
     /**
      * The length of the records that are safely on disk, or null when the journal was not read yet.
@@ -80,6 +96,23 @@ internal class PageStore(
         files.delete(journalFile)
         journalLength = 0
         maxJournalLength = MAX_JOURNAL_LENGTH
+    }
+
+    /**
+     * Tells whether the page has a file.
+     *
+     * @throws IOException if that is not known
+     */
+    fun hasInk(): Boolean = files.read(journalFile) != null || files.read(pageFile) != null
+
+    /**
+     * Writes the page file of a page that has no file yet.
+     *
+     * @throws IOException if it is not on disk
+     */
+    fun create(strokes: List<Stroke>) {
+        check(!hasInk()) { "Page $pageId already has ink" }
+        writeAtomically(pageFile, encodePageFile(pageId, strokes))
     }
 
     private fun openJournal(): Long {

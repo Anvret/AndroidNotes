@@ -4,6 +4,7 @@
 
     <!-- Shared -->
     <string name="action_cancel">Annuler</string>
+    <string name="action_confirm">Valider</string>
     <string name="action_retry">Réessayer</string>
     <string name="format_a4">Format A4</string>
     <string name="format_a5">Format A5</string>
@@ -55,4 +56,54 @@
 
     <!-- Notebook -->
     <string name="notebook_back">Retour à la bibliothèque</string>
+    <!-- The page on screen, then the number of pages. -->
+    <string name="notebook_page_counter">%1$d sur %2$d</string>
+    <string name="notebook_load_error">Impossible de lire ce carnet</string>
+
+    <!-- Toolbar of the notebook -->
+    <string name="toolbar_move">Déplacer la barre d\'outils</string>
+    <string name="toolbar_undo">Annuler</string>
+    <string name="toolbar_redo">Rétablir</string>
+    <string name="toolbar_ruler">Règle</string>
+    <string name="tool_pen">Stylo</string>
+    <string name="tool_highlighter">Surligneur</string>
+    <string name="tool_eraser">Gomme</string>
+    <string name="tool_lasso">Lasso</string>
+    <!-- In millimeters. -->
+    <string name="toolbar_favorite_width">Épaisseur %1$.2f mm</string>
+    <!-- Its place in the toolbar, from 1. -->
+    <string name="toolbar_favorite_color">Couleur favorite %1$d</string>
+
+    <!-- Options of the tools -->
+    <string name="favorite_color_title">Couleur favorite</string>
+    <string name="favorite_width_title">Épaisseur favorite</string>
+    <string name="color_wheel">Roue des couleurs</string>
+    <string name="color_lightness">Luminosité</string>
+    <string name="option_width">Épaisseur</string>
+    <string name="option_eraser_size">Taille</string>
+    <string name="option_millimeters">%1$.2f mm</string>
+    <string name="option_highlighter_only">Surligneur seulement</string>
+    <string name="lasso_touched">Traits touchés par le lasso</string>
+    <string name="lasso_enclosed">Traits entièrement entourés</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_appearance">Apparence</string>
+    <string name="settings_theme">Thème</string>
+    <string name="theme_light">Clair</string>
+    <string name="theme_dark">Sombre</string>
+    <string name="theme_system">Comme le système</string>
+    <string name="settings_toolbar">Barre d\'outils</string>
+    <string name="settings_favorite_count">Nombre de couleurs et d\'épaisseurs favorites</string>
+    <string name="settings_ruler_button">Afficher le bouton de la règle</string>
+    <string name="settings_stylus">Stylet</string>
+    <string name="settings_stylus_buttons">Boutons du stylet</string>
+    <string name="stylus_button_hold">Maintenir</string>
+    <string name="stylus_button_press">Appuyer</string>
+    <string name="settings_scribble">Gribouiller pour effacer</string>
+    <string name="settings_new_notebooks">Nouveaux carnets</string>
+    <string name="settings_default_format">Format par défaut</string>
+    <string name="settings_default_background">Fond de page par défaut</string>
+    <string name="settings_load_error">Impossible de lire les paramètres</string>
+    <string name="settings_save_error">Le paramètre n\'a pas pu être enregistré. Vérifiez l\'espace disponible.</string>
 </resources>

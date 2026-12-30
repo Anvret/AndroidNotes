@@ -2,12 +2,14 @@ package com.anvret.androidnotes.ui.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.PreviewLightDark
+import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.ui.theme.AppTheme
 import java.util.UUID
+import kotlinx.coroutines.flow.emptyFlow
 
 @PreviewLightDark
 @Composable
@@ -24,7 +26,9 @@ private fun EmptyLibraryPreview() {
 @PreviewLightDark
 @Composable
 private fun CreateNotebookPreview() {
-    AppTheme { CreateNotebookDialog(onDismiss = {}, onCreate = { _, _, _, _ -> }) }
+    AppTheme {
+        CreateNotebookDialog(AppSettings(), onDismiss = {}, onCreate = { _, _, _, _ -> })
+    }
 }
 
 @Composable
@@ -32,7 +36,9 @@ private fun LibraryPreview(notebooks: List<Notebook>) {
     AppTheme {
         LibraryContent(
             uiState = LibraryUiState(notebooks),
+            thumbnail = { emptyFlow() },
             onNew = {},
+            onOpenSettings = {},
             onRetry = {},
             onErrorShown = {},
             onOpen = {},

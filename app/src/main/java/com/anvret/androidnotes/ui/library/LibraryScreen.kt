@@ -1,7 +1,6 @@
 package com.anvret.androidnotes.ui.library
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -26,18 +24,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.ui.CenteredMessage
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
 
 /** The home screen: the notebooks, and the dialogs to create and rename them. */
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenNotebook: (UUID) -> Unit) {
+fun LibraryScreen(
+    viewModel: LibraryViewModel,
+    onOpenNotebook: (UUID) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<UUID?>(null) }
 
     LibraryContent(
         uiState = uiState,
+        thumbnail = { viewModel.thumbnail(it.id) },
         onNew = { creating = true },
+        onOpenSettings = onOpenSettings,
         onRetry = viewModel::load,
         onErrorShown = viewModel::onErrorShown,
         onOpen = { onOpenNotebook(it.id) },
@@ -47,6 +53,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenNotebook: (UUID) -> Unit) {
 
     if (creating) {
         CreateNotebookDialog(
+            settings = uiState.settings,
             onDismiss = { creating = false },
             onCreate = { title, format, orientation, background ->
                 creating = false
@@ -71,7 +78,9 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenNotebook: (UUID) -> Unit) {
 @Composable
 internal fun LibraryContent(
     uiState: LibraryUiState,
+    thumbnail: (Notebook) -> Flow<ByteArray?>,
     onNew: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
     onErrorShown: () -> Unit,
     onOpen: (Notebook) -> Unit,
@@ -96,13 +105,13 @@ internal fun LibraryContent(
                 .padding(innerPadding)
                 .padding(horizontal = dimensionResource(R.dimen.spacing_40)),
         ) {
-            LibraryHeader(onNew = onNew)
+            LibraryHeader(onNew = onNew, onOpenSettings = onOpenSettings)
             when {
                 uiState.loadFailed -> LoadError(onRetry)
                 // Loading takes an instant: showing nothing avoids a flash.
                 uiState.notebooks == null -> Unit
                 uiState.notebooks.isEmpty() -> EmptyLibrary()
-                else -> NotebookGrid(uiState.notebooks, onOpen, onRename, onDelete)
+                else -> NotebookGrid(uiState.notebooks, thumbnail, onOpen, onRename, onDelete)
             }
         }
     }
@@ -124,26 +133,6 @@ private fun EmptyLibrary() {
 internal fun LoadError(onRetry: () -> Unit) {
     CenteredMessage(stringResource(R.string.library_load_error)) {
         OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
-    }
-}
-
-@Composable
-private fun CenteredMessage(title: String, content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement =
-            Arrangement.spacedBy(
-                dimensionResource(R.dimen.spacing_12),
-                Alignment.CenterVertically,
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-        )
-        content()
     }
 }
 

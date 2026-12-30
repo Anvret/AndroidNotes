@@ -1,11 +1,15 @@
 package com.anvret.androidnotes
 
 import android.app.Application
+import android.app.UiModeManager
 import android.util.Log
+import com.anvret.androidnotes.model.ThemeMode
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class AndroidNotesApp : Application() {
@@ -25,6 +29,7 @@ class AndroidNotesApp : Application() {
                 Log.w("AndroidNotesApp", "Could not create the device ID", e)
             }
         }
+        scope.launch { followThemeSetting() }
         scope.launch {
             try {
                 container.trashPurge.purgeExpired()
@@ -34,4 +39,30 @@ class AndroidNotesApp : Application() {
             }
         }
     }
+
+    /**
+     * Gives the theme setting to Android, which switches the whole app to it. Android remembers it,
+     * so the next launch has the right colors from the splash screen on, before any file is read.
+     */
+    private suspend fun followThemeSetting() {
+        val uiModeManager = getSystemService(UiModeManager::class.java)
+        try {
+            container.settingsRepository.settings
+                .map { it.theme }
+                .distinctUntilChanged()
+                .collect { uiModeManager.setApplicationNightMode(it.nightMode) }
+        } catch (e: IOException) {
+            // Not fatal: the app keeps the theme of its last launch.
+            Log.w("AndroidNotesApp", "Could not read the theme setting", e)
+        }
+    }
 }
+
+private val ThemeMode.nightMode: Int
+    get() =
+        when (this) {
+            ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            // For one application, "auto" removes its own mode: it follows the system again.
+            ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+        }

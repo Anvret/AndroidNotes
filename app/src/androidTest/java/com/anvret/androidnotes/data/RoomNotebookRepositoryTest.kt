@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteFullException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
@@ -40,13 +41,17 @@ class RoomNotebookRepositoryTest {
     private val deviceIdStore = DeviceIdStore(openPreferences(scope) { preferencesFile })
 
     private var now = 1_000L
-    private val repository = RoomNotebookRepository(dao, deviceIdStore, now = { now })
+    private val notebooksDirectory = File(context.cacheDir, "${UUID.randomUUID()}")
+    private val strokeRepository = JournalStrokeRepository(notebooksDirectory)
+    private val repository =
+        RoomNotebookRepository(dao, deviceIdStore, strokeRepository, now = { now })
 
     @After
     fun tearDown() {
         database.close()
         scope.cancel()
         preferencesFile.delete()
+        notebooksDirectory.deleteRecursively()
     }
 
     @Test
@@ -225,6 +230,57 @@ class RoomNotebookRepositoryTest {
     }
 
     @Test
+    fun aNotebookWithAChangedPageComesFirstAndKeepsItsRow() = runTest {
+        val old = create("Old")
+        now = 2_000
+        val recent = create("Recent")
+
+        now = 3_000
+        val edit = repository.appendPage(old.id)
+        assertEquals(listOf(old, recent), notebooks())
+
+        now = 4_000
+        repository.appendPage(recent.id)
+        assertEquals(listOf(recent, old), notebooks())
+
+        now = 5_000
+        repository.deletePage(edit.pageId)
+        assertEquals(listOf(old, recent), notebooks())
+    }
+
+    @Test
+    fun aPageRowIsInsertedUpdatedAndFoundOnceDeleted() = runTest {
+        val notebook = create("Maths")
+        val first = repository.pages(notebook.id).first().single()
+
+        val added = repository.insertPageAfter(first.id).after
+        val moved = repository.movePage(added.id, afterPageId = null)!!.after
+        assertEquals(listOf(moved, first), repository.pages(notebook.id).first())
+
+        val deletion = repository.deletePage(added.id)
+        assertEquals(listOf(first), repository.pages(notebook.id).first())
+        assertEquals(
+            listOf(added.id, first.id),
+            dao.allPages(notebook.id).map { it.id },
+        )
+
+        repository.applyPageEdit(deletion.reversed())
+        assertEquals(
+            listOf(moved.copy(updatedAt = deletion.after.updatedAt + 1), first),
+            repository.pages(notebook.id).first(),
+        )
+    }
+
+    @Test
+    fun updatingAMissingPageChangesNoRow() = runTest {
+        val page = dao.allPages(create("Maths").id).single()
+
+        assertEquals(0, dao.updatePage(page.copy(id = UUID.randomUUID())))
+        assertNull(dao.page(UUID.randomUUID()))
+        assertNull(dao.notebook(UUID.randomUUID()))
+    }
+
+    @Test
     fun aNotebookWhosePageCannotBeInsertedIsNotCreated() = runTest {
         val existing = create("Maths")
         val notebook = existing.toEntity().copy(id = UUID.randomUUID())
@@ -249,7 +305,7 @@ class RoomNotebookRepositoryTest {
                 override suspend fun rename(id: UUID, title: String, now: Long) =
                     throw SQLiteFullException()
             }
-        val broken = RoomNotebookRepository(brokenDao, deviceIdStore)
+        val broken = RoomNotebookRepository(brokenDao, deviceIdStore, strokeRepository)
 
         val read = runCatching { broken.notebooks.first() }
         val write = runCatching { broken.renameNotebook(UUID.randomUUID(), "Maths") }
@@ -270,20 +326,11 @@ class RoomNotebookRepositoryTest {
             PageBackground.LINED,
         )
 
-    /** Copies the first page of [notebook]: the DAO cannot add pages yet. */
-    private fun insertPage(notebook: Notebook, orderKey: String, deletedAt: Long?) {
-        database.openHelper.writableDatabase.execSQL(
-            "INSERT INTO page (id, notebookId, orderKey, format, orientation, background, " +
-                "createdAt, updatedAt, deletedAt, deviceId) " +
-                "SELECT ?, notebookId, ?, format, orientation, background, " +
-                "createdAt, updatedAt, ?, deviceId FROM page " +
-                "WHERE notebookId = ? AND orderKey = 'a0'",
-            arrayOf<Any?>(
-                UUID.randomUUID().toString(),
-                orderKey,
-                deletedAt,
-                notebook.id.toString(),
-            ),
+    /** Copies the first page of [notebook]. */
+    private suspend fun insertPage(notebook: Notebook, orderKey: String, deletedAt: Long?) {
+        val first = dao.allPages(notebook.id).single { it.orderKey == "a0" }
+        dao.insertPage(
+            first.copy(id = UUID.randomUUID(), orderKey = orderKey, deletedAt = deletedAt),
         )
     }
 }
