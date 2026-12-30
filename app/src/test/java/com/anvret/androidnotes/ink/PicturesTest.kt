@@ -184,6 +184,13 @@ class PicturesTest {
     }
 
     @Test
+    fun `nothing is delivered once the view is gone`() {
+        val request = picture.request(blank)
+        request.isCanceled = true
+        assertFalse(picture.deliver(request, "late"))
+    }
+
+    @Test
     fun `a borrowed image is not counted`() {
         val pictures = List(3) { Picture<String>(picture.area).apply { lastFrame = 1 } }
         val ink = PageInk(PageStrokes(emptyList()))

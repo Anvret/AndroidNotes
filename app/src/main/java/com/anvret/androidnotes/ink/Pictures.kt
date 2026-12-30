@@ -77,7 +77,7 @@ class Picture<B : Any>(val area: MmBox) {
 
     /** Takes the result of [request], unless it was canceled. Returns whether it did. */
     fun deliver(request: PictureRequest<B>, image: B?): Boolean {
-        if (request !== this.request) return false
+        if (request !== this.request || request.isCanceled) return false
         this.request = null
         this.image = image
         isDrawn = true
