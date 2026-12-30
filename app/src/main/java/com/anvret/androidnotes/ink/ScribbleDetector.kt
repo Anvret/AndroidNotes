@@ -9,44 +9,23 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
- * What makes a stroke a scribble to erase, all in one place to tune it. When in doubt, a stroke is
- * ordinary ink: missing a scribble costs less than deleting notes. First its own shape, then what
- * it goes over: filling a shape gives the same zigzag, but over nothing.
+ * What makes a stroke a scribble to erase, all in one place to tune it. Two back-and-forths are
+ * enough, tight or not, fast or slow: the first gestures recorded on the tablet were loose. What
+ * keeps ordinary writing safe is that a scribble must go over ink that is already there.
  *
- * A pass is one way of the zigzag, so 4 back-and-forths are 8 passes.
+ * A pass is one way of the zigzag, so 2 back-and-forths are 4 passes.
  */
 private object ScribbleLimits {
-    /** One less than 4 back-and-forths. Below, it may be a crossed-out word. */
-    const val MIN_PASSES = 7
-
-    /** Beyond, it is more likely the shading of an area. */
-    const val MAX_PASSES = 24
+    const val MIN_PASSES = 4
 
     /** The median length of the passes. Letters of normal writing are smaller. */
     const val MIN_PASS_MM = 5.0
 
     /** Every pass, compared with the median one. */
-    const val MIN_PASS_RATIO = 0.5
+    const val MIN_PASS_RATIO = 0.4
 
-    /**
-     * How far apart the middles of two passes in a row are, compared with their length. The loops
-     * of "lll" and the legs of "www" are wider, however large or slanted they are written. One pass
-     * out of four may be too: in "mmm", every other one is.
-     */
-    const val MAX_GAP_RATIO = 0.16
-    const val GAP_RANK = 0.75
-
-    /** Across the passes. Below, it is a line drawn several times to make it thicker. */
-    const val MIN_SPREAD_MM = 2.5
-
-    /** The same, compared with the length of the passes. Below, it is a thick underline. */
-    const val MIN_SPREAD_RATIO = 0.1
-
-    /** The length of the passes, compared with that of the whole stroke. */
-    const val MIN_STRAIGHTNESS = 0.8
-
-    /** The mean time of a pass. Careful hatching is slower. */
-    const val MAX_PASS_MS = 200.0
+    /** The length of the passes, compared with that of the whole stroke. Below, it is a circle. */
+    const val MIN_STRAIGHTNESS = 0.7
 
     /** Points closer than this to the last one say more about the hand than about the stroke. */
     const val STEP_MM = 0.5
@@ -63,11 +42,19 @@ private object ScribbleLimits {
     /** So many passes in a row over one stroke. The edge of a shape being filled gets 1 or 2. */
     const val MIN_PASSES_OVER_STROKE = 3
 
-    /** Or so many in a row over any ink, for example small letters. */
-    const val MIN_PASSES_OVER_INK = 5
+    /** Or so many over any ink, for example small letters, if they are half of the passes. */
+    const val MIN_PASSES_OVER_INK = 3
 
     /** A stroke up to twice this width is a line: a pass must cross it, not only touch it. */
     const val LINE_HALF_WIDTH_MM = 0.5
+
+    /**
+     * Shading that is already on the page: at least so many passes, and so close to one another
+     * compared with their length.
+     */
+    const val SHADING_MIN_PASSES = 7
+    const val SHADING_MAX_GAP_RATIO = 0.16
+    const val SHADING_GAP_RANK = 0.75
 }
 
 /** What [ScribbleLimits] are compared with. */
@@ -82,22 +69,20 @@ class ScribbleMeasures(
     val passMs: Double,
     val scribble: Scribble,
 ) {
-    /** A tight zigzag, however large, long or slow. Shading is one too. */
-    val isZigzag: Boolean
-        get() =
-            passes >= ScribbleLimits.MIN_PASSES &&
-                shortestPassRatio >= ScribbleLimits.MIN_PASS_RATIO &&
-                gapRatio <= ScribbleLimits.MAX_GAP_RATIO &&
-                straightness >= ScribbleLimits.MIN_STRAIGHTNESS
-
     val isScribble: Boolean
         get() =
-            isZigzag &&
-                passes <= ScribbleLimits.MAX_PASSES &&
+            passes >= ScribbleLimits.MIN_PASSES &&
                 medianPassMm >= ScribbleLimits.MIN_PASS_MM &&
-                spreadMm >= ScribbleLimits.MIN_SPREAD_MM &&
-                spreadMm >= ScribbleLimits.MIN_SPREAD_RATIO * medianPassMm &&
-                passMs <= ScribbleLimits.MAX_PASS_MS
+                shortestPassRatio >= ScribbleLimits.MIN_PASS_RATIO &&
+                straightness >= ScribbleLimits.MIN_STRAIGHTNESS
+
+    /** A tight zigzag, however large. A scribble can be one too. */
+    val isShading: Boolean
+        get() =
+            passes >= ScribbleLimits.SHADING_MIN_PASSES &&
+                shortestPassRatio >= ScribbleLimits.MIN_PASS_RATIO &&
+                gapRatio <= ScribbleLimits.SHADING_MAX_GAP_RATIO &&
+                straightness >= ScribbleLimits.MIN_STRAIGHTNESS
 
     override fun toString(): String =
         "passes=$passes length=%.1f shortest=%.2f gap=%.2f spread=%.1f straight=%.2f ms=%.0f"
@@ -105,9 +90,10 @@ class ScribbleMeasures(
 }
 
 /**
- * A finished stroke that is a tight zigzag, in any direction, or null if it is not. It only looks
- * at the points on the page, in millimeters: the zoom changes nothing. Takes one walk or two along
- * the points.
+ * A finished stroke that goes back and forth, in any direction, or null if it does not. Large
+ * letters in one stroke do too: [Scribble.isOver] tells them from a scribble. It only looks at the
+ * points on the page, in millimeters: the zoom changes nothing. Takes one walk or two along the
+ * points.
  */
 fun findScribble(points: StrokePoints): Scribble? =
     measureScribble(points)?.takeIf { it.isScribble }?.scribble
@@ -143,7 +129,7 @@ fun measureScribble(points: StrokePoints): ScribbleMeasures? {
         passes = passes,
         medianPassMm = median,
         shortestPassRatio = lengths.min() / median,
-        gapRatio = gaps[(ScribbleLimits.GAP_RANK * gaps.lastIndex).toInt()] / median,
+        gapRatio = gaps[(ScribbleLimits.SHADING_GAP_RANK * gaps.lastIndex).toInt()] / median,
         spreadMm = middles.max() - middles.min(),
         straightness = lengths.sum() / path.lengthMm,
         passMs = (path.t(turns[last + 1]) - path.t(turns[first])) / passes.toDouble(),
@@ -164,7 +150,7 @@ class Scribble(private val passes: List<PassLine>) {
         val isOverInk = BooleanArray(passes.size)
         for (stroke in strokes) {
             // A second layer of shading goes over the first one, and must not erase it.
-            if (measureScribble(stroke.points)?.isZigzag == true) continue
+            if (measureScribble(stroke.points)?.isShading == true) continue
             val halfWidth = stroke.width / MICROMETERS_PER_MM.toDouble() / 2
             val reach = maxOf(0.0, halfWidth - ScribbleLimits.LINE_HALF_WIDTH_MM)
             var inRow = 0
@@ -178,11 +164,8 @@ class Scribble(private val passes: List<PassLine>) {
                 }
             }
         }
-        var inRow = 0
-        return isOverInk.any {
-            inRow = if (it) inRow + 1 else 0
-            inRow >= ScribbleLimits.MIN_PASSES_OVER_INK
-        }
+        val over = isOverInk.count { it }
+        return over >= ScribbleLimits.MIN_PASSES_OVER_INK && 2 * over >= passes.size
     }
 }
 

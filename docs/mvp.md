@@ -109,8 +109,8 @@ Anything not listed here is out of v1; ask before adding it.
 - Pinch with two fingers to **zoom from 50% to 400%**; writing works at any zoom level.
 - **Undo**: two-finger double tap. **Redo**: three-finger double tap. Undo / redo buttons in the
   toolbar too.
-- **Scribble to erase**: a tight zigzag (about 4 back-and-forths) deletes itself and every stroke
-  it touches. On by default; can be turned off in the settings. Undo restores everything.
+- **Scribble to erase**: a zigzag of at least 2 back-and-forths, tight or not, over ink deletes
+  itself and every stroke it touches. On by default; can be turned off in the settings. Undo restores everything.
 
 ### Stylus buttons
 - Main button = **eraser**, second button = **lasso**.
