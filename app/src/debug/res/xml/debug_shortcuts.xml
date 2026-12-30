@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="test_notebook"
+        android:shortcutLongLabel="@string/test_notebook_title"
+        android:shortcutShortLabel="@string/test_notebook_shortcut">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.anvret.androidnotes.debug.TestNotebookActivity"
+            android:targetPackage="com.anvret.androidnotes" />
+    </shortcut>
+</shortcuts>
