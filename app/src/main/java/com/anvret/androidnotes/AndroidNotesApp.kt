@@ -20,7 +20,7 @@ class AndroidNotesApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this)
+        container = AppContainer(this, scope)
         scope.launch {
             try {
                 container.deviceIdStore.get()

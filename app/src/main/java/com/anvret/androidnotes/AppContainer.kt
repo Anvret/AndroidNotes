@@ -11,6 +11,7 @@ import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
+import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.SettingsRepository
@@ -26,9 +27,13 @@ import com.anvret.androidnotes.ink.WebpThumbnailPainter
 import com.anvret.androidnotes.ui.theme.appColorsFor
 import com.anvret.androidnotes.ui.theme.pageColors
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
 
-/** Builds the objects shared by the whole app. The [AndroidNotesApp] owns the only instance. */
-class AppContainer(context: Context) {
+/**
+ * Builds the objects shared by the whole app. The [AndroidNotesApp] owns the only instance, and the
+ * [scope] of the work that goes on after a screen is closed.
+ */
+class AppContainer(context: Context, scope: CoroutineScope) {
     private val database =
         Room.databaseBuilder(context, NotesDatabase::class.java, "notes.db").build()
 
@@ -69,4 +74,6 @@ class AppContainer(context: Context) {
             strokeRepository,
             thumbnailsDirectory = File(context.cacheDir, "thumbnails"),
         )
+
+    val openNotebooks = OpenNotebooks(notebookRepository, scope)
 }
