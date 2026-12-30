@@ -40,9 +40,9 @@ class RulerLayer(
     private val handleHeight = resources.getDimension(R.dimen.toolbar_grip_mark_height)
 
     private var colors: RulerColors? = null
-    private val bodyPaint = Paint()
+    private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint =
-        Paint().apply {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = lineWidth
         }
