@@ -30,7 +30,11 @@ import kotlinx.coroutines.flow.Flow
 
 /** The home screen: the notebooks, and the dialogs to create and rename them. */
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel, onOpenNotebook: (UUID) -> Unit) {
+fun LibraryScreen(
+    viewModel: LibraryViewModel,
+    onOpenNotebook: (UUID) -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var creating by rememberSaveable { mutableStateOf(false) }
     var renamingId by rememberSaveable { mutableStateOf<UUID?>(null) }
@@ -39,6 +43,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenNotebook: (UUID) -> Unit) {
         uiState = uiState,
         thumbnail = { viewModel.thumbnail(it.id) },
         onNew = { creating = true },
+        onOpenSettings = onOpenSettings,
         onRetry = viewModel::load,
         onErrorShown = viewModel::onErrorShown,
         onOpen = { onOpenNotebook(it.id) },
@@ -48,6 +53,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, onOpenNotebook: (UUID) -> Unit) {
 
     if (creating) {
         CreateNotebookDialog(
+            settings = uiState.settings,
             onDismiss = { creating = false },
             onCreate = { title, format, orientation, background ->
                 creating = false
@@ -74,6 +80,7 @@ internal fun LibraryContent(
     uiState: LibraryUiState,
     thumbnail: (Notebook) -> Flow<ByteArray?>,
     onNew: () -> Unit,
+    onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
     onErrorShown: () -> Unit,
     onOpen: (Notebook) -> Unit,
@@ -98,7 +105,7 @@ internal fun LibraryContent(
                 .padding(innerPadding)
                 .padding(horizontal = dimensionResource(R.dimen.spacing_40)),
         ) {
-            LibraryHeader(onNew = onNew)
+            LibraryHeader(onNew = onNew, onOpenSettings = onOpenSettings)
             when {
                 uiState.loadFailed -> LoadError(onRetry)
                 // Loading takes an instant: showing nothing avoids a flash.

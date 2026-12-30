@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ui.library
 
 import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeNotebookRepository
+import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeThumbnailRepository
 import com.anvret.androidnotes.ink.testPages
 import com.anvret.androidnotes.model.PageBackground
@@ -24,7 +25,10 @@ class LibraryViewModelTest {
     @get:Rule val mainDispatcher = MainDispatcherRule()
 
     private val repository = FakeNotebookRepository()
-    private val viewModel by lazy { LibraryViewModel(repository, FakeThumbnailRepository()) }
+    private val settingsRepository = FakeSettingsRepository()
+    private val viewModel by lazy {
+        LibraryViewModel(repository, settingsRepository, FakeThumbnailRepository())
+    }
 
     private val state
         get() = viewModel.uiState.value
@@ -115,6 +119,25 @@ class LibraryViewModelTest {
 
         assertFalse(state.loadFailed)
         assertEquals(emptyList<String>(), titles)
+    }
+
+    @Test
+    fun `the defaults of new notebooks follow the settings`() = runTest {
+        assertEquals(PageFormat.A4, state.settings.defaultFormat)
+
+        settingsRepository.update { it.copy(defaultFormat = PageFormat.A5) }
+
+        assertEquals(PageFormat.A5, state.settings.defaultFormat)
+    }
+
+    @Test
+    fun `settings that cannot be read do not block the library`() {
+        settingsRepository.failure = IOException("unreadable")
+
+        create("Maths")
+
+        assertEquals(listOf("Maths"), titles)
+        assertNull(state.error)
     }
 
     @Test

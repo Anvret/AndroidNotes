@@ -10,6 +10,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -266,6 +267,44 @@ class JournalStrokeRepositoryTest {
 
         assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
         assertEquals(PageStrokes(strokes(1..1)), reload(other))
+    }
+
+    @Test
+    fun `a page has ink from the first edit, even if it is not on disk or is deleted since`() =
+        runTest {
+            val deleted = stroke(0).withDeletedAt(2_000, now = 2_000)
+            val fullDisk =
+                object : FileLayer by DiskFileLayer {
+                    override fun append(file: File, offset: Long, bytes: ByteArray) =
+                        throw IOException("No space left on device")
+                }
+            val waiting = repository(fullDisk)
+            assertFalse(waiting.hasInk(PAGE))
+            waiting.save(PAGE, StrokeEdit(added = listOf(deleted)))
+            assertTrue(waiting.hasInk(PAGE))
+            assertFalse(repository().hasInk(PAGE))
+
+            val saved = repository()
+            saved.save(PAGE, StrokeEdit(added = listOf(deleted)))
+            runCurrent()
+            assertTrue(journalFile.exists())
+            assertTrue(repository().hasInk(PAGE))
+            saved.compact(PAGE)
+            runCurrent()
+            assertFalse(journalFile.exists())
+            assertTrue(repository().hasInk(PAGE))
+        }
+
+    @Test
+    fun `the strokes of a new page are on disk at once and can be edited`() = runTest {
+        val repository = repository()
+
+        repository.saveNewPage(PAGE, strokes(0..1))
+        assertEquals(PageStrokes(strokes(0..1)), reload())
+
+        repository.save(PAGE, add(2))
+        runCurrent()
+        assertEquals(PageStrokes(strokes(0..2)), reload())
     }
 
     @Test

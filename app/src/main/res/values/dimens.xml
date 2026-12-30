@@ -47,7 +47,20 @@
     <dimen name="page_shadow_offset">2dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
 
+    <!-- Toolbar of the notebook. -->
+    <dimen name="toolbar_height">56dp</dimen>
+    <dimen name="toolbar_separator_height">30dp</dimen>
+    <dimen name="toolbar_grip_width">28dp</dimen>
+    <dimen name="toolbar_grip_mark_width">4dp</dimen>
+    <dimen name="toolbar_grip_mark_height">20dp</dimen>
+    <dimen name="tool_button_width">48dp</dimen>
+    <dimen name="tool_button_height">44dp</dimen>
+
     <!-- Shared. -->
     <dimen name="border_width">1dp</dimen>
     <dimen name="border_width_selected">2dp</dimen>
+
+    <!-- Settings. -->
+    <dimen name="settings_width">720dp</dimen>
+    <dimen name="settings_row_height">64dp</dimen>
 </resources>

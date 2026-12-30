@@ -5,12 +5,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
+import com.anvret.androidnotes.data.DataStoreSettingsRepository
+import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.RoomNotebookRepository
+import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
@@ -31,12 +35,17 @@ class AppContainer(context: Context) {
 
     val deviceIdStore = DeviceIdStore(preferences)
 
-    val notebookRepository: NotebookRepository =
-        RoomNotebookRepository(database.notebookDao(), deviceIdStore)
+    val settingsRepository: SettingsRepository = DataStoreSettingsRepository(preferences)
+
+    val toolbarRepository: ToolbarRepository = DataStoreToolbarRepository(preferences)
 
     /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
     val strokeRepository: StrokeRepository =
         JournalStrokeRepository(File(context.filesDir, "notebooks"))
+
+    /** One instance for the whole app: it runs the page actions one at a time. */
+    val notebookRepository: NotebookRepository =
+        RoomNotebookRepository(database.notebookDao(), deviceIdStore, strokeRepository)
 
     /** One instance for the whole app: it draws one thumbnail at a time. */
     val thumbnailRepository: ThumbnailRepository =

@@ -3,7 +3,9 @@ package com.anvret.androidnotes.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
@@ -32,6 +34,8 @@ data class LibraryUiState(
     val loadFailed: Boolean = false,
     /** The last action that failed, until [LibraryViewModel.onErrorShown]. */
     val error: LibraryError? = null,
+    /** The page defaults of a new notebook come from here. */
+    val settings: AppSettings = AppSettings(),
 )
 
 enum class LibraryError {
@@ -42,6 +46,7 @@ enum class LibraryError {
 
 class LibraryViewModel(
     private val repository: NotebookRepository,
+    private val settingsRepository: SettingsRepository,
     private val thumbnailRepository: ThumbnailRepository,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(LibraryUiState())
@@ -51,6 +56,7 @@ class LibraryViewModel(
 
     init {
         load()
+        followSettings()
     }
 
     /** Reads the notebooks and follows their changes. Called again to retry after a failure. */
@@ -64,6 +70,18 @@ class LibraryViewModel(
                 }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true) }
+            }
+        }
+    }
+
+    private fun followSettings() {
+        viewModelScope.launch {
+            try {
+                settingsRepository.settings.collect { settings ->
+                    _uiState.update { it.copy(settings = settings) }
+                }
+            } catch (_: IOException) {
+                // A notebook can still be created, from the standard defaults.
             }
         }
     }

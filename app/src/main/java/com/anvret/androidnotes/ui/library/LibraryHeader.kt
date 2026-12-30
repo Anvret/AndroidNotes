@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,13 +24,14 @@ import com.anvret.androidnotes.R
 import com.anvret.androidnotes.ui.theme.prominentButton
 
 @Composable
-internal fun LibraryHeader(onNew: () -> Unit) {
+internal fun LibraryHeader(onNew: () -> Unit, onOpenSettings: () -> Unit) {
     Column {
+        SettingsButton(onClick = onOpenSettings, modifier = Modifier.align(Alignment.End))
         Row(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(
-                        top = dimensionResource(R.dimen.spacing_24),
+                        top = dimensionResource(R.dimen.spacing_14),
                         bottom = dimensionResource(R.dimen.spacing_20),
                     ),
             verticalAlignment = Alignment.CenterVertically,
@@ -41,6 +44,23 @@ internal fun LibraryHeader(onNew: () -> Unit) {
             NewButton(onClick = onNew)
         }
         HorizontalDivider()
+    }
+}
+
+/** The offset lines the icon up with the edge of the content, as the touch area is wider. */
+@Composable
+private fun SettingsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    IconButton(
+        onClick = onClick,
+        modifier =
+            modifier
+                .padding(top = dimensionResource(R.dimen.spacing_8))
+                .offset(x = dimensionResource(R.dimen.spacing_12)),
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_settings),
+            contentDescription = stringResource(R.string.settings_title),
+        )
     }
 }
 

@@ -98,6 +98,23 @@ internal class PageStore(
         maxJournalLength = MAX_JOURNAL_LENGTH
     }
 
+    /**
+     * Tells whether the page has a file.
+     *
+     * @throws IOException if that is not known
+     */
+    fun hasInk(): Boolean = files.read(journalFile) != null || files.read(pageFile) != null
+
+    /**
+     * Writes the page file of a page that has no file yet.
+     *
+     * @throws IOException if it is not on disk
+     */
+    fun create(strokes: List<Stroke>) {
+        check(!hasInk()) { "Page $pageId already has ink" }
+        writeAtomically(pageFile, encodePageFile(pageId, strokes))
+    }
+
     private fun openJournal(): Long {
         val content = readFiles()
         content.readOnly?.let { throw PageReadOnlyException(it) }
