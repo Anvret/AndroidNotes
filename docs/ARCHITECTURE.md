@@ -166,7 +166,13 @@ needs the owner's OK.
 `ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
 
 **PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
-`FileProvider`. No library.
+`FileProvider`. No library. A setting chooses how a stroke becomes a path:
+
+- **Exact outline** (default): the filled outline of the stroke as `androidx.ink` shapes it, from
+  `ink-geometry`.
+- **Simple line**: a line through its points with a constant width, as in the thumbnails.
+
+In both, the highlighter is transparent and under pen ink.
 
 ## Screens and navigation
 

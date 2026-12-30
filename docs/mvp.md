@@ -146,6 +146,7 @@ Anything not listed here is out of v1; ask before adding it.
 - Scribble to erase: on / off.
 - Theme: light / dark / system.
 - Default format and background for new notebooks.
+- PDF export strokes: exact outline (default) / simple line.
 
 ## Saving and export
 
@@ -153,6 +154,8 @@ Anything not listed here is out of v1; ask before adding it.
   nothing is lost if the app is killed.
 - **PDF export** of the whole notebook or of the current page, backgrounds included, in light
   colors. Shared through the Android share sheet (Drive, mail...).
+- Strokes are exported as vector paths: their exact outline, or a simple line of constant width
+  (setting).
 
 ## Success criteria
 
