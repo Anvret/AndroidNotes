@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,6 +17,16 @@ class ToolSettingsTest {
             assertTrue(brush.favoriteColors.all { it ushr 24 == 0xFF })
             assertTrue(brush.favoriteWidths.all { it in range })
         }
+    }
+
+    @Test
+    fun `every percentage the slider can show survives being saved`() {
+        for (percent in BrushSettings.OPACITY_PERCENTS) {
+            val opacity = BrushSettings.opacityOf(percent)
+            assertTrue(opacity in 1 until Stroke.MAX_OPACITY)
+            assertEquals(percent, BrushSettings.percentOf(opacity))
+        }
+        assertNull("always opaque", BrushSettings.defaultFor(StrokeTool.PEN).opacity)
     }
 
     @Test

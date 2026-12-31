@@ -84,6 +84,23 @@ class PageRendererTest {
     }
 
     @Test
+    fun aHighlighterHasItsOpacity() {
+        val bitmap =
+            draw(
+                testStroke(
+                    75 to 25,
+                    75 to 75,
+                    color = Color.YELLOW,
+                    tool = StrokeTool.HIGHLIGHTER,
+                    opacity = 51,
+                ),
+            )
+
+        // A fifth of yellow, on white paper.
+        assertEquals(204f, Color.blue(bitmap.getPixel(750, 400)).toFloat(), 1f)
+    }
+
+    @Test
     fun aDeletedStrokeIsNotDrawn() {
         val stroke = testStroke(50 to 50, 100 to 50, color = Color.RED)
 

@@ -15,7 +15,7 @@ class StrokeOutlineRenderer : PdfStrokeRenderer {
 
     override fun draw(canvas: Canvas, stroke: Stroke) {
         if (stroke.points.size == 0) return
-        paint.color = drawnColor(stroke.tool, stroke.color)
+        paint.color = stroke.drawnColor()
         canvas.drawPath(stroke.toInkStroke().shape.toPath(), paint)
     }
 }

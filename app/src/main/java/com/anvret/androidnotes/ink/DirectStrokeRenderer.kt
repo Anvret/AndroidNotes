@@ -14,7 +14,7 @@ class DirectStrokeRenderer {
 
     /** Draws on a canvas already scaled to page units (mm). */
     fun draw(canvas: Canvas, shape: StrokeShape, theme: PageTheme) {
-        paint.color = drawnColor(shape.stroke.tool, shape.stroke.color, theme)
+        paint.color = shape.stroke.drawnColor(theme)
         canvas.drawPath(shape.outline, paint)
     }
 }

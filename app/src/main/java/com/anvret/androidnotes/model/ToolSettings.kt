@@ -1,5 +1,7 @@
 package com.anvret.androidnotes.model
 
+import kotlin.math.roundToInt
+
 /** The settings of every tool, kept between sessions. The default values are those of the owner. */
 data class ToolSettings(
     val pen: BrushSettings = BrushSettings.defaultFor(StrokeTool.PEN),
@@ -25,7 +27,7 @@ data class ToolSettings(
 
 /**
  * What a tool draws with, and its favorites. Colors are opaque ARGB: the transparency of the
- * highlighter is part of its look, not a setting. Widths are in micrometers.
+ * highlighter is apart, in [opacity], the same for all its colors. Widths are in micrometers.
  *
  * There are always as many favorites as the largest number the settings allow, even when fewer are
  * shown, so that a smaller number loses none.
@@ -37,6 +39,11 @@ data class BrushSettings(
     val width: Int,
     val favoriteColors: List<Int>,
     val favoriteWidths: List<Int>,
+    /**
+     * Saved in every new stroke. From 0 to [Stroke.MAX_OPACITY], or null for the pen, which is
+     * always opaque.
+     */
+    val opacity: Int? = null,
 ) {
     /** Replaces a favorite, and draws with it. */
     fun withFavoriteColor(index: Int, color: Int): BrushSettings =
@@ -61,7 +68,9 @@ data class BrushSettings(
         fun defaultFor(tool: StrokeTool): BrushSettings =
             when (tool) {
                 StrokeTool.PEN -> of(PEN_COLORS, PEN_WIDTHS)
-                StrokeTool.HIGHLIGHTER -> of(HIGHLIGHTER_COLORS, HIGHLIGHTER_WIDTHS)
+                StrokeTool.HIGHLIGHTER ->
+                    of(HIGHLIGHTER_COLORS, HIGHLIGHTER_WIDTHS)
+                        .copy(opacity = opacityOf(DEFAULT_OPACITY_PERCENT))
             }
 
         /** The widths the user can choose. */
@@ -70,6 +79,21 @@ data class BrushSettings(
                 StrokeTool.PEN -> 100..5_000
                 StrokeTool.HIGHLIGHTER -> 1_000..25_000
             }
+
+        /**
+         * The opacities of the highlighter the user can choose, in percent. Lighter, it is lost on
+         * the paper; stronger, it hides the pen until it is dry.
+         */
+        val OPACITY_PERCENTS = 30..80
+
+        /** That of the strokes without an opacity. */
+        private const val DEFAULT_OPACITY_PERCENT = 50
+
+        /** The opacity of a stroke for a percentage. */
+        fun opacityOf(percent: Int): Int = (percent * Stroke.MAX_OPACITY / 100f).roundToInt()
+
+        /** The nearest percentage: [opacityOf] gives the same opacity back from a whole one. */
+        fun percentOf(opacity: Int): Int = (opacity * 100f / Stroke.MAX_OPACITY).roundToInt()
 
         private fun of(colors: List<Long>, widths: List<Int>) =
             BrushSettings(

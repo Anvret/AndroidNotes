@@ -159,6 +159,27 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
     }
 
     @Test
+    fun aHighlighterHasItsOpacityEvenWhereItCrossesItself() {
+        val highlighter =
+            testStroke(
+                40 to 50,
+                80 to 50,
+                80 to 80,
+                60 to 80,
+                60 to 30,
+                color = Color.BLUE,
+                widthMm = 5,
+                tool = StrokeTool.HIGHLIGHTER,
+                opacity = 51,
+            )
+
+        val bitmap = draw(highlighter)
+
+        assertColor(Color.rgb(204, 204, 255), bitmap, 52f, 50f)
+        assertColor(Color.rgb(204, 204, 255), bitmap, 60f, 50f)
+    }
+
+    @Test
     fun aDeletedStrokeIsNotDrawn() {
         val stroke = testStroke(50 to 50, 100 to 50, color = Color.RED)
 

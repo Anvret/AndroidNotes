@@ -48,6 +48,33 @@ class InkPainterTest {
     }
 
     @Test
+    fun everyPictureHasTheOpacityOfTheStroke() {
+        val stroke =
+            testStroke(
+                10 to 10,
+                40 to 10,
+                color = Color.BLUE,
+                widthMm = 5,
+                tool = StrokeTool.HIGHLIGHTER,
+                opacity = 60,
+            )
+        val request = Picture<Bitmap>(MmBox(0f, 0f, 148f, 210f)).request(pageInk(stroke))
+        val change = Similarity().apply { setScale(1.5, 10.0, 10.0) }
+        for (theme in PageTheme.entries) {
+            val alphas =
+                listOf(
+                    checkNotNull(tile(pageInk(stroke), theme)).getPixel(250, 100),
+                    checkNotNull(InkPainter().paintPreview(request, theme)).getPixel(37, 15),
+                    checkNotNull(live(change, keepsWidths = true, stroke, theme))
+                        .getPixel(250, 100),
+                    inkBrush(stroke.tool, stroke.color, stroke.width, stroke.opacity, theme)
+                        .colorIntArgb,
+                )
+            for (color in alphas) assertEquals(60f, Color.alpha(color).toFloat(), 2f)
+        }
+    }
+
+    @Test
     fun aTileWithoutInkHasNoBitmap() {
         assertNull(tile(testStroke(100 to 100, 120 to 100, color = Color.RED)))
         val deleted = testStroke(10 to 10, 40 to 10, color = Color.RED).withDeletedAt(1, now = 1)
@@ -128,7 +155,7 @@ class InkPainterTest {
                 val stroke =
                     testStroke(10 to 10, 30 to 10, color = Color.BLACK, widthMm = 4, tool = tool)
                 val dark = live(change, keepsWidths, stroke, PageTheme.DARK)
-                val expected = drawnColor(tool, Color.BLACK, PageTheme.DARK)
+                val expected = drawnColor(tool, Color.BLACK, null, PageTheme.DARK)
                 val pixel = checkNotNull(dark).getPixel(250, 100)
                 // Transparency loses a bit of precision.
                 assertEquals("$tool", Color.red(expected).toFloat(), Color.red(pixel).toFloat(), 3f)
@@ -171,7 +198,7 @@ class InkPainterTest {
     fun aDarkStrokeHasTheColorOfTheWetOneAndTheRealOneStays() {
         val shape = StrokeShape(testStroke(10 to 10, 40 to 10, color = Color.BLACK))
 
-        val wet = inkBrush(StrokeTool.PEN, Color.BLACK, 2_000, PageTheme.DARK)
+        val wet = inkBrush(StrokeTool.PEN, Color.BLACK, 2_000, null, PageTheme.DARK)
         assertEquals(wet.colorIntArgb, shape.ink(PageTheme.DARK).brush.colorIntArgb)
         assertEquals(Color.BLACK, shape.ink.brush.colorIntArgb)
         assertSame("nothing to measure again", shape.ink.shape, shape.ink(PageTheme.DARK).shape)

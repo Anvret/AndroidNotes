@@ -18,7 +18,7 @@ const val BRUSH_VERSION = 1
 
 const val MICROMETERS_PER_MM = 1000f
 
-/** Half transparent. The color of a stroke is opaque: this belongs to the tool. */
+/** Half transparent: the look of version 1 for the strokes that have no opacity of their own. */
 private const val HIGHLIGHTER_ALPHA = 0x80
 
 /** How far the outline may be from the perfect one: about 0.1 px at 100% zoom. */
@@ -33,28 +33,41 @@ private const val MIN_WIDTH_MM = 0.01f
 private const val UNIT_LENGTH_CM = 0.1f
 
 /**
- * The color to draw with a [tool], transparency included.
+ * The color to draw with a [tool], transparency included. The only place that decides it, for
+ * everything that shows a stroke.
  *
  * @param color the real one
+ * @param opacity that of the stroke, or null for the one of its look. The pen is always opaque
  */
-fun drawnColor(tool: StrokeTool, color: Int, theme: PageTheme = PageTheme.LIGHT): Int {
+fun drawnColor(
+    tool: StrokeTool,
+    color: Int,
+    opacity: Int?,
+    theme: PageTheme = PageTheme.LIGHT,
+): Int {
     val shown = theme.shown(tool, color)
     return when (tool) {
         StrokeTool.PEN -> shown
-        StrokeTool.HIGHLIGHTER -> (shown and 0xFFFFFF) or (HIGHLIGHTER_ALPHA shl 24)
+        StrokeTool.HIGHLIGHTER -> (shown and 0xFFFFFF) or ((opacity ?: HIGHLIGHTER_ALPHA) shl 24)
     }
 }
+
+/** The color to draw this stroke with, transparency included. */
+fun Stroke.drawnColor(theme: PageTheme = PageTheme.LIGHT): Int =
+    drawnColor(tool, color, opacity, theme)
 
 /**
  * The brush of ink for a stroke. Wet and dry strokes both come here, so they look the same.
  *
  * @param color the real one
  * @param width in micrometers
+ * @param opacity see [drawnColor]
  */
 fun inkBrush(
     tool: StrokeTool,
     color: Int,
     width: Int,
+    opacity: Int?,
     theme: PageTheme = PageTheme.LIGHT,
 ): Brush =
     Brush.createWithColorIntArgb(
@@ -64,7 +77,7 @@ fun inkBrush(
             StrokeTool.HIGHLIGHTER ->
                 StockBrushes.highlighter(SelfOverlap.DISCARD, StockBrushes.HighlighterVersion.V1)
         },
-        drawnColor(tool, color, theme),
+        drawnColor(tool, color, opacity, theme),
         size = (width / MICROMETERS_PER_MM).coerceAtLeast(MIN_WIDTH_MM),
         epsilon = EPSILON_MM,
     )
@@ -115,5 +128,5 @@ fun Stroke.toInkStroke(theme: PageTheme = PageTheme.LIGHT): androidx.ink.strokes
         if (!isRepeated) inputs.addPoint(points.x(index), points.y(index), t)
         lastT = t
     }
-    return androidx.ink.strokes.Stroke(inkBrush(tool, color, width, theme), inputs)
+    return androidx.ink.strokes.Stroke(inkBrush(tool, color, width, opacity, theme), inputs)
 }

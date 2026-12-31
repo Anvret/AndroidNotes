@@ -239,6 +239,7 @@ class NotebookInk(
         color: Int,
         width: Int,
         points: StrokePoints,
+        opacity: Int? = null,
     ): PageStroke? {
         val page = target.page
         // A page action may have unloaded the page while the pen was down.
@@ -259,6 +260,7 @@ class NotebookInk(
                 color = color,
                 width = width,
                 points = points,
+                opacity = opacity,
             )
         wetIds += stroke.id
         if (ink == null) return addDraft(page, stroke)

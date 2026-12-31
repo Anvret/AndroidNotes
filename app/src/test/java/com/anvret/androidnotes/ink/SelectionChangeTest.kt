@@ -348,6 +348,36 @@ class SelectionChangeTest {
     }
 
     @Test
+    fun `every change keeps the opacity of each stroke, and those without one get none`() {
+        val changes =
+            listOf<() -> Unit>(
+                { drag(null, 5f, 5f) },
+                { drag(SelectionHandle.BOTTOM_RIGHT, 20f, 20f) },
+                {
+                    session.toolSettings = ToolSettings(lassoScalesWidths = false)
+                    drag(SelectionHandle.BOTTOM_RIGHT, 20f, 20f)
+                },
+                { turn(45.0) },
+                { selection.recolor(RED) },
+            )
+        val highlighter = StrokeTool.HIGHLIGHTER
+        val light = write(60 to 100, 100 to 130, tool = highlighter, opacity = 60)
+        val old = write(60 to 110, 100 to 140, tool = highlighter)
+        fun opacities() = selected().strokes.map { it.stroke.opacity }
+        for (change in changes) {
+            select(light, old)
+            change()
+            assertTrue(selected().strokes.none { it.stroke.id == light.id })
+            assertEquals(listOf(60, null), opacities())
+            undo()
+        }
+        select(light, old)
+        selection.copy()
+        assertTrue(selection.paste(page, 100f, 200f))
+        assertEquals(listOf(60, null), opacities())
+    }
+
+    @Test
     fun `an interrupted change saves nothing`() {
         val stroke = write(60 to 100, 100 to 130)
         select(stroke)
@@ -672,6 +702,7 @@ class SelectionChangeTest {
         width: Int = 500,
         tool: StrokeTool = StrokeTool.PEN,
         on: Page = page,
+        opacity: Int? = null,
     ): Stroke {
         val target = checkNotNull(session.ink.target(on))
         val ink =
@@ -680,7 +711,8 @@ class SelectionChangeTest {
                 IntArray(points.size) { points[it].second * 1_000 },
                 IntArray(points.size) { it * 8 },
             )
-        val stroke = checkNotNull(session.ink.addWetStroke(target, tool, BLACK, width, ink))
+        val stroke =
+            checkNotNull(session.ink.addWetStroke(target, tool, BLACK, width, ink, opacity))
         session.ink.dry(setOf(stroke.stroke.id))
         return stroke.stroke
     }

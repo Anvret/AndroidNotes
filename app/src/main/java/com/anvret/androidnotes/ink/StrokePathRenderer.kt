@@ -27,7 +27,7 @@ class StrokePathRenderer {
     fun draw(canvas: Canvas, stroke: Stroke, theme: PageTheme = PageTheme.LIGHT) {
         val points = stroke.points
         if (points.size == 0) return
-        paint.color = drawnColor(stroke.tool, stroke.color, theme)
+        paint.color = stroke.drawnColor(theme)
         val width = stroke.width / MICROMETERS_PER_MM
         val startX = points.x(0) / MICROMETERS_PER_MM
         val startY = points.y(0) / MICROMETERS_PER_MM

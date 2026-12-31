@@ -228,7 +228,10 @@ hand-over    → the stroke is not wet any more → dry stroke
   held, even for one point, is never a scribble. The eraser and the lasso ignore the ruler, whether
   they come from the toolbar or from a button. The frame of the selection, its handles and the circle
   of the eraser are drawn over the ruler.
-- **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
+- **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry. Every new stroke
+  saves the opacity chosen in the options of the tool (30 to 80%, 50% by default); a stroke without
+  one is drawn at 50% (128 of 255), the look of `brushVersion` 1. `drawnColor` is the only place that
+  turns it into a color, for wet and dry ink, thumbnails and the PDF. The pen ignores it.
 - **Dark mode**: one function, `PageTheme.shown`, maps a real color to its displayed color, for wet
   and dry strokes, backgrounds, thumbnails and the favorites of the toolbar. It inverts the
   lightness and keeps the hue: black shows as white, white as a dark gray, so that a page stands out
@@ -426,7 +429,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   in each direction), so that it is valid in any window. It is saved when a drag ends.
 - `ToolSettingsRepository` keeps the brush of the pen and of the highlighter, their favorites, and
   the options of the eraser and the lasso. Six favorites are always stored, whatever the number
-  shown. Colors are opaque: the transparency of the highlighter belongs to its look.
+  shown. Colors are opaque: the opacity of the highlighter is a setting apart, the same for all its
+  colors.
 - The ViewModel puts these settings in `EditorSession.toolSettings` too, where the ink reads them
   without going through `uiState`.
 - A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
@@ -468,7 +472,7 @@ export starts, chooses how a stroke becomes a path:
   (`StrokePathRenderer`). A stroke that stays in place is a filled disc, so that it does not depend
   on how PDF code and viewers treat a line without length.
 
-In both, the highlighter is transparent and under pen ink.
+In both, the highlighter has the opacity of each stroke and is under pen ink.
 
 - **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
   has no hole and, transparent, gets no darker.

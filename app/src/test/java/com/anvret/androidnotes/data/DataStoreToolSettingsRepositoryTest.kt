@@ -43,7 +43,8 @@ class DataStoreToolSettingsRepositoryTest {
                     it.withFavoriteColor(5, 0xFF123456.toInt()).withFavoriteWidth(0, 450)
                 }
                 .withBrush(StrokeTool.HIGHLIGHTER) {
-                    it.withFavoriteWidth(5, 9_990).copy(color = 0xFF654321.toInt(), width = 4_000)
+                    it.withFavoriteWidth(5, 9_990)
+                        .copy(color = 0xFF654321.toInt(), width = 4_000, opacity = 77)
                 }
 
         launchApp { store -> DataStoreToolSettingsRepository(store).update { changed } }
@@ -61,6 +62,10 @@ class DataStoreToolSettingsRepositoryTest {
                 it[intPreferencesKey("penFavoriteColor1")] = 0x00123456
                 it[intPreferencesKey("penWidth")] = 1_000_000
                 it[stringPreferencesKey("highlighterFavoriteWidth3")] = "wide"
+                // Invisible.
+                it[intPreferencesKey("highlighterOpacity")] = 0
+                // The pen is always opaque.
+                it[intPreferencesKey("penOpacity")] = 100
                 it[stringPreferencesKey("eraserHighlighterOnly")] = "maybe"
                 it[intPreferencesKey("eraserSize")] = -1
                 it[stringPreferencesKey("lassoMode")] = "MAGIC"
