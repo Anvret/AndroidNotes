@@ -350,7 +350,7 @@ class StylusWriter(
         recordHistory(event, index)
         record(event, index)
         fillRealInputs(first)
-        predict(pointerId)
+        predict(pointerId, event.getX(index), event.getY(index))
         wetView?.addToStroke(realInputs, strokeId, predictedInputs)
     }
 
@@ -452,9 +452,10 @@ class StylusWriter(
         }
     }
 
-    /** Only shown, never recorded. */
-    private fun predict(pointerId: Int) {
+    /** Only shown, never recorded. Goes on from the last real point, at [fromXPx], [fromYPx]. */
+    private fun predict(pointerId: Int, fromXPx: Float, fromYPx: Float) {
         predictedInputs.clear()
+        val share = recorder.predictionShare()
         val prediction = predictor.predict() ?: return
         rulerGuide.mark()
         try {
@@ -475,7 +476,10 @@ class StylusWriter(
                     if (isLast) prediction.getY(index)
                     else prediction.getHistoricalY(index, position)
                 if (t <= lastT || !xPx.isFinite() || !yPx.isFinite()) continue
-                rulerGuide.move(xPx, yPx)
+                rulerGuide.move(
+                    fromXPx + (xPx - fromXPx) * share,
+                    fromYPx + (yPx - fromYPx) * share,
+                )
                 predictedInputs.addPoint(
                     recorder.pageX(rulerGuide.xPx),
                     recorder.pageY(rulerGuide.yPx),

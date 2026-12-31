@@ -87,6 +87,8 @@ class StrokeRecorder(initialCapacity: Int = INITIAL_CAPACITY) {
 
     fun t(index: Int): Int = ts[index]
 
+    fun pressure(index: Int): Float = pressures[index]
+
     /** Whether the stroke is only a tap: at most [timeMs] long, in a box smaller than [slopPx]. */
     fun isTap(slopPx: Float, timeMs: Int): Boolean =
         size == 0 || (ts[size - 1] <= timeMs && extentPx() < slopPx)
