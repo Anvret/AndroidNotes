@@ -135,6 +135,7 @@ class ImageGeometryTest {
         val images =
             listOf(image, image(1), image(2).copy(isLocked = true), image(3).copy(deletedAt = 5))
         assertEquals(image(1), images.imageAt(100f, 150f, 0f))
+        assertEquals(images[2], images.imageAt(100f, 150f, 0f, withLocked = true))
         assertNull(images.imageAt(10f, 10f, 0f))
     }
 

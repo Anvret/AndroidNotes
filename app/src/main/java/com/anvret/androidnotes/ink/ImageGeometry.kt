@@ -172,10 +172,15 @@ fun PageImage.contains(xMm: Float, yMm: Float, minSide: Float = 0f): Boolean {
 
 /**
  * The image a finger touches there, or null: the topmost one, or else one so small that the finger
- * can only land near it. A locked image ignores touches.
+ * can only land near it. A locked image ignores touches, except [withLocked], to unlock it.
  */
-fun List<PageImage>.imageAt(xMm: Float, yMm: Float, minSide: Float): PageImage? {
-    val touchable = filter { it.deletedAt == null && !it.isLocked }
+fun List<PageImage>.imageAt(
+    xMm: Float,
+    yMm: Float,
+    minSide: Float,
+    withLocked: Boolean = false,
+): PageImage? {
+    val touchable = filter { it.deletedAt == null && (withLocked || !it.isLocked) }
     return touchable.findLast { it.contains(xMm, yMm) }
         ?: touchable.findLast { it.contains(xMm, yMm, minSide) }
 }
