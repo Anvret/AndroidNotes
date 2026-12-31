@@ -54,14 +54,17 @@ class PageCodecTest {
 
     @Test
     fun `files that are not a valid page are unreadable`() {
-        val valid = PageFile.ADAPTER.decode(encodePageFile(PAGE.id, listOf(stroke(0))))
+        val payload = payload(encodePageFile(PAGE.id, listOf(stroke(0))))
+        val valid = PageFile.ADAPTER.decode(payload)
         fun withStroke(change: StrokeMessage.() -> StrokeMessage) =
-            valid.copy(strokes = valid.strokes.map(change)).encode()
+            withFooter(valid.copy(strokes = valid.strokes.map(change)).encode())
         val invalid =
             mapOf(
                 "empty" to ByteArray(0),
-                "not protobuf" to ByteArray(50) { 0xFF.toByte() },
-                "cut" to valid.encode().copyOf(valid.encode().size - 3),
+                "only a CRC" to withFooter(ByteArray(0)),
+                "no CRC" to payload,
+                "not protobuf" to withFooter(ByteArray(50) { 0xFF.toByte() }),
+                "cut protobuf" to withFooter(payload.copyOf(payload.size - 3)),
                 "other page" to encodePageFile(UUID(1, 1), emptyList()),
                 "bad id" to withStroke { copy(id = ByteString.of(1, 2)) },
                 "bad order key" to withStroke { copy(order_key = "") },
@@ -69,29 +72,68 @@ class PageCodecTest {
                 "missing y" to withStroke { copy(y = IntArray(0)) },
             )
 
-        for ((name, bytes) in invalid) {
-            val error =
-                assertThrows(name, PageReadOnlyException::class.java) {
-                    decodePageFile(bytes, PAGE.id)
-                }
-            assertEquals(name, ReadOnlyReason.UNREADABLE, error.reason)
+        for ((name, bytes) in invalid) assertUnreadable(name, bytes)
+    }
+
+    @Test
+    fun `any flipped bit makes a page file unreadable`() {
+        val valid = sample("page.pb")
+
+        for (bit in 0 until valid.size * Byte.SIZE_BITS) {
+            assertUnreadable("bit $bit", flipBit(valid, bit))
         }
     }
 
     @Test
-    fun `a damaged byte never crashes the reading of a page file`() {
+    fun `a page file cut anywhere is unreadable`() {
         val valid = sample("page.pb")
+
+        for (size in valid.indices) assertUnreadable("$size bytes", valid.copyOf(size))
+    }
+
+    @Test
+    fun `a newer page file is recognized, unless it is damaged`() {
+        val payload = payload(encodePageFile(PAGE.id, listOf(stroke(0))))
+        // Field 100, which this version does not know.
+        val newer =
+            withFooter(
+                PageFile.ADAPTER.decode(payload)
+                    .copy(schema_version = SCHEMA_VERSION + 1)
+                    .encode() + byteArrayOf(0xA0.toByte(), 0x06, 0x01),
+            )
+
+        val error =
+            assertThrows(PageReadOnlyException::class.java) { decodePageFile(newer, PAGE.id) }
+        assertEquals(ReadOnlyReason.NEWER_VERSION, error.reason)
+        assertUnreadable("damaged", flipBit(newer, bit = 100))
+    }
+
+    @Test
+    fun `wrong values never crash the reading of a page file`() {
+        val valid = payload(sample("page.pb"))
 
         for (position in valid.indices) {
             for (value in Byte.MIN_VALUE..Byte.MAX_VALUE) {
                 val damaged = valid.copyOf().also { it[position] = value.toByte() }
-                // The page file has no checksum: some changes still give a valid page.
+                // The CRC matches, as if the app had written these values.
                 try {
-                    decodePageFile(damaged, PAGE.id)
+                    decodePageFile(withFooter(damaged), PAGE.id)
                 } catch (_: PageReadOnlyException) {}
             }
         }
     }
+
+    private fun assertUnreadable(name: String, bytes: ByteArray) {
+        val error =
+            assertThrows(name, PageReadOnlyException::class.java) { decodePageFile(bytes, PAGE.id) }
+        assertEquals(name, ReadOnlyReason.UNREADABLE, error.reason)
+    }
+
+    private fun flipBit(bytes: ByteArray, bit: Int): ByteArray =
+        bytes.copyOf().also { it[bit / 8] = (it[bit / 8].toInt() xor (1 shl bit % 8)).toByte() }
+
+    /** The protobuf bytes of a page file, without the CRC32 that follows them. */
+    private fun payload(pageFile: ByteArray) = pageFile.copyOf(pageFile.size - 4)
 
     private fun sample(name: String): ByteArray =
         checkNotNull(javaClass.getResourceAsStream("/page-v1/$name")).use { it.readBytes() }

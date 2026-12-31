@@ -191,16 +191,34 @@ class JournalStrokeRepositoryTest {
 
     @Test
     fun `an unreadable page file is read-only and never overwritten`() = runTest {
-        assertNeverOverwritten(byteArrayOf(1, 2, 3), ReadOnlyReason.UNREADABLE)
+        val valid = encodePageFile(PAGE.id, strokes(0..1))
+        val flippedBit = valid.copyOf().also { it[30] = (it[30].toInt() xor 1).toByte() }
+        for (bytes in listOf(ByteArray(0), valid.copyOf(valid.size - 1), flippedBit)) {
+            directory.deleteRecursively()
+            assertNeverOverwritten(bytes, ReadOnlyReason.UNREADABLE)
+        }
+    }
+
+    @Test
+    fun `a page file damaged after it was read is not overwritten by a compaction`() = runTest {
+        val repository = repository()
+        repository.saveNewPage(PAGE, strokes(0..1))
+        repository.load(PAGE)
+        val damaged = pageFile.readBytes().also { it[30]++ }
+        pageFile.writeBytes(damaged)
+
+        repository.save(PAGE, add(2))
+        repository.compact(PAGE)
+        runCurrent()
+
+        assertArrayEquals(damaged, pageFile.readBytes())
+        assertEquals(PageStrokes(strokes(2..2), ReadOnlyReason.UNREADABLE), reload())
     }
 
     @Test
     fun `a page file from a newer version is read-only and never overwritten`() = runTest {
-        val newer = PageFile.ADAPTER.decode(encodePageFile(PAGE.id, strokes(0..1)))
-        assertNeverOverwritten(
-            newer.copy(schema_version = SCHEMA_VERSION + 1).encode(),
-            ReadOnlyReason.NEWER_VERSION,
-        )
+        val newer = PageFile(schema_version = SCHEMA_VERSION + 1).encode()
+        assertNeverOverwritten(withFooter(newer), ReadOnlyReason.NEWER_VERSION)
     }
 
     @Test
@@ -402,6 +420,8 @@ class JournalStrokeRepositoryTest {
         val repository = repository()
 
         assertEquals(PageStrokes(strokes(2..2), reason), repository.load(PAGE))
+        // An empty page at the end of a notebook is removed: this one must not look empty.
+        assertTrue(repository.hasInk(PAGE))
         // Alone first: a compaction does not start after an edit that cannot be written.
         repository.compact(PAGE)
         runCurrent()

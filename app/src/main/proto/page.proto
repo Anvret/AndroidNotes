@@ -6,7 +6,7 @@ package com.anvret.androidnotes.data.proto;
 
 import "wire/extensions.proto";
 
-// The whole content of <pageId>.pb.
+// The content of <pageId>.pb, followed by its CRC32 (big-endian). That footer never changes.
 message PageFile {
   uint32 schema_version = 1;
   // UUID, 16 bytes, like every ID below.
