@@ -483,6 +483,47 @@ class NotebookInk(
         return checkNotNull(pageInk(pageId)?.find(added.map { it.id }))
     }
 
+    // Scribble
+
+    /**
+     * Deletes the stroke [scribbleId], just finished on [page], with all those it touches: one edit
+     * and one record, apart from those of the stroke itself. So the first undo brings back
+     * everything, the scribble included, and the next one removes the scribble.
+     *
+     * What it touches is searched off the main thread. The history waits: an undo asked meanwhile
+     * undoes the erasure. The scribble stays ordinary ink if it has nothing to erase, or if its
+     * page is still being read: what it covers is not on screen yet.
+     *
+     * @param findTouched on a worker, gives the IDs of the strokes of the page to erase
+     */
+    fun eraseScribble(page: Page, scribbleId: UUID, findTouched: (PageInk) -> Set<UUID>) {
+        // As it is now: strokes written during the search are above the scribble.
+        val covered = pageInk(page.id) ?: return
+        scope.launch {
+            history.perform {
+                val touchedIds = withContext(computing) { findTouched(covered) } - scribbleId
+                deleteTouched(page, scribbleId, touchedIds)
+            }
+        }
+    }
+
+    /** Null if nothing was deleted. */
+    private fun deleteTouched(page: Page, scribbleId: UUID, touchedIds: Set<UUID>): InkEdit? {
+        if (touchedIds.isEmpty()) return null
+        // Unloaded or damaged meanwhile: nothing is deleted that is not on screen.
+        val ink = pageInk(page.id)
+        if (ink == null || ink.readOnly != null) return null
+        // The eraser, or another scribble, may have been there meanwhile. Even if nothing else is
+        // left, the scribble has done its work and goes away.
+        val ids = touchedIds + scribbleId
+        val deleted = ink.strokes.map { it.stroke }.filter { it.deletedAt == null && it.id in ids }
+        if (deleted.isEmpty()) return null
+        val time = now()
+        val changes = deleted.map { DeletionChange(it.withDeletedAt(time, time)) }
+        save(page, StrokeEdit(deletionChanges = changes))
+        return InkEdit(page, deleted = deleted.map { it.id })
+    }
+
     // Undo and redo
 
     /** See the other [apply]. */

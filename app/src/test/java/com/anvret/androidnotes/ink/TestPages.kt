@@ -10,6 +10,7 @@ import com.anvret.androidnotes.model.PageOrientation
 import java.awt.geom.Line2D
 import java.awt.geom.Path2D
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
@@ -40,6 +41,7 @@ val TEST_DEVICE_ID: UUID = UUID.randomUUID()
 fun testSession(
     strokes: StrokeRepository = FakeStrokeRepository(emptySet()),
     now: () -> Long = { 1_000 },
+    computing: CoroutineDispatcher = Dispatchers.Unconfined,
 ): EditorSession {
     val history = EditHistory()
     val ink =
@@ -49,7 +51,7 @@ fun testSession(
             history,
             deviceId = { TEST_DEVICE_ID },
             now = now,
-            computing = Dispatchers.Unconfined,
+            computing = computing,
         )
     return EditorSession(ink, history)
 }

@@ -172,6 +172,21 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `scribbling to erase follows its setting, on by default`() {
+        assertEquals(true, viewModel.session.scribbleToErase)
+        val shown = state
+        settings.saved.value = AppSettings(scribbleToErase = false)
+        assertEquals(false, viewModel.session.scribbleToErase)
+        assertEquals("nothing to recompose", shown, state)
+    }
+
+    @Test
+    fun `scribbling never erases when its setting cannot be read`() {
+        settings.failure = IOException("broken")
+        assertEquals(false, viewModel.session.scribbleToErase)
+    }
+
+    @Test
     fun `a change of the tools is saved, shown and given to the ink`() {
         val change = { all: ToolSettings ->
             all.withBrush(StrokeTool.HIGHLIGHTER) { it.withFavoriteWidth(1, 6_000) }
