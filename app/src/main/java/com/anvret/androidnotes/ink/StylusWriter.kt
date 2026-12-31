@@ -139,6 +139,8 @@ class StylusWriter(
      * with it.
      */
     fun finishGestures() {
+        // What is saved used the press of a button, a move given up did not.
+        val isGivenUp = lasso.isActive
         eraser.stop()
         lasso.cancel()
         if (strokes.writingKey != null) {
@@ -150,7 +152,7 @@ class StylusWriter(
             forgetPrediction()
         }
         strokes.liftPen()
-        followEnd(isInterrupted = true)
+        followEnd(isInterrupted = isGivenUp)
     }
 
     /** Draws what follows the stylus, over the pages. */
