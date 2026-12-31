@@ -1,6 +1,8 @@
 package com.anvret.androidnotes.ink
 
+import android.graphics.Path
 import androidx.ink.geometry.PartitionedMesh
+import androidx.ink.geometry.outlinesToPath
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
 
@@ -67,6 +69,15 @@ class StrokeShape(val stroke: Stroke) {
             PageTheme.DARK -> darkInk
         }
 
+    /** The outline of [ink] as a path, in mm. Must not be changed: it is shared. */
+    val outline: Path by lazy { ink.shape.toPath() }
+
+    /** Computes what drawing it needs, before and in its tile. Better off the main thread. */
+    fun prepare(theme: PageTheme) {
+        ink(theme)
+        outline
+    }
+
     /**
      * The outline to measure, the same in both themes. Like [ink], better computed off the main
      * thread, before its use.
@@ -75,6 +86,18 @@ class StrokeShape(val stroke: Stroke) {
         // Otherwise the first measure pays for it, and two threads could do it at once.
         ink.shape.apply { initializeSpatialIndex() }
     }
+}
+
+/**
+ * One path for the whole stroke, so that a transparent stroke crossing itself does not get darker.
+ * Ink fills its outlines with the same rule: where a stroke crosses itself its outline turns twice
+ * in the same direction, which "even-odd" would leave empty.
+ */
+fun PartitionedMesh.toPath(): Path {
+    val path = Path()
+    for (group in 0 until getRenderGroupCount()) path.addPath(outlinesToPath(group))
+    path.fillType = Path.FillType.WINDING
+    return path
 }
 
 private fun boundsOf(stroke: Stroke): MmBox {
