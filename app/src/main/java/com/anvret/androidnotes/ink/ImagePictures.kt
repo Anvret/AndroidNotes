@@ -9,8 +9,8 @@ import kotlinx.coroutines.launch
 /** For the tiles on screen. Above this, the largest images are shown less sharp. */
 private const val MAX_SHOWN_TILE_BYTES = 64L * 1024 * 1024
 
-/** With the tiles kept in case they come back on screen. */
-private const val MAX_TILE_BYTES = 96L * 1024 * 1024
+/** With the tiles around the screen, and those kept in case they come back. */
+private const val MAX_TILE_BYTES = 80L * 1024 * 1024
 
 /** For the small pictures. Those on screen are always kept. */
 private const val MAX_BASE_BYTES = 48L * 1024 * 1024
@@ -34,10 +34,31 @@ interface ImageLoader<B : Any> {
     suspend fun loadTile(hash: AssetHash, region: PixelRegion, sample: Int): B?
 }
 
-/** An image on screen: what shows of it, and the width of the whole image in screen pixels. */
-class ShownImage(val hash: AssetHash, val part: ImageCrop, val widthPx: Float) {
+/**
+ * An image on screen: the [part] on screen, and the width of the whole image in screen pixels.
+ *
+ * @param crop what can show of it, once scrolled
+ */
+class ShownImage(
+    val hash: AssetHash,
+    val part: ImageCrop,
+    val widthPx: Float,
+    val crop: ImageCrop = ImageCrop.WHOLE,
+) {
     /** Set by [ImagePictures.request]. */
     internal var sample = 1
+}
+
+/** Where [ImagePictures.draw] draws an image. */
+interface ImageTarget<B : Any> {
+    /** The small picture, for the whole image. */
+    fun drawBase(image: B)
+
+    /** A [region] of an image of [width] x [height] pixels. */
+    fun drawTile(image: B, region: PixelRegion, width: Int, height: Int)
+
+    /** Runs [draw], which draws nothing in the [holes], regions of the same image. */
+    fun drawAround(holes: List<PixelRegion>, width: Int, height: Int, draw: () -> Unit)
 }
 
 /**
@@ -84,6 +105,16 @@ class ImagePictures<B : Any>(
                 for (column in size.columnsIn(part)) action(tile(column, row))
             }
         }
+
+        /** The tiles that show the part of [image] on screen and one more on each side. */
+        inline fun forEachAround(image: ShownImage, action: (Tile<B>) -> Unit) {
+            val rows = around(size.rowsIn(image.part), size.rowsIn(image.crop))
+            val columns = around(size.columnsIn(image.part), size.columnsIn(image.crop))
+            for (row in rows) for (column in columns) action(tile(column, row))
+        }
+
+        fun around(shown: IntRange, all: IntRange) =
+            maxOf(shown.first - 1, all.first)..minOf(shown.last + 1, all.last)
 
         fun isReady(part: ImageCrop): Boolean {
             forEach(part) { if (it.image == null) return false }
@@ -164,6 +195,25 @@ class ImagePictures<B : Any>(
                 }
             }
         }
+        requestAhead(known)
+    }
+
+    /** The tiles around the screen, as far as the memory allows: a scroll finds them ready. */
+    private fun requestAhead(images: List<ShownImage>) {
+        var room = maxTileBytes
+        for (asset in assets.values) for (level in asset.levels) for (tile in level.known()) {
+            if (tile.lastFrame == frame) room -= tile.bytes
+        }
+        for (image in images) {
+            assets.getValue(image.hash).level(image.sample)?.forEachAround(image) {
+                if (it.lastFrame == frame || it.bytes > room) return@forEachAround
+                room -= it.bytes
+                it.lastFrame = frame
+                if (it.image == null && it.job == null && !it.isFailed) {
+                    loadTile(image.hash, image.sample, it)
+                }
+            }
+        }
     }
 
     private fun loadTile(hash: AssetHash, sample: Int, tile: Tile<B>) {
@@ -181,39 +231,46 @@ class ImagePictures<B : Any>(
     fun isMissing(hash: AssetHash): Boolean = assets[hash]?.isMissing == true
 
     /**
-     * Gives what to draw for an image, from the bottom to the top, with its place in the image:
-     * [drawBase] for the whole of it, [drawTile] for a part of an image of this width and height.
-     * The tiles of another zoom stay until all the new ones are there. Under a transparent image,
-     * nothing else shows. Nothing at all until the small picture is loaded.
+     * Draws an image. Where a tile is not ready yet, the tiles of another zoom show if they cover
+     * the screen, else the small picture. Nothing at all until this one is loaded.
      */
-    fun draw(
-        image: ShownImage,
-        drawBase: (B) -> Unit,
-        drawTile: (B, PixelRegion, width: Int, height: Int) -> Unit,
-    ) {
+    fun draw(image: ShownImage, target: ImageTarget<B>) {
         val asset = assets[image.hash] ?: return
         val base = asset.base ?: return
         val wanted = asset.level(image.sample)
-        val ready =
-            if (wanted == null || wanted.isReady(image.part)) wanted
-            else asset.levels.filter { it.isReady(image.part) }.minByOrNull { it.size.sample }
-        if (base.isOpaque || ready == null) drawBase(base.image)
-        if (ready != null) drawTiles(ready, image.part, base, drawTile)
-        if (wanted != null && wanted !== ready && base.isOpaque) {
-            drawTiles(wanted, image.part, base, drawTile)
+        if (wanted == null) {
+            target.drawBase(base.image)
+            return
         }
+        if (!wanted.isReady(image.part)) {
+            val other =
+                asset.levels.filter { it.isReady(image.part) }.minByOrNull { it.size.sample }
+            val drawUnder = {
+                if (other == null) target.drawBase(base.image)
+                else drawTiles(other, image.part, base, target)
+            }
+            if (base.isOpaque) {
+                drawUnder()
+            } else {
+                // Seen through the tiles, it would make them darker.
+                val holes = ArrayList<PixelRegion>()
+                wanted.forEach(image.part) { if (it.image != null) holes += it.region }
+                target.drawAround(holes, base.width, base.height, drawUnder)
+            }
+        }
+        drawTiles(wanted, image.part, base, target)
     }
 
     private fun drawTiles(
         level: Level<B>,
         part: ImageCrop,
         base: BasePicture<B>,
-        drawTile: (B, PixelRegion, width: Int, height: Int) -> Unit,
+        target: ImageTarget<B>,
     ) =
         level.forEach(part) { tile ->
             val image = tile.image ?: return@forEach
             tile.lastFrame = frame
-            drawTile(image, tile.region, base.width, base.height)
+            target.drawTile(image, tile.region, base.width, base.height)
         }
 
     /** Gives up what is no longer needed, and gives its memory back. */

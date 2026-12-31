@@ -206,8 +206,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   draws no ink again. `ImagePictures` (plain Kotlin) keeps the decoded pixels: for each image a small
   picture of 512 px at most, and tiles of what is on screen at the resolution of the zoom, decoded by
   their own two threads with `BitmapRegionDecoder`. The tiles on screen take 64 MB at most (the largest
-  images are shown less sharp beyond that), 96 MB with those kept, and the small pictures 48 MB. The
-  last complete picture stays until the new one is ready. A missing asset shows a gray frame with a
+  images are shown less sharp beyond that), 80 MB with those loaded ahead or kept, and the small
+  pictures 48 MB. Where a tile is not ready, the tiles of the last zoom or the small picture show. A missing asset shows a gray frame with a
   cross. Its file is looked for again when its page is loaded again.
 - **Images on any canvas**: `ImageRenderer` places, turns and cuts them, for the screen, the
   thumbnails and the PDF. They keep their real colors in dark mode.

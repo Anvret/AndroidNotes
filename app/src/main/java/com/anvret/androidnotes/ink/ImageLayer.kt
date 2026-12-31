@@ -72,7 +72,7 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
             val image = if (saved.id == selected?.image?.id) selected.shown else saved
             val part = image.partIn(area) ?: return@mapNotNull null
             val widthPx = image.width / MICROMETERS_PER_MM * pixelsPerMm
-            Shown(image, ShownImage(image.assetHash, part, widthPx))
+            Shown(image, ShownImage(image.assetHash, part, widthPx, image.crop))
         }
     }
 
@@ -97,22 +97,7 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
                 renderer.drawMissing(canvas, width, height)
                 return@inPlace
             }
-            pictures.draw(
-                shown.picture,
-                drawBase = { renderer.drawPart(canvas, it, 0f, 0f, width, height) },
-                drawTile = { tile, region, imageWidth, imageHeight ->
-                    val scaleX = width / imageWidth
-                    val scaleY = height / imageHeight
-                    renderer.drawPart(
-                        canvas,
-                        tile,
-                        region.left * scaleX,
-                        region.top * scaleY,
-                        region.right * scaleX,
-                        region.bottom * scaleY,
-                    )
-                },
-            )
+            pictures.draw(shown.picture, CanvasTarget(canvas, renderer, width, height))
         }
 
     fun endFrame() = pictures.endFrame()
@@ -122,6 +107,51 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
         scope.coroutineContext.cancelChildren()
         shownByPage.clear()
         pictures.release()
+    }
+}
+
+/** Draws an image of [widthMm] x [heightMm] with its corner at the origin of [canvas]. */
+private class CanvasTarget(
+    private val canvas: Canvas,
+    private val renderer: ImageRenderer,
+    private val widthMm: Float,
+    private val heightMm: Float,
+) : ImageTarget<Bitmap> {
+    override fun drawBase(image: Bitmap) =
+        renderer.drawPart(canvas, image, 0f, 0f, widthMm, heightMm)
+
+    override fun drawTile(image: Bitmap, region: PixelRegion, width: Int, height: Int) {
+        val scaleX = widthMm / width
+        val scaleY = heightMm / height
+        renderer.drawPart(
+            canvas,
+            image,
+            region.left * scaleX,
+            region.top * scaleY,
+            region.right * scaleX,
+            region.bottom * scaleY,
+        )
+    }
+
+    override fun drawAround(
+        holes: List<PixelRegion>,
+        width: Int,
+        height: Int,
+        draw: () -> Unit,
+    ) {
+        val scaleX = widthMm / width
+        val scaleY = heightMm / height
+        canvas.save()
+        for (hole in holes) {
+            canvas.clipOutRect(
+                hole.left * scaleX,
+                hole.top * scaleY,
+                hole.right * scaleX,
+                hole.bottom * scaleY,
+            )
+        }
+        draw()
+        canvas.restore()
     }
 }
 

@@ -18,8 +18,11 @@ private const val MAX_WHOLE_SIDE_PX = 4096
 
 private const val BYTES_PER_PIXEL = 4L
 
-/** At least this many pixels of the image for one of the screen, in each direction. */
-private const val MIN_DENSITY = 0.75f
+/**
+ * At least this many pixels of the image for one of the screen, in each direction. So never twice
+ * as many or more: up to 1.8 in all, that the graphics memory must hold.
+ */
+private const val MIN_DENSITY = 2 / 3f
 
 /** A part of an image, in its own pixels. */
 data class PixelRegion(val left: Int, val top: Int, val right: Int, val bottom: Int)
@@ -60,13 +63,19 @@ class ImageLevel(val width: Int, val height: Int, val sample: Int) {
     fun bytes(region: PixelRegion): Long =
         BYTES_PER_PIXEL * sampled(region.right - region.left) * sampled(region.bottom - region.top)
 
-    /** The memory of all the tiles that show this [part]. */
-    fun bytes(part: ImageCrop): Long {
-        var bytes = 0L
-        for (row in rowsIn(part)) for (column in columnsIn(part)) bytes +=
-            bytes(region(column, row))
-        return bytes
+    /**
+     * The most memory that the tiles of a [part] of this size take, wherever it is in the image: a
+     * scroll must not change the sharpness.
+     */
+    fun mostBytes(part: ImageCrop): Long {
+        val shownColumns = mostTiles((part.right - part.left) * width, columns)
+        val shownRows = mostTiles((part.bottom - part.top) * height, rows)
+        val whole = bytes(PixelRegion(0, 0, width, height))
+        return minOf(whole, shownColumns * shownRows * bytes(PixelRegion(0, 0, side, side)))
     }
+
+    private fun mostTiles(length: Float, count: Int): Long =
+        minOf(count, ceil(length / side).toInt() + 1).toLong()
 
     private fun sampled(length: Int) = (length + sample - 1) / sample
 }
@@ -110,4 +119,4 @@ fun planSamples(needs: List<ImageNeed>, maxBytes: Long): IntArray {
 
 private fun tileBytes(need: ImageNeed, sample: Int): Long =
     if (sample >= sampleToFit(need.width, need.height, BASE_SIDE_PX)) 0
-    else ImageLevel(need.width, need.height, sample).bytes(need.part)
+    else ImageLevel(need.width, need.height, sample).mostBytes(need.part)

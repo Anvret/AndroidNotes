@@ -47,8 +47,9 @@ class ImagePicturesTest {
         loader.gate = CompletableDeferred()
         assertEquals(listOf("base"), frameOf(shown(part, 4_000f)))
         loader.gate!!.complete(Unit)
-        assertEquals(listOf("base", "1:0,0"), frameOf(shown(part, 4_000f)))
-        assertEquals("only what shows", listOf("base", "1:0,0"), loader.loaded)
+        assertEquals(listOf("1:0,0"), frameOf(shown(part, 4_000f)))
+        assertEquals("then those around", "1:0,0", loader.loaded[1])
+        assertEquals(setOf("1:0,0", "1:1024,0", "1:0,1024", "1:1024,1024"), tiles())
         assertTrue(frames >= 2)
     }
 
@@ -66,24 +67,46 @@ class ImagePicturesTest {
     fun `an old zoom stays until the new one is complete`() {
         val part = ImageCrop(0f, 0f, 0.4f, 0.2f)
         settle(shown(part, 2_000f))
-        assertEquals(listOf("base", "2:0,0"), frameOf(shown(part, 2_000f)))
+        assertEquals(listOf("2:0,0"), frameOf(shown(part, 2_000f)))
         val gate = CompletableDeferred<Unit>()
         loader.gate = gate
-        assertEquals(listOf("base", "2:0,0"), frameOf(shown(part, 4_000f)))
+        assertEquals(listOf("2:0,0"), frameOf(shown(part, 4_000f)))
         gate.complete(Unit)
-        assertEquals(listOf("base", "1:0,0", "1:1024,0"), frameOf(shown(part, 4_000f)))
+        assertEquals(listOf("1:0,0", "1:1024,0"), frameOf(shown(part, 4_000f)))
     }
 
     @Test
-    fun `nothing is under a transparent image`() {
+    fun `under a transparent image, the small picture only shows where a tile is missing`() {
         loader.isOpaque = false
-        val gate = CompletableDeferred<Unit>()
-        loader.gate = gate
-        val part = ImageCrop(0f, 0f, 0.4f, 0.2f)
-        frameOf(shown(part, 4_000f))
-        assertEquals(listOf("base"), frameOf(shown(part, 4_000f)))
-        gate.complete(Unit)
-        assertEquals(listOf("1:0,0", "1:1024,0"), frameOf(shown(part, 4_000f)))
+        settle(shown(ImageCrop(0f, 0f, 0.2f, 0.2f), 4_000f))
+        loader.gate = CompletableDeferred()
+        // One tile further than those loaded around.
+        val part = ImageCrop(0.3f, 0f, 0.6f, 0.2f)
+        assertEquals(
+            listOf("around [1024,0]", "base", "1:1024,0"),
+            frameOf(shown(part, 4_000f)),
+        )
+        loader.gate!!.complete(Unit)
+        assertEquals(listOf("1:1024,0", "1:2048,0"), frameOf(shown(part, 4_000f)))
+    }
+
+    @Test
+    fun `a scroll to the next tile finds it ready`() {
+        settle(shown(ImageCrop(0f, 0f, 0.2f, 0.2f), 4_000f))
+        loader.gate = CompletableDeferred()
+        val next = frameOf(shown(ImageCrop(0.1f, 0f, 0.3f, 0.2f), 4_000f))
+        assertEquals(listOf("1:0,0", "1:1024,0"), next)
+    }
+
+    @Test
+    fun `nothing is loaded ahead out of the crop or of the memory`() {
+        val part = ImageCrop(0f, 0f, 0.2f, 0.2f)
+        settle(shown(part, 4_000f, crop = ImageCrop(0f, 0f, 0.25f, 0.25f)))
+        assertEquals(setOf("1:0,0"), tiles())
+        pictures = newPictures(maxTiles = 9 * MB)
+        loader.loaded.clear()
+        settle(shown(part, 4_000f))
+        assertEquals("two tiles of 4 MB", 2, tiles().size)
     }
 
     @Test
@@ -93,9 +116,9 @@ class ImagePicturesTest {
         settle(shown(part, 4_000f))
         frameOf()
         loader.gate!!.complete(Unit)
-        assertEquals(listOf("base"), loader.loaded)
+        assertEquals(emptySet<String>(), tiles())
         settle(shown(part, 4_000f))
-        assertEquals(listOf("base", "1:0,0"), loader.loaded)
+        assertTrue("1:0,0" in tiles())
     }
 
     @Test
@@ -115,11 +138,12 @@ class ImagePicturesTest {
         // A tile takes 4 MB.
         pictures = newPictures(maxTiles = 9 * MB)
         val parts = List(3) { ImageCrop(it * 0.256f + 0.01f, 0f, it * 0.256f + 0.02f, 0.1f) }
-        for (part in parts) settle(shown(part, 4_000f))
+        // Nothing around them.
+        for (part in parts) settle(shown(part, 4_000f, crop = part))
         loader.loaded.clear()
-        settle(shown(parts[1], 4_000f))
+        settle(shown(parts[1], 4_000f, crop = parts[1]))
         assertEquals("still there", emptyList<String>(), loader.loaded)
-        settle(shown(parts[0], 4_000f))
+        settle(shown(parts[0], 4_000f, crop = parts[0]))
         assertEquals(listOf("1:0,0"), loader.loaded)
     }
 
@@ -145,8 +169,8 @@ class ImagePicturesTest {
     fun `the sample follows the size on screen`() {
         assertEquals(1, sampleToShow(4_000, 40_000f))
         assertEquals(1, sampleToShow(4_000, 4_000f))
-        assertEquals(1, sampleToShow(4_000, 2_700f))
-        assertEquals(2, sampleToShow(4_000, 2_600f))
+        assertEquals(1, sampleToShow(4_000, 3_100f))
+        assertEquals(2, sampleToShow(4_000, 2_900f))
         assertEquals(8, sampleToShow(4_000, 500f))
         assertEquals(8, sampleToFit(4_000, 3_000, 512))
         assertEquals(1, sampleToFit(512, 20, 512))
@@ -163,7 +187,7 @@ class ImagePicturesTest {
         val whole = ImageLevel(2_560, 1_600, 2)
         assertEquals("small enough for one", 1, whole.columns * whole.rows)
         assertEquals(PixelRegion(0, 0, 2_560, 1_600), whole.region(0, 0))
-        assertEquals(1_280 * 800 * 4L, whole.bytes(ImageCrop.WHOLE))
+        assertEquals(1_280 * 800 * 4L, whole.mostBytes(ImageCrop.WHOLE))
         assertEquals("very long", 9, ImageLevel(9_000, 1, 1).columns)
     }
 
@@ -172,9 +196,18 @@ class ImagePicturesTest {
         val need = ImageNeed(4_000, 4_000, ImageCrop.WHOLE, 4_000f)
         assertEquals(listOf(1), planSamples(listOf(need), 64 * MB).toList())
         val samples = planSamples(List(5) { need }, 64 * MB)
-        val bytes = samples.sumOf { ImageLevel(4_000, 4_000, it).bytes(ImageCrop.WHOLE) }
+        val bytes = samples.sumOf { ImageLevel(4_000, 4_000, it).mostBytes(ImageCrop.WHOLE) }
         assertTrue(bytes <= 64 * MB)
         assertEquals("down to the small pictures", listOf(8), planSamples(listOf(need), 0).toList())
+    }
+
+    @Test
+    fun `a scroll does not change the memory that is counted`() {
+        val level = ImageLevel(4_000, 4_000, 1)
+        val inOneTile = ImageCrop(0.01f, 0f, 0.21f, 0.2f)
+        val overTwo = ImageCrop(0.2f, 0f, 0.4f, 0.2f)
+        assertEquals(level.mostBytes(overTwo), level.mostBytes(inOneTile))
+        assertEquals(16 * MB, level.mostBytes(overTwo))
     }
 
     private fun newPictures(maxTiles: Long = 96 * MB, maxBases: Long = 48 * MB) =
@@ -187,8 +220,14 @@ class ImagePicturesTest {
             frames++
         }
 
-    private fun shown(part: ImageCrop, widthPx: Float, hash: AssetHash = this.hash) =
-        ShownImage(hash, part, widthPx)
+    private fun shown(
+        part: ImageCrop,
+        widthPx: Float,
+        hash: AssetHash = this.hash,
+        crop: ImageCrop = ImageCrop.WHOLE,
+    ) = ShownImage(hash, part, widthPx, crop)
+
+    private fun tiles() = loader.loaded.filter { it != "base" }.toSet()
 
     /** The base comes in the first frame, the tiles in the second. */
     private fun settle(image: ShownImage) = repeat(2) { frameOf(image) }
@@ -197,9 +236,27 @@ class ImagePicturesTest {
         val drawn = mutableListOf<String>()
         pictures.beginFrame()
         pictures.request(images.toList())
-        for (image in images) pictures.draw(image, { drawn += it }) { tile, _, _, _ ->
-            drawn += tile
-        }
+        val target =
+            object : ImageTarget<String> {
+                override fun drawBase(image: String) {
+                    drawn += image
+                }
+
+                override fun drawTile(image: String, region: PixelRegion, width: Int, height: Int) {
+                    drawn += image
+                }
+
+                override fun drawAround(
+                    holes: List<PixelRegion>,
+                    width: Int,
+                    height: Int,
+                    draw: () -> Unit,
+                ) {
+                    drawn += "around ${holes.map { "${it.left},${it.top}" }}"
+                    draw()
+                }
+            }
+        for (image in images) pictures.draw(image, target)
         pictures.endFrame()
         return drawn
     }
