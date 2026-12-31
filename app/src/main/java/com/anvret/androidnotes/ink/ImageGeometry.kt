@@ -87,8 +87,8 @@ private fun PageImage.placedAt(
     val offsetX = cropOffsetX(width)
     val offsetY = cropOffsetY(height)
     val radians = rotation.toDouble()
-    val inX = x.coerceIn(EDGE_MARGIN_UM, page.widthMm * MICROMETERS_PER_MM - EDGE_MARGIN_UM)
-    val inY = y.coerceIn(EDGE_MARGIN_UM, page.heightMm * MICROMETERS_PER_MM - EDGE_MARGIN_UM)
+    val inX = insidePage(x, page.widthMm)
+    val inY = insidePage(y, page.heightMm)
     return copy(
         centerX = (inX - turnedX(radians, offsetX, offsetY)).roundToInt(),
         centerY = (inY - turnedY(radians, offsetX, offsetY)).roundToInt(),
@@ -96,6 +96,13 @@ private fun PageImage.placedAt(
         height = height,
         rotation = rotation,
     )
+}
+
+/** The nearest place inside a side of the page. The middle of one too short for the margins. */
+private fun insidePage(place: Double, sideMm: Float): Double {
+    val side = sideMm * MICROMETERS_PER_MM.toDouble()
+    val margin = minOf(EDGE_MARGIN_UM, side / 2)
+    return place.coerceIn(margin, side - margin)
 }
 
 /** This far from where it is, in micrometers, as far as it can go. */

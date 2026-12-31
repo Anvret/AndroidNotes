@@ -43,6 +43,15 @@ class ImageGeometryTest {
     }
 
     @Test
+    fun `an image stays on an imported page that is only a few millimeters wide`() {
+        val strip = PageSize(3f, 297f)
+        val moved = image.movedBy(1e9, 0.0, strip)
+        assertEquals(1_500, moved.centerX)
+        assertEquals(1_500, image.turnedBy(45.0, strip).centerX)
+        image.resizedBy(SelectionHandle.TOP_LEFT, 1e9, 1e9, PageSize(0.01f, 0.01f))
+    }
+
+    @Test
     fun `a resize keeps the proportions and the opposite corner`() {
         val larger = image.resizedBy(SelectionHandle.BOTTOM_RIGHT, 40_000.0, 30_000.0, A4)
         assertEquals(120_000, larger.width)
