@@ -40,30 +40,17 @@ internal fun mergeContents(a: PageContent, b: PageContent) =
     )
 
 /**
- * Two copies of one page. For what the user chose, the newest `updatedAt` wins, with two exceptions
- * that keep ink on screen:
- * - **The paper** (format, orientation, size) can only change before a page receives ink. So a copy
- *   without ink does not change that of a copy with ink, which would then go past the edge. If both
- *   have ink, the larger paper wins.
- * - **The deletion** is cancelled by any ink newer than it. It does not count at all when it was
- *   made on a copy without any ink, like the empty last pages that the app removes: nobody wanted
- *   to delete the ink of the other copy.
+ * Two copies of one page: the newest `updatedAt` wins, and ink newer than the deletion cancels it
+ * (ADR 0007). It does not matter whether a copy had ink: the deletion of an empty page can hide the
+ * ink of the other copy, and a smaller paper can cut it. The ink stays, see [hiddenInk].
  */
 internal fun mergePages(a: PageState, b: PageState): PageState {
     val content = mergeContents(a.content, b.content)
     val newest = maxOf(a.page, b.page, PAGE_ORDER)
-    val papers =
-        when {
-            a.content.isEmpty && !b.content.isEmpty -> listOf(b.page)
-            b.content.isEmpty && !a.content.isEmpty -> listOf(a.page)
-            !a.content.isEmpty -> listOf(a.page, b.page)
-            // Without ink the paper is a choice like the others.
-            else -> listOf(a.page, b.page).filter { it.updatedAt == newest.updatedAt }
-        }
-    val paper = papers.maxWith(PAPER_ORDER)
-    fun deletedAt(copy: PageState) =
-        copy.page.deletedAt.takeIf { !copy.content.isEmpty || content.isEmpty }
-    val deletedAt = mergeDeletions(a.page.updatedAt, deletedAt(a), b.page.updatedAt, deletedAt(b))
+    // Changed at the same time: the larger paper cuts less ink.
+    val paper = maxOf(a.page, b.page, compareBy<Page> { it.updatedAt }.then(PAPER_ORDER))
+    val deletedAt =
+        mergeDeletions(a.page.updatedAt, a.page.deletedAt, b.page.updatedAt, b.page.deletedAt)
     val page =
         newest.copy(
             format = paper.format,
@@ -134,10 +121,6 @@ internal fun PageState.hiddenInk(papers: List<PageSize>): Set<HiddenInk> {
 /** @param x in micrometers, like [y] */
 private fun PageSize.contains(x: Int, y: Int): Boolean =
     x >= 0 && y >= 0 && x <= widthMm * 1_000 && y <= heightMm * 1_000
-
-/** Whether the page never received any ink. Deleted strokes count as ink. */
-internal val PageContent.isEmpty: Boolean
-    get() = strokes.isEmpty() && images.isEmpty()
 
 /** Whether only the deletion of the stroke can differ. */
 internal fun Stroke.hasSameInkAs(other: Stroke): Boolean =

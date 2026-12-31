@@ -84,6 +84,25 @@ class NotebookMergerTest {
                         device.notebook()
                     }
                 assertEquals("case $case", 1, results.toSet().size)
+
+                val merged = results.first()
+                val pages = copies.flatMap { it.pages.values }
+                assertEquals(
+                    expectedDeletedAt(
+                        copies.map { it.row.updatedAt to it.row.deletedAt },
+                        pages.flatMap { it.content.dates },
+                    ),
+                    merged.row.deletedAt,
+                )
+                for ((id, states) in pages.groupBy { it.page.id }) {
+                    assertEquals(
+                        expectedDeletedAt(
+                            states.map { it.page.updatedAt to it.page.deletedAt },
+                            states.flatMap { it.content.dates },
+                        ),
+                        merged.pages.getValue(id).page.deletedAt,
+                    )
+                }
             }
         }
 
@@ -419,6 +438,38 @@ class NotebookMergerTest {
         assertEquals(PageStrokes(listOf(stroke(0), stroke(1))), ink.shown[PAGE.id])
         assertEquals(ink.shown[PAGE.id], device.app.strokes.load(PAGE))
     }
+
+    @Test
+    fun `ink saved without its row is shown too`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
+        val ink = FakeOpenInk()
+        device.app.openNotebooks.open(NOTEBOOK.id, ink)
+        device.dao.beforeUpdatePage = { throw IOException("full") }
+        val moved = PAGE.copy(updatedAt = 9_000)
+
+        val result = device.merge(state(NOTEBOOK, moved to PageContent(listOf(stroke(1)))))
+
+        assertTrue(result.pages[PAGE.id] is PageOutcome.Failed)
+        assertEquals(PageStrokes(listOf(stroke(0), stroke(1))), ink.shown[PAGE.id])
+    }
+
+    @Test
+    fun `the backup of before the removal of an empty page leaves its ink hidden, and tells it`() =
+        runTest {
+            // Monday's backup is restored, the empty last page is removed on Wednesday.
+            val removed = PAGE.copy(updatedAt = 3_000, deletedAt = 3_000)
+            val device = Device()
+            device.put(state(NOTEBOOK, removed to EMPTY))
+
+            // Then Tuesday's backup, with ink on that page.
+            val drawn = stroke(0).copy(createdAt = 2_000, updatedAt = 2_000)
+            val result = device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(drawn))))
+
+            assertEquals(mapOf(PAGE.id to setOf(HiddenInk.ON_DELETED_PAGE)), result.hiddenInk)
+            assertEquals(removed, device.page())
+            assertEquals(listOf(drawn), device.notebook().strokesOf(PAGE))
+        }
 
     @Test
     fun `ink written during the search of the last ink keeps the notebook`() = runTest {
@@ -825,7 +876,7 @@ class NotebookMergerTest {
             dao.notebooks[state.row.id] = state.row.toEntity()
             for ((page, content) in state.pages.values) {
                 dao.pages.value += page.id to page.toEntity()
-                if (!content.isEmpty) {
+                if (content != EMPTY) {
                     app.strokes.saveNewPage(page, content.strokes, content.images)
                 }
             }

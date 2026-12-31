@@ -39,10 +39,8 @@ private const val PURGE_STARTED = 0L
  * done stays done if the app is killed or the disk is full, and a second merge ends in the same
  * state as if the first one had gone to its end. The order of the writes matters:
  * 1. The row of a new notebook, before its folder: the purge of the assets counts on it.
- * 2. For each page, its ink then its row, when the page is new (without its row it does not show)
- *    or ends up deleted. Its row then its ink, when it ends up visible: between both the page would
- *    otherwise be a deleted one with ink, and [mergePages] would believe in its deletion. The paper
- *    always goes first.
+ * 2. For each page, its ink then its row. A page whose row comes first would be empty for a moment,
+ *    and removed as such at the end of the notebook if the app is killed there.
  * 3. The row of the notebook, once the dates of all its ink are known.
  *
  * There must be one instance for the whole app, so that two merges never overlap.
@@ -179,10 +177,7 @@ class RoomNotebookMerger(
             return SavedPage(PageOutcome.NotReadable(it, isHere = true))
         }
         val other = PageState(copy, copyContent.toPageContent())
-        val ink = content.toPageContent()
-        // A page that this device never had says nothing: neither that it was empty here.
-        val local = if (row == null && ink.isEmpty) other else PageState(row ?: copy, ink)
-        val merged = mergePages(local, other)
+        val merged = mergePages(PageState(row ?: copy, content.toPageContent()), other)
         val page = merged.page
         val hashes = merged.content.images.mapTo(LinkedHashSet()) { it.assetHash }
         page.source?.let { hashes += it.hash }
@@ -198,27 +193,23 @@ class RoomNotebookMerger(
                 merged.hiddenInk(papers),
             )
         }
-        // The paper always comes before the ink, which decides who can change it.
-        val paperOnly =
-            row.copy(format = page.format, orientation = page.orientation, size = page.size)
-        val first = if (page.deletedAt == null) page else paperOnly
-        replacePage(row, first)
+        // Before the ink that uses them: the purge must not take them.
         val missing = assets.addAllToPage(page.id, hashes)
-        onInkSaved(strokeRepository.merge(first, copyContent))
+        onInkSaved(strokeRepository.merge(row, copyContent))
         if (row.deletedAt != null || page.deletedAt == null) {
-            replacePage(first, page)
+            replacePage(row, page)
             return SavedPage(PageOutcome.Merged, missing, merged.hiddenInk(papers))
         }
         // On screen the user could be about to write on it: a new stroke would go away with it.
         val isDeleted =
             withContext(main) {
-                openNotebooks.runIfClosed(page.notebookId, visits) { replacePage(first, page) }
+                openNotebooks.runIfClosed(page.notebookId, visits) { replacePage(row, page) }
             }
         if (isDeleted != null) {
             return SavedPage(PageOutcome.Merged, missing, merged.hiddenInk(papers))
         }
         // The page still shows for now.
-        val shown = merged.copy(page = page.copy(deletedAt = null))
+        val shown = merged.copy(page = row)
         return SavedPage(PageOutcome.WaitsForClose, missing, shown.hiddenInk(papers))
     }
 

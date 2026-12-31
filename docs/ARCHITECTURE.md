@@ -388,17 +388,17 @@ order, the grouping and the repetition of the merges never change the result.
   most points is kept, with the newest deletion.
 - **Ink newer than a deletion** (the `updatedAt` of any stroke or image of the page: drawn, erased,
   restored, changed) brings back the page, and its notebook. `updatedAt` of the row stays as it is.
-- **A page deleted while it had no ink** in that copy (an empty last page removed by the app) comes
-  back if the other copy has ink, whatever the dates.
-- **The paper** (format, orientation, size) of a copy without ink never replaces that of a copy with
-  ink. If both have ink, the larger one is kept.
+- **Whether a copy had ink does not matter**: a page deleted while it was empty (an empty last page
+  removed by the app) hides the older ink of the other copy, and the newest paper (format,
+  orientation, size) can cut it. The ink stays in the page file and the result tells it, see
+  `hiddenInk`. Two papers chosen at the same time: the larger one.
 - **Purge**: a purge mark beats everything. Once a purge has started (`deletedAt` = 0), here or in the
   copy, nothing is merged.
 - Two pages can get the same `orderKey`: their ID then gives their order.
 
 **Writes** (`RoomNotebookMerger`), so that the app can be killed at any step and the same merge run
-again: the row of a new notebook; then for each page its ink and its row, in the order explained in
-the class; the row of the notebook last, only if it did not change meanwhile.
+again: the row of a new notebook; then for each page its ink, then its row; the row of the notebook
+last, only if it did not change meanwhile.
 
 - The ink goes through the page writer (`StrokeRepository.merge`), after the edits still waiting: a
   new page file, then the journal is deleted, as in a compaction. Nothing new: nothing is written.

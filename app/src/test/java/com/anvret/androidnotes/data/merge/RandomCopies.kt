@@ -40,6 +40,25 @@ internal val NOTEBOOK =
         deviceId = PAGE.deviceId,
     )
 
+/**
+ * The `deletedAt` that ADR 0007 gives, computed at once from all the copies: that of the newest
+ * row, unless some ink is newer.
+ *
+ * @param rows `updatedAt` and `deletedAt` of each copy
+ * @param inkDates `updatedAt` of every stroke and image
+ */
+internal fun expectedDeletedAt(rows: List<Pair<Long, Long?>>, inkDates: List<Long>): Long? {
+    val newest = rows.maxOf { it.first }
+    val deletions = rows.filter { it.first == newest }.map { it.second }
+    // Changes made at the same time: not deleted first, then the first deletion.
+    if (null in deletions) return null
+    val deletedAt = deletions.minOf { checkNotNull(it) }
+    return deletedAt.takeIf { inkDates.none { it > deletedAt } }
+}
+
+internal val PageContent.dates: List<Long>
+    get() = strokes.map { it.updatedAt } + images.map { it.updatedAt }
+
 /** Any state that a copy can have, clocks that are wrong included. */
 internal class RandomCopies(private val random: Random) {
     private fun time(): Long =

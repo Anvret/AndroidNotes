@@ -129,7 +129,7 @@ sealed interface PageOutcome {
     /** Left as it was: a page with this ID belongs to another notebook. */
     data object InAnotherNotebook : PageOutcome
 
-    /** The ink is merged, but the page is on screen: its deletion waits for the next merge. */
+    /** The ink is merged, but the page is on screen: its deleted row waits for the next merge. */
     data object WaitsForClose : PageOutcome
 
     /** The storage failed. The page keeps what it had, maybe with a part of what is new. */

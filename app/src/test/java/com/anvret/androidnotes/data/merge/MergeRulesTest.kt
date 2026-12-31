@@ -7,7 +7,6 @@ import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
-import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
@@ -36,6 +35,30 @@ class MergeRulesTest {
                 copies.pageState(isDamaged = isDamaged),
                 ::mergePages,
             )
+        }
+    }
+
+    @Test
+    fun `the row of a page is what the ADR says of all its copies`() {
+        val copies = RandomCopies(Random(91))
+        repeat(CASES) {
+            val states = List(3) { copies.pageState() }
+            val rows = states.map { it.page }
+            val merged = states.reduce(::mergePages).page
+            assertEquals(
+                expectedDeletedAt(
+                    rows.map { it.updatedAt to it.deletedAt },
+                    states.flatMap { it.content.dates },
+                ),
+                merged.deletedAt,
+            )
+            val newest = rows.maxOf { it.updatedAt }
+            assertEquals(newest, merged.updatedAt)
+            val papers =
+                rows
+                    .filter { it.updatedAt == newest }
+                    .map { Triple(it.format, it.orientation, it.size) }
+            assertTrue(Triple(merged.format, merged.orientation, merged.size) in papers)
         }
     }
 
@@ -73,7 +96,6 @@ class MergeRulesTest {
                     assertTrue(other.page.updatedAt > one.page.updatedAt)
                     val ink = one.content.lastChangeAt ?: continue
                     assertTrue(checkNotNull(other.page.deletedAt) >= ink)
-                    assertTrue(!other.content.isEmpty)
                 }
             }
         }
@@ -189,29 +211,43 @@ class MergeRulesTest {
     }
 
     @Test
-    fun `the deletion of a page that was empty there does not take the ink of here`() {
+    fun `the deletion of a page that was empty there hides the older ink of here`() {
         // An empty last page, removed by the app when its notebook was left.
         val removed = PAGE.copy(updatedAt = 9_000, deletedAt = 9_000)
         val ink = PageContent(listOf(stroke(0)))
 
-        assertNull(merge(PAGE, ink, removed, PageContent(emptyList())).deletedAt)
-        assertEquals(9_000L, merge(PAGE, ink, removed, ink).deletedAt)
-        val stillEmpty = PageContent(emptyList())
-        assertEquals(9_000L, merge(PAGE, stillEmpty, removed, stillEmpty).deletedAt)
+        assertEquals(removed, merge(PAGE, ink, removed, PageContent(emptyList())))
     }
 
     @Test
-    fun `a new format chosen without ink does not cut the ink of the other copy`() {
-        val smaller =
-            PAGE.withFormat(PageFormat.A5).copy(updatedAt = 9_000, background = PageBackground.GRID)
+    fun `a page deleted in both copies keeps the newest deletion`() {
+        val deletedWithInk = PAGE.copy(updatedAt = 5, deletedAt = 5)
+        val deletedEmpty = PAGE.copy(updatedAt = 9, deletedAt = 9)
+        fun inkFrom(time: Long) = PageContent(listOf(stroke(0).copy(updatedAt = time)))
         val empty = PageContent(emptyList())
 
-        val merged = merge(PAGE, PageContent(listOf(stroke(0))), smaller, empty)
+        assertEquals(9L, merge(deletedWithInk, inkFrom(1), deletedEmpty, empty).deletedAt)
+        assertEquals(
+            "newer than one",
+            9L,
+            merge(deletedWithInk, inkFrom(7), deletedEmpty, empty).deletedAt,
+        )
+        assertNull(
+            "newer than both",
+            merge(deletedWithInk, inkFrom(10), deletedEmpty, empty).deletedAt,
+        )
+        val sameTime = deletedEmpty.copy(deletedAt = 4)
+        assertEquals("the first", 4L, merge(sameTime, empty, deletedEmpty, empty).deletedAt)
+    }
 
-        assertEquals(PAGE.size, merged.size)
-        assertEquals(PageFormat.A4, merged.format)
-        assertEquals(PageBackground.GRID, merged.background)
-        assertEquals(smaller, merge(PAGE, empty, smaller, empty))
+    @Test
+    fun `the newest paper wins, then the larger one`() {
+        val smaller = PAGE.withFormat(PageFormat.A5).copy(updatedAt = 9_000)
+        val ink = PageContent(listOf(stroke(0)))
+
+        assertEquals(smaller, merge(PAGE, ink, smaller, PageContent(emptyList())))
+        val sameTime = smaller.copy(updatedAt = PAGE.updatedAt)
+        assertEquals(PAGE, merge(PAGE, PageContent(emptyList()), sameTime, ink))
     }
 
     @Test
