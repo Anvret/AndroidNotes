@@ -233,8 +233,10 @@ hand-over    → the stroke is not wet any more → dry stroke
   is lifted, then the change is one edit; an interrupted drag gives the image its place back. The math
   is in `ImageGeometry.kt`: the proportions never change, and the center of the visible part stays on
   the page, so that an image can always be brought back. The handles stay on screen.
-- **Crop** (`ImageSelection.crop`, `CropFrame`): the selected image is shown whole, shaded where it is
-  cut off, with a handle on each corner and side. Fingers beside the handles scroll and zoom; there is
+- **Crop** (`ImageSelection.crop`, `CropFrame`): the selected image is shown whole, even beyond its
+  page, shaded where it is cut off, with a handle on each corner and side. The handles stay on screen: a
+  side that is off the screen comes to its handle when it is dragged, and a button brings back the whole
+  image. Fingers beside the handles scroll and zoom; there is
   no tap nor long press. Nothing is saved before it is confirmed, then it is one edit, and what still
   shows does not move (unless its middle is outside the page: it is brought back). The crop is given
   up when the stylus lands, or when the image is changed by an undo, dropped or unloaded.
@@ -242,14 +244,15 @@ hand-over    → the stroke is not wet any more → dry stroke
   under them. The page menu unlocks the only one of the page, or starts `EditorSession.unlocking`
   (`ImageUnlocking`): each is shown over the ink, a tap unlocks the topmost one there, and the other
   gestures still move the pages. It ends when none is left, with a tap beside them, or when the stylus
-  lands. While images are cropped or unlocked, `uiState.imageMode` shows a bar that ends it.
+  lands. While images are cropped or unlocked, `uiState.imageMode` shows a bar that ends it, and an
+  import that ends places its image without selecting it.
 - **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
   leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
   lifted. A fling, a pinch or a zoom never does.
 - **Double tap** of two fingers undoes, of three fingers redoes (`FingerDoubleTaps`). The fingers of
   a tap are down together, stay in place and lift within the system double tap time. The stylus, a
   scroll, a pinch or a finger on the toolbar cancels it.
-- **What floats over the canvas** (the toolbar, the bar of the selection) is told to `InkCanvasView`
+- **What floats over the canvas** (the toolbar, the bar of the selection, the panels with buttons) is told to `InkCanvasView`
   as a `CoveredArea`: a pointer that lands there is ignored, because Compose sends the whole
   multi-touch event to the view as soon as one pointer is on it.
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
