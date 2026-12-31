@@ -106,6 +106,7 @@
     <string name="lasso_touched">Traits touchés par le lasso</string>
     <string name="lasso_enclosed">Traits entièrement entourés</string>
     <string name="option_scale_widths">Adapter l\'épaisseur des traits au redimensionnement</string>
+    <string name="option_select_images">Sélectionner aussi les images</string>
 
     <!-- Strokes selected with the lasso -->
     <string name="selection_copy">Copier la sélection</string>
