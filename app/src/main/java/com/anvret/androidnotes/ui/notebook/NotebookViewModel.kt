@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.Edit
+import com.anvret.androidnotes.data.ImageImporter
+import com.anvret.androidnotes.data.ImportedImage
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PageActionException
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.SettingsRepository
@@ -20,11 +23,15 @@ import com.anvret.androidnotes.ink.EditHistory
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.NotebookInk
 import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.ink.broughtForward
+import com.anvret.androidnotes.ink.newImagePlace
+import com.anvret.androidnotes.ink.sentBackward
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
@@ -38,6 +45,7 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +55,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class NotebookUiState(
     /** 0 until the pages are loaded. */
@@ -62,6 +73,10 @@ data class NotebookUiState(
     val toolbar: ToolbarUiState = ToolbarUiState(),
     /** Null when it is closed. */
     val pageMenu: PageMenuUiState? = null,
+    /** Null when it is closed. */
+    val imageMenu: ImageMenuUiState? = null,
+    /** An image is being imported. The notebook can be used meanwhile. */
+    val isImportingImage: Boolean = false,
     /** Why the page being read cannot be written on, or null if it can. */
     val readOnly: ReadOnlyReason? = null,
     /** Some ink could not be written: it is only in memory for now, and is tried again. */
@@ -98,6 +113,7 @@ class NotebookViewModel(
     private val toolSettingsRepository: ToolSettingsRepository,
     private val strokeRepository: StrokeRepository,
     private val assetRepository: AssetRepository,
+    private val imageImporter: ImageImporter,
     private val openNotebooks: OpenNotebooks,
     private val exporter: NotebookExporter,
     deviceId: suspend () -> UUID,
@@ -129,6 +145,10 @@ class NotebookViewModel(
     private var loading: Job? = null
     private var inkCheck: Job? = null
     private var pageCreation: Job? = null
+    private var imageImport: Job? = null
+
+    /** Held while an imported image is put on its page: leaving the notebook waits for it. */
+    private val imagePlacement = Mutex()
 
     init {
         openNotebooks.open(notebookId)
@@ -363,6 +383,101 @@ class NotebookViewModel(
     /** The file of an image, or null if it is missing. */
     suspend fun findAsset(hash: AssetHash): File? = assetRepository.find(hash)
 
+    /** The page that gets the image the user is about to choose, or null if it cannot be. */
+    fun pageForImage(): UUID? {
+        if (imageImport?.isActive == true) return null
+        val pageId = session.pages.getOrNull(session.currentPage.value)?.id
+        if (session.ink.readOnlyPages.value[pageId] == null) return pageId
+        onReadOnlyPageTouched()
+        return null
+    }
+
+    fun onImagePickerMissing() = _uiState.update {
+        it.copy(pageError = PageError.NO_IMAGE_PICKER)
+    }
+
+    /**
+     * Adds the image at [uri] in the middle of a page, over the others, and selects it. Does
+     * nothing while another one is being imported.
+     */
+    fun importImage(uri: String, pageId: UUID) {
+        if (imageImport?.isActive == true) return
+        imageImport = viewModelScope.launch {
+            _uiState.update { it.copy(isImportingImage = true) }
+            try {
+                imageImporter.import(uri) { image ->
+                    // Once started, it goes to its end, even if the notebook is left.
+                    withContext(Dispatchers.Main.immediate) {
+                        withContext(NonCancellable) {
+                            imagePlacement.withLock { placeImage(image, pageId) }
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                _uiState.update { it.copy(pageError = e.toImageError()) }
+            } finally {
+                _uiState.update { it.copy(isImportingImage = false) }
+            }
+        }
+    }
+
+    private suspend fun placeImage(image: ImportedImage, pageId: UUID) {
+        val page =
+            repository.pages(notebookId).first().find { it.id == pageId }
+                ?: throw PageActionException(PageActionException.Reason.PAGE_MISSING)
+        assetRepository.addToPage(pageId, image.hash)
+        val place = newImagePlace(page.size, image.widthPx, image.heightPx)
+        val added = session.ink.addImage(page, image.hash, place)
+        if (added == null) {
+            onReadOnlyPageTouched()
+            return
+        }
+        session.revealPage(pageId)
+        session.images.select(page, added.id)
+    }
+
+    fun cancelImageImport() {
+        imageImport?.cancel()
+    }
+
+    /** Opens the menu of [image], pressed at this place of the canvas, and selects it. */
+    fun openImageMenu(page: Page, image: PageImage, xPx: Float, yPx: Float) {
+        val images = session.ink.pageInk(page.id)?.images ?: return
+        session.images.select(page, image.id)
+        val menu =
+            ImageMenuUiState(
+                pageId = page.id,
+                imageId = image.id,
+                xPx = xPx,
+                yPx = yPx,
+                canBringForward = images.broughtForward(image) != null,
+                canSendBackward = images.sentBackward(image) != null,
+            )
+        _uiState.update { it.copy(imageMenu = menu) }
+    }
+
+    fun closeImageMenu() = _uiState.update { it.copy(imageMenu = null) }
+
+    fun bringImageForward() = changeMenuImage { images, image -> images.broughtForward(image) }
+
+    fun sendImageBackward() = changeMenuImage { images, image -> images.sentBackward(image) }
+
+    fun deleteImage() {
+        val menu = _uiState.value.imageMenu ?: return
+        closeImageMenu()
+        val image = session.ink.pageInk(menu.pageId)?.images?.find { it.id == menu.imageId }
+        if (image != null) session.ink.deleteImage(menu.pageId, image)
+    }
+
+    /** Changes the image of the open menu as it is now. Nothing if it is gone meanwhile. */
+    private fun changeMenuImage(change: (List<PageImage>, PageImage) -> PageImage?) {
+        val menu = _uiState.value.imageMenu ?: return
+        closeImageMenu()
+        val images = session.ink.pageInk(menu.pageId)?.images ?: return
+        val image = images.find { it.id == menu.imageId } ?: return
+        change(images, image)?.let { session.ink.changeImage(menu.pageId, it) }
+    }
+
     // Page menu
 
     /** Opens the menu of [page], pressed at this place of the canvas. */
@@ -466,6 +581,7 @@ class NotebookViewModel(
     private fun changeHistory(change: suspend EditHistory.() -> Unit) {
         // What it shows may not be true any more.
         closePageMenu()
+        closeImageMenu()
         viewModelScope.launch {
             try {
                 session.history.change()
@@ -513,6 +629,10 @@ class NotebookViewModel(
      */
     override fun onCleared() {
         session.ink.close()
-        openNotebooks.close(notebookId, session.ink::saveLastDrafts)
+        openNotebooks.close(notebookId) {
+            // An image that is still being read is given up, not one that has its row.
+            imagePlacement.withLock {}
+            session.ink.saveLastDrafts()
+        }
     }
 }

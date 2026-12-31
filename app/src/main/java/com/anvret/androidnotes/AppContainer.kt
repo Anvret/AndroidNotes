@@ -9,6 +9,7 @@ import com.anvret.androidnotes.data.DataStoreSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
+import com.anvret.androidnotes.data.ImageImporter
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.OpenNotebooks
@@ -21,6 +22,9 @@ import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.assets.FileAssetRepository
+import com.anvret.androidnotes.data.images.AndroidImageCodec
+import com.anvret.androidnotes.data.images.ContentImageSource
+import com.anvret.androidnotes.data.images.FileImageImporter
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
@@ -68,6 +72,15 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             File(context.filesDir, "assets"),
             notebooksDirectory,
             database.assetDao(),
+        )
+
+    /** One instance for the whole app: it knows which copies are in use. */
+    val imageImporter: ImageImporter =
+        FileImageImporter(
+            File(context.cacheDir, "import"),
+            assetRepository,
+            ContentImageSource(context.contentResolver),
+            AndroidImageCodec,
         )
 
     /** One instance for the whole app: it runs the page actions one at a time. */

@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ui.notebook
 
 import com.anvret.androidnotes.MainDispatcherRule
 import com.anvret.androidnotes.data.FakeAssetRepository
+import com.anvret.androidnotes.data.FakeImageImporter
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
@@ -522,6 +523,7 @@ class NotebookViewModelTest {
             tools,
             strokes,
             FakeAssetRepository(),
+            FakeImageImporter(),
             openNotebooks,
             exporter,
             deviceId = { TEST_DEVICE_ID },

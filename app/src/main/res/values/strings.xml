@@ -79,6 +79,7 @@
     <string name="toolbar_undo">Annuler</string>
     <string name="toolbar_redo">Rétablir</string>
     <string name="toolbar_ruler">Règle</string>
+    <string name="toolbar_image">Ajouter une image</string>
     <!-- Its angle to the horizontal, in degrees. -->
     <string name="ruler_angle">%1$d°</string>
     <string name="tool_pen">Stylo</string>
@@ -128,6 +129,19 @@
     <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
     <string name="page_error_not_writable">Cette page est en lecture seule.</string>
     <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
+
+    <!-- Images -->
+    <string name="image_menu_title">Image</string>
+    <string name="image_menu_forward">Avancer</string>
+    <string name="image_menu_backward">Reculer</string>
+    <string name="image_menu_delete">Supprimer l\'image</string>
+    <string name="image_importing">Import de l\'image…</string>
+    <string name="image_error_unsupported">Seules les images JPG et PNG peuvent être importées.</string>
+    <string name="image_error_damaged">Cette image est endommagée : elle n\'a pas pu être importée.</string>
+    <string name="image_error_too_large">Cette image est trop grande pour être importée.</string>
+    <string name="image_error_unreadable">Impossible de lire cette image. Si elle est dans le cloud, vérifiez la connexion et réessayez.</string>
+    <string name="image_error_storage">L\'image n\'a pas pu être importée. Vérifiez l\'espace disponible.</string>
+    <string name="image_error_no_picker">Aucune application ne permet de choisir une image.</string>
 
     <!-- PDF export -->
     <string name="export_title">Export en PDF</string>

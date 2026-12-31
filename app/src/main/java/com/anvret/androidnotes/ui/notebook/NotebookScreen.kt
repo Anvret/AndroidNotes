@@ -1,5 +1,8 @@
 package com.anvret.androidnotes.ui.notebook
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +20,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -46,6 +50,9 @@ import com.anvret.androidnotes.ui.export.PdfExportDialog
 import com.anvret.androidnotes.ui.theme.AppTheme
 import com.anvret.androidnotes.ui.theme.pageColors
 import com.anvret.androidnotes.ui.theme.rulerColors
+import java.util.UUID
+
+private val IMAGE_TYPES = arrayOf("image/jpeg", "image/png")
 
 /**
  * An open notebook: its pages, and what floats over them. The state is read only by what shows it:
@@ -79,8 +86,9 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                     Modifier.fillMaxSize(),
                 )
                 NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
-                InkWarnings(
+                Notices(
                     uiState = uiState,
+                    onCancelImport = viewModel::cancelImageImport,
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
                             .padding(
@@ -99,6 +107,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
             SelectionBar(uiState, selectionPlacement, viewModel)
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
             PageMenu(uiState, viewModel)
+            ImageMenu(uiState, viewModel)
             PageOverview(uiState, viewModel)
         }
     }
@@ -120,6 +129,7 @@ private fun NotebookToolbar(
 ) {
     val toolbar by remember(uiState) { derivedStateOf { uiState.value.toolbar } }
     var editor by rememberSaveable { mutableStateOf<ToolEditor?>(null) }
+    val pickImage = rememberImagePicker(viewModel)
     FloatingToolbar(
         uiState = toolbar,
         placement = placement,
@@ -129,6 +139,7 @@ private fun NotebookToolbar(
                 onUndo = viewModel::undo,
                 onRedo = viewModel::redo,
                 onSelectTool = viewModel::selectTool,
+                onImage = pickImage,
                 onRuler = viewModel::showRuler,
                 onChangeSettings = viewModel::changeToolSettings,
                 onEdit = { editor = it },
@@ -144,6 +155,33 @@ private fun NotebookToolbar(
             onChange = viewModel::changeToolSettings,
             onDismiss = { editor = null },
         )
+    }
+}
+
+/** Opens the file picker of Android, which needs no permission, then imports what is chosen. */
+@Composable
+private fun rememberImagePicker(viewModel: NotebookViewModel): () -> Unit {
+    // The app can be killed while the picker is open: the image still goes to the same page.
+    var pageId by rememberSaveable { mutableStateOf<String?>(null) }
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val target = pageId
+            pageId = null
+            if (uri != null && target != null) {
+                viewModel.importImage(uri.toString(), UUID.fromString(target))
+            }
+        }
+    return {
+        val target = viewModel.pageForImage()
+        if (target != null) {
+            pageId = target.toString()
+            try {
+                picker.launch(IMAGE_TYPES)
+            } catch (_: ActivityNotFoundException) {
+                pageId = null
+                viewModel.onImagePickerMissing()
+            }
+        }
     }
 }
 
@@ -175,6 +213,7 @@ private fun PageCanvas(
                     onNewPageInvitation = viewModel::showNewPageInvitation
                     onNewPage = viewModel::createPage
                     onPageLongPress = viewModel::openPageMenu
+                    onImageLongPress = viewModel::openImageMenu
                     onUndo = viewModel::undo
                     onRedo = viewModel::redo
                     onReadOnlyPage = viewModel::onReadOnlyPageTouched
@@ -205,9 +244,14 @@ private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifie
     }
 }
 
-/** What is wrong with the ink, for as long as it lasts. */
+/** The import of an image and what is wrong with the ink, for as long as it lasts. */
 @Composable
-private fun InkWarnings(uiState: State<NotebookUiState>, modifier: Modifier = Modifier) {
+private fun Notices(
+    uiState: State<NotebookUiState>,
+    onCancelImport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isImporting by remember(uiState) { derivedStateOf { uiState.value.isImportingImage } }
     val hasUnsavedInk by remember(uiState) { derivedStateOf { uiState.value.hasUnsavedInk } }
     val readOnly by remember(uiState) { derivedStateOf { uiState.value.readOnly } }
     Column(
@@ -215,11 +259,30 @@ private fun InkWarnings(uiState: State<NotebookUiState>, modifier: Modifier = Mo
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_8)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (isImporting) ImageImport(onCancelImport)
         if (hasUnsavedInk) InkWarning(stringResource(R.string.ink_unsaved))
         when (readOnly) {
             ReadOnlyReason.UNREADABLE -> InkWarning(stringResource(R.string.ink_unreadable))
             ReadOnlyReason.NEWER_VERSION -> InkWarning(stringResource(R.string.ink_newer_version))
             null -> {}
+        }
+    }
+}
+
+@Composable
+private fun ImageImport(onCancel: () -> Unit) {
+    FloatingPanel(RoundedCornerShape(dimensionResource(R.dimen.radius_dialog))) {
+        Row(
+            modifier = Modifier.padding(horizontal = dimensionResource(R.dimen.spacing_16)),
+            horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.image_importing),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) }
         }
     }
 }
