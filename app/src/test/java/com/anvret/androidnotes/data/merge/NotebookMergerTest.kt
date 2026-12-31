@@ -3,6 +3,7 @@ package com.anvret.androidnotes.data.merge
 import com.anvret.androidnotes.data.AssetDao
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.FakeNotebookDao
+import com.anvret.androidnotes.data.HiddenInk
 import com.anvret.androidnotes.data.MemoryPreferences
 import com.anvret.androidnotes.data.NotebookCopy
 import com.anvret.androidnotes.data.NotebookMergeResult
@@ -444,6 +445,23 @@ class NotebookMergerTest {
         device.merge(state(NOTEBOOK, moved to EMPTY, otherPage to EMPTY))
 
         assertEquals(listOf(listOf(moved), listOf(moved, otherPage)), seen)
+    }
+
+    @Test
+    fun `ink left on a deleted page is told, once it is deleted, and each time`() = runTest {
+        val device = Device()
+        val ink = PageContent(listOf(stroke(0)))
+        device.put(state(NOTEBOOK, PAGE to ink))
+        val copy = state(NOTEBOOK, PAGE.copy(updatedAt = 9_000, deletedAt = 9_000) to ink)
+        val told = mapOf(PAGE.id to setOf(HiddenInk.ON_DELETED_PAGE))
+        val none = emptyMap<UUID, Set<HiddenInk>>()
+
+        device.app.openNotebooks.open(NOTEBOOK.id)
+        assertEquals("still on screen", none, device.merge(copy).hiddenInk)
+        device.app.openNotebooks.close(NOTEBOOK.id)
+
+        assertEquals(told, device.merge(copy).hiddenInk)
+        assertEquals(told, device.merge(copy).hiddenInk)
     }
 
     @Test

@@ -67,6 +67,12 @@ data class NotebookMergeResult(
      * else has to be done: the pages are already registered as their users.
      */
     val missingAssets: Set<AssetHash> = emptySet(),
+    /**
+     * The merged pages, by ID, that have ink which does not show, although nobody erased it. It is
+     * in the page file: nothing is lost, but the user should be told. A page deleted on purpose
+     * with its ink is there too, each time it is merged.
+     */
+    val hiddenInk: Map<UUID, Set<HiddenInk>> = emptyMap(),
 ) {
     /** Whether merging the same copy again would change nothing. */
     val isComplete: Boolean
@@ -95,6 +101,18 @@ enum class NotebookOutcome {
      * the copy, and may be newer. The row of this device is left as it was, out of the trash.
      */
     DELETION_REFUSED,
+}
+
+/** Why ink that is not deleted does not show. */
+enum class HiddenInk {
+    /** The page is deleted. Restoring it, or writing on it elsewhere, shows its ink. */
+    ON_DELETED_PAGE,
+
+    /**
+     * It is past the edge of the page, but showed on the paper that one of the copies had. Or all
+     * of a stroke is past the edge, whatever the copies say: each merge finds that again.
+     */
+    PAST_THE_EDGE,
 }
 
 sealed interface PageOutcome {

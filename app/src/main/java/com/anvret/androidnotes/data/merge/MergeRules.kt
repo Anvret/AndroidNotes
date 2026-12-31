@@ -1,12 +1,15 @@
 package com.anvret.androidnotes.data.merge
 
+import com.anvret.androidnotes.data.HiddenInk
 import com.anvret.androidnotes.data.strokes.PageContent
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageImage
+import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.UUID_BYTE_ORDER
+import java.util.EnumSet
 import java.util.UUID
 
 /*
@@ -94,6 +97,43 @@ internal val PageContent.lastChangeAt: Long?
     get() =
         listOfNotNull(strokes.maxOfOrNull { it.updatedAt }, images.maxOfOrNull { it.updatedAt })
             .maxOrNull()
+
+/**
+ * What does not show of the ink of a merged page.
+ *
+ * @param papers the sizes that the page had in the copies
+ */
+internal fun PageState.hiddenInk(papers: List<PageSize>): Set<HiddenInk> {
+    val strokes = content.strokes.filter { it.deletedAt == null && it.points.size > 0 }
+    val images = content.images.filter { it.deletedAt == null }
+    val hidden = EnumSet.noneOf(HiddenInk::class.java)
+    if (page.deletedAt != null && (strokes.isNotEmpty() || images.isNotEmpty())) {
+        hidden += HiddenInk.ON_DELETED_PAGE
+    }
+    // A stroke can cross the edge of its own page: only what showed on a copy counts.
+    val others = papers.filter { it != page.size }
+    fun isCut(points: StrokePoints): Boolean {
+        val indexes = 0 until points.size
+        return indexes.none { page.size.contains(points.x(it), points.y(it)) } ||
+            others.any { paper ->
+                indexes.any {
+                    paper.contains(points.x(it), points.y(it)) &&
+                        !page.size.contains(points.x(it), points.y(it))
+                }
+            }
+    }
+    if (
+        strokes.any { isCut(it.points) } ||
+            images.any { !page.size.contains(it.centerX, it.centerY) }
+    ) {
+        hidden += HiddenInk.PAST_THE_EDGE
+    }
+    return hidden
+}
+
+/** @param x in micrometers, like [y] */
+private fun PageSize.contains(x: Int, y: Int): Boolean =
+    x >= 0 && y >= 0 && x <= widthMm * 1_000 && y <= heightMm * 1_000
 
 /** Whether the page never received any ink. Deleted strokes count as ink. */
 internal val PageContent.isEmpty: Boolean

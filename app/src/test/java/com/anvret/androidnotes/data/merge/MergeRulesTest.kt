@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.data.merge
 
+import com.anvret.androidnotes.data.HiddenInk
 import com.anvret.androidnotes.data.strokes.PAGE
 import com.anvret.androidnotes.data.strokes.PageContent
 import com.anvret.androidnotes.data.strokes.image
@@ -211,6 +212,40 @@ class MergeRulesTest {
         assertEquals(PageFormat.A4, merged.format)
         assertEquals(PageBackground.GRID, merged.background)
         assertEquals(smaller, merge(PAGE, empty, smaller, empty))
+    }
+
+    @Test
+    fun `ink that does not show is told, but not what crosses the edge of its own page`() {
+        fun line(vararg xMm: Int) =
+            stroke(
+                0,
+                points =
+                    StrokePoints(
+                        IntArray(xMm.size) { xMm[it] * 1_000 },
+                        IntArray(xMm.size) { 50_000 },
+                        IntArray(xMm.size),
+                    ),
+            )
+        fun hidden(page: Page, stroke: Stroke, image: PageImage? = null) =
+            PageState(page, PageContent(listOf(stroke), listOfNotNull(image)))
+                .hiddenInk(listOf(PAGE.size, page.size))
+        val a5 = PAGE.withFormat(PageFormat.A5)
+        val deleted = PAGE.copy(deletedAt = 5)
+        val none = emptySet<HiddenInk>()
+        val cut = setOf(HiddenInk.PAST_THE_EDGE)
+
+        assertEquals("crosses the edge", none, hidden(PAGE, line(100, 230)))
+        assertEquals("crosses that of both", none, hidden(a5, line(100, 230)))
+        assertEquals("showed on A4", cut, hidden(a5, line(100, 160)))
+        assertEquals("entirely out, on any paper", cut, hidden(PAGE, line(220, 230)))
+        assertEquals("erased", none, hidden(a5, line(160).withDeletedAt(5, now = 5)))
+        assertEquals(
+            "its center is out",
+            cut,
+            hidden(a5, line(1), image(0).copy(centerX = 160_000)),
+        )
+        assertEquals(setOf(HiddenInk.ON_DELETED_PAGE), hidden(deleted, line(1)))
+        assertEquals(none, hidden(deleted, line(1).withDeletedAt(5, now = 5)))
     }
 
     // Notebooks.
