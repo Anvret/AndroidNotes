@@ -53,6 +53,8 @@
     <!-- Notebook: the shadow of a page, and the one of what floats over the pages. -->
     <dimen name="page_shadow_radius">6dp</dimen>
     <dimen name="page_shadow_offset">2dp</dimen>
+    <!-- Circle that shows what the eraser touches. -->
+    <dimen name="eraser_cursor_stroke">1.5dp</dimen>
     <dimen name="floating_elevation">4dp</dimen>
     <!-- Background left open past the last page by a first swipe. -->
     <dimen name="new_page_overscroll">40dp</dimen>

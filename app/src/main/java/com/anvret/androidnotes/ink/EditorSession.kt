@@ -20,6 +20,13 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     /** What the stylus does, to read when it lands. Set by the ViewModel. */
     var tool = Tool.PEN
+        set(value) {
+            field = value
+            onToolChanged?.invoke()
+        }
+
+    /** Called after [tool] is set. Set by the view while it is on screen. */
+    var onToolChanged: (() -> Unit)? = null
 
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
     var toolSettings = ToolSettings()

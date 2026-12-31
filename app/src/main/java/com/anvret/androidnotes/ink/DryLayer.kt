@@ -27,7 +27,7 @@ private const val MAX_MISSING_IN_PREVIEW = 32
 private const val MAX_DIRECT_STROKES = 64
 
 /** The ink being written and the frames come first: a late tile is hidden by the preview. */
-private const val WORKER_PRIORITY =
+const val WORKER_PRIORITY =
     Process.THREAD_PRIORITY_DEFAULT + 4 * Process.THREAD_PRIORITY_LESS_FAVORABLE
 
 /**
@@ -67,6 +67,12 @@ class DryLayer(private val requestFrame: () -> Unit) {
     /** The zoom changed since the last frame: tiles for this one would be useless at the next. */
     private var isZooming = false
 
+    /**
+     * An eraser gesture changes the ink at nearly every frame. The workers then only draw the tiles
+     * on screen: neither those around it, nor the previews that these tiles hide.
+     */
+    private var isErasing = false
+
     /** Given to the workers and not delivered yet. */
     private val running = ArrayList<PictureRequest<Bitmap>>()
     private val visibleJobs = ArrayList<Job>()
@@ -78,8 +84,9 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private val strokeToScreen = Matrix()
     private val destination = RectF()
 
-    fun beginFrame(pixelsPerMm: Float) {
+    fun beginFrame(pixelsPerMm: Float, isErasing: Boolean) {
         frame++
+        this.isErasing = isErasing
         directStrokes.startFrame()
         isZooming = pixelsPerMm != scale
         if (!isZooming) return
@@ -118,7 +125,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
         preview.lastFrame = frame
         preview.follow(ink)
         val isTooOld = preview.isWrong || preview.missing.size > MAX_MISSING_IN_PREVIEW
-        if ((!preview.isDrawn || isTooOld) && !preview.isRequested) {
+        if ((!preview.isDrawn || (isTooOld && !isErasing)) && !preview.isRequested) {
             val request = preview.request(ink)
             submit(previewWorkers, Job(request) { painter.paintPreview(request, size) }) { image ->
                 if (image == null) oldPreviews.remove(pageId) else keepPreview(pageId, image)
@@ -175,14 +182,19 @@ class DryLayer(private val requestFrame: () -> Unit) {
         val tiles = page.tiles
         val columns = firstTile(left)..lastTile(left, viewWidth)
         val rows = firstTile(top)..lastTile(top, viewHeight)
-        for (row in maxOf(0, rows.first - 1)..minOf(tiles.rows - 1, rows.last + 1)) {
+        val around = if (isErasing) 0 else 1
+        for (row in maxOf(0, rows.first - around)..minOf(tiles.rows - 1, rows.last + around)) {
             for (column in
-                maxOf(0, columns.first - 1)..minOf(tiles.columns - 1, columns.last + 1)) {
+                maxOf(0, columns.first - around)..minOf(
+                        tiles.columns - 1,
+                        columns.last + around,
+                    )) {
                 val isVisible = row in rows && column in columns
                 val tile = tiles.tile(column, row)
                 tile.lastFrame = frame
                 // Until it is drawn, the changes of the preview are used.
                 if (tile.isDrawn) tile.follow(page.latestInk)
+                tile.updateRequest(page.latestInk)
                 val isLate = !tile.isDrawn || tile.isWrong || tile.missing.isNotEmpty()
                 if (isLate && !tile.isRequested && !isZooming) {
                     val jobs = if (isVisible) visibleJobs else aheadJobs
@@ -327,6 +339,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
         running += request
         workers.execute {
             if (request.isCanceled) return@execute
+            request.begin()
             val image = job.paint()
             mainHandler.post {
                 running -= request

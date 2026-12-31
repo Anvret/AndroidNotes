@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.anvret.androidnotes.data.Edit
 import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
@@ -390,6 +391,10 @@ class NotebookViewModel(
             }
             is InkEdit -> {
                 session.ink.apply(edit)
+                session.revealPage(edit.pageId)
+            }
+            is InkEdits -> {
+                session.ink.apply(edit.edits)
                 session.revealPage(edit.pageId)
             }
         }

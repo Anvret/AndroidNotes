@@ -135,6 +135,7 @@ class InkCanvasView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onPagesChanged = ::resetNewPageSwipe
+        session.onToolChanged = ::invalidate
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
         stylus.open()
@@ -146,9 +147,11 @@ class InkCanvasView(
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
+        session.onToolChanged = null
         session.onPageShown = null
         surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
         surfaceControl = null
+        stylus.stopErasing()
         stylus.close()
         session.ink.onInkChanged = null
         scroller.forceFinished(true)
@@ -163,7 +166,12 @@ class InkCanvasView(
     /** The surface of the wet strokes goes away with the window, and comes back with it. */
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) stylus.open() else stylus.onSurfaceLost()
+        if (visibility == VISIBLE) {
+            stylus.open()
+        } else {
+            stylus.stopErasing()
+            stylus.onSurfaceLost()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -190,7 +198,7 @@ class InkCanvasView(
         // Same instances as long as nothing changed.
         if (session.pages !== shownPages || session.loadedPages !== shownRange) loadPages()
         val scale = viewport.pixelsPerMm.toFloat()
-        dryLayer.beginFrame(scale)
+        dryLayer.beginFrame(scale, stylus.isErasing)
         // Those off screen too: a scroll must not pay for the first drawing of a page.
         for (index in backgrounds.indices) {
             val background = backgrounds[index]
@@ -215,6 +223,8 @@ class InkCanvasView(
             dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
         }
         dryLayer.endFrame()
+        stylus.prepareEraser()
+        stylus.drawCursor(canvas)
     }
 
     /** Follows the pages to keep loaded. Those already recorded and unchanged are kept. */
