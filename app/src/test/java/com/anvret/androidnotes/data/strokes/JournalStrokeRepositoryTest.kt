@@ -1,6 +1,8 @@
 package com.anvret.androidnotes.data.strokes
 
+import com.anvret.androidnotes.data.DamagedFile
 import com.anvret.androidnotes.data.DeletionChange
+import com.anvret.androidnotes.data.PageFileKind
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
@@ -591,6 +593,138 @@ class JournalStrokeRepositoryTest {
         assertArrayEquals(bytes, pageFile.readBytes())
         assertEquals(1, decodeJournal(journalFile.readBytes()).edits.size)
         assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+    }
+
+    // Backup and restore.
+
+    @Test
+    fun `a backup gets the edits still in memory, and the damaged files as they are`() = runTest {
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        val stored = repository.loadForBackup(PAGE)
+        assertEquals(PageStrokes(strokes(0..0)), stored.content)
+        assertTrue(stored.damagedFiles.isEmpty())
+        runCurrent()
+
+        val journal = writeCorruptedJournal()
+        val cut = repository().loadForBackup(PAGE)
+        assertEquals(PageStrokes(strokes(0..0)), cut.content)
+        assertEquals(PageFileKind.JOURNAL, cut.damagedFiles.single().kind)
+        assertArrayEquals(journal, cut.damagedFiles.single().bytes)
+
+        pageFile.writeBytes(byteArrayOf(1, 2, 3))
+        val unreadable = repository().loadForBackup(PAGE)
+        assertEquals(ReadOnlyReason.UNREADABLE, unreadable.content.readOnly)
+        assertEquals(
+            listOf(PageFileKind.PAGE, PageFileKind.JOURNAL),
+            unreadable.damagedFiles.map { it.kind },
+        )
+        assertArrayEquals(byteArrayOf(1, 2, 3), unreadable.damagedFiles.first().bytes)
+    }
+
+    @Test
+    fun `a damaged page file is replaced under its journal, whatever step the app is killed at`() =
+        runTest {
+            val erased = stroke(0).withDeletedAt(5_000, now = 5_000)
+            // The strokes 0 to 2 were in the page file. Its copy is older: it has no stroke 2.
+            val journal =
+                encodeRecords(
+                    listOf(add(3), StrokeEdit(deletionChanges = listOf(DeletionChange(erased)))),
+                )
+            val copy = PageStrokes(strokes(0..1))
+            val repaired = PageStrokes(listOf(erased, stroke(1), stroke(3)))
+            val damaged = encodePageFile(PAGE.id, PageContent(strokes(0..2))).also { it[40]++ }
+            var failFrom = 0
+            var operations: Int
+            do {
+                directory.deleteRecursively()
+                writeJournal(journal)
+                pageFile.writeBytes(damaged)
+                val files = FailingFileLayer { if (it >= failFrom) 0.5 else null }
+                val result = runCatching { repository(files).replaceDamaged(PAGE, copy) }
+
+                val left = reload()
+                if (result.isFailure) assertTrue(result.exceptionOrNull() is IOException)
+                if (left.readOnly != null) assertArrayEquals(damaged, pageFile.readBytes())
+                else assertEquals(repaired, left)
+                assertEquals(repaired, repository().replaceDamaged(PAGE, copy))
+                assertEquals(repaired, reload())
+                assertArrayEquals(damaged, File("${pageFile.path}.corrupt").readBytes())
+                assertFalse(File("${pageFile.path}.corrupt2").exists())
+                failFrom++
+                operations = files.operations
+            } while (operations > failFrom - 1)
+            assertTrue(failFrom >= 4)
+        }
+
+    @Test
+    fun `a page from a newer version is never replaced, nor one that the disk refuses to read`() =
+        runTest {
+            val newer = withFooter(PageFile(schema_version = 99).encode())
+            val copy = PageStrokes(strokes(0..1))
+            directory.mkdirs()
+            pageFile.writeBytes(newer)
+            assertFails { repository().replaceDamaged(PAGE, copy) }
+            assertArrayEquals(newer, pageFile.readBytes())
+
+            val good = encodePageFile(PAGE.id, PageContent(strokes(0..3)))
+            pageFile.writeBytes(good)
+            val broken =
+                object : FileLayer by DiskFileLayer {
+                    override fun read(file: File) =
+                        if (file == pageFile) throw IOException("I/O error")
+                        else DiskFileLayer.read(file)
+                }
+            assertFails { repository(broken).replaceDamaged(PAGE, copy) }
+            assertArrayEquals(good, pageFile.readBytes())
+            // Then only merged.
+            assertEquals(PageStrokes(strokes(0..3)), repository().replaceDamaged(PAGE, copy))
+        }
+
+    @Test
+    fun `the edits waiting on a damaged page go over its copy`() = runTest {
+        val repository = repository()
+        repository.saveNewPage(PAGE, strokes(0..0))
+        pageFile.writeBytes(byteArrayOf(1))
+        repository.save(PAGE, add(2))
+        runCurrent()
+        assertEquals(setOf(PAGE.id), repository.unsavedPages.value)
+
+        repository.replaceDamaged(PAGE, PageStrokes(strokes(0..1)))
+
+        assertEquals(emptySet<UUID>(), repository.unsavedPages.value)
+        assertEquals(PageStrokes(strokes(0..2)), reload())
+    }
+
+    @Test
+    fun `damaged files are given back to a page without any, never over others`() = runTest {
+        val journal = writeCorruptedJournal()
+        directory.deleteRecursively()
+        val damaged =
+            listOf(
+                DamagedFile(PageFileKind.PAGE, byteArrayOf(1)),
+                DamagedFile(PageFileKind.JOURNAL, journal),
+            )
+        // Killed after the first file.
+        val killed = repository(FailingFileLayer { if (it >= 2) 0.0 else null })
+        assertFails { killed.saveDamagedPage(PAGE, damaged) }
+
+        repository().saveDamagedPage(PAGE, damaged)
+        assertEquals(PageStrokes(strokes(0..0), ReadOnlyReason.UNREADABLE), reload())
+        assertArrayEquals(journal, journalFile.readBytes())
+
+        val other = listOf(DamagedFile(PageFileKind.JOURNAL, byteArrayOf(9)))
+        assertFails { repository().saveDamagedPage(PAGE, other) }
+        assertArrayEquals(journal, journalFile.readBytes())
+    }
+
+    private suspend fun assertFails(action: suspend () -> Unit) {
+        try {
+            action()
+        } catch (_: IOException) {
+            return
+        }
+        throw AssertionError("It should have failed")
     }
 
     private fun writeJournal(bytes: ByteArray) {

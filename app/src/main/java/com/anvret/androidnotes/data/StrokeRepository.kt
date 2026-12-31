@@ -61,6 +61,31 @@ interface StrokeRepository {
     suspend fun merge(page: Page, copy: PageStrokes): PageStrokes
 
     /**
+     * Reads the content of [page] for a backup, including the edits that are not on disk yet, and
+     * the files that cannot be read entirely, as they are.
+     */
+    suspend fun loadForBackup(page: Page): StoredPage
+
+    /**
+     * Repairs a page whose file is damaged with another [copy] of it. The edits of its journal that
+     * can be read are applied over the copy, and the damaged files are kept aside. Does the same as
+     * [merge] if the page can be read.
+     *
+     * @throws java.io.IOException if it fails, or if a file comes from a newer version of the app.
+     *   The page is then as it was, damaged.
+     */
+    suspend fun replaceDamaged(page: Page, copy: PageStrokes): PageStrokes
+
+    /**
+     * Writes the damaged files of a [page] that has none on this device, as they are: it is then as
+     * unreadable here as it was where they come from.
+     *
+     * @throws java.io.IOException if it fails, or if the page has other files. It can be called
+     *   again with the same files.
+     */
+    suspend fun saveDamagedPage(page: Page, files: List<DamagedFile>)
+
+    /**
      * A text that changes each time the ink of [page] changes on disk: the current one, then every
      * new one. It stays the same after a restart, but a compaction can also change it.
      */
@@ -112,6 +137,24 @@ data class PageStrokes(
     /** In drawing order, under all the strokes, deleted images included. */
     val images: List<PageImage> = emptyList(),
 )
+
+/** A page as a backup keeps it. */
+class StoredPage(
+    val content: PageStrokes,
+    /**
+     * Its files that cannot be read entirely. Also there, although the [content] is not read-only,
+     * for a journal cut at a damaged edit.
+     */
+    val damagedFiles: List<DamagedFile>,
+)
+
+/** The bytes of a file of a page, whatever they are worth. */
+class DamagedFile(val kind: PageFileKind, val bytes: ByteArray)
+
+enum class PageFileKind(val extension: String) {
+    PAGE("pb"),
+    JOURNAL("journal"),
+}
 
 enum class ReadOnlyReason {
     /** A file of the page is damaged. */
