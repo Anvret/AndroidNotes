@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
+import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.DataStoreSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
@@ -19,6 +20,7 @@ import com.anvret.androidnotes.data.ThumbnailRepository
 import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
+import com.anvret.androidnotes.data.assets.FileAssetRepository
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
@@ -41,6 +43,8 @@ import kotlinx.coroutines.CoroutineScope
 class AppContainer(context: Context, scope: CoroutineScope) {
     private val database = NotesDatabase.open(context, "notes.db")
 
+    private val notebooksDirectory = File(context.filesDir, "notebooks")
+
     /** Everything kept in DataStore. Two instances on the same file would fail: share this one. */
     val preferences: DataStore<Preferences> = openPreferences {
         context.preferencesDataStoreFile("settings")
@@ -56,8 +60,15 @@ class AppContainer(context: Context, scope: CoroutineScope) {
         DataStoreToolSettingsRepository(preferences)
 
     /** One instance for the whole app: it holds the single writer of each page (ADR 0002). */
-    val strokeRepository: StrokeRepository =
-        JournalStrokeRepository(File(context.filesDir, "notebooks"))
+    val strokeRepository: StrokeRepository = JournalStrokeRepository(notebooksDirectory)
+
+    /** One instance for the whole app: it knows which imports are running. */
+    val assetRepository: AssetRepository =
+        FileAssetRepository(
+            File(context.filesDir, "assets"),
+            notebooksDirectory,
+            database.assetDao(),
+        )
 
     /** One instance for the whole app: it runs the page actions one at a time. */
     val notebookRepository: NotebookRepository =
@@ -77,6 +88,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             database.trashDao(),
             strokeRepository,
             thumbnailsDirectory = File(context.cacheDir, "thumbnails"),
+            assetRepository,
         )
 
     val notebookExporter: NotebookExporter =

@@ -11,6 +11,7 @@ import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -495,6 +496,10 @@ class JournalStrokeRepositoryTest {
 
         override fun write(file: File, bytes: ByteArray) = track {
             DiskFileLayer.write(file, bytes)
+        }
+
+        override fun write(file: File, content: InputStream) = track {
+            DiskFileLayer.write(file, content)
         }
 
         override fun append(file: File, offset: Long, bytes: ByteArray) = track {

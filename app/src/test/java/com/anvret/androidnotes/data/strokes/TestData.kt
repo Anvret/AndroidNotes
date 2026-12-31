@@ -12,6 +12,7 @@ import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 
 internal val DEVICE_ID: UUID = UUID.fromString("d0000000-0000-4000-8000-000000000001")
@@ -82,6 +83,9 @@ internal class FailingFileLayer(var failure: (operation: Int) -> Double? = { nul
 
     override fun write(file: File, bytes: ByteArray) =
         attempt(bytes) { DiskFileLayer.write(file, it) }
+
+    override fun write(file: File, content: InputStream) =
+        attempt(content.readBytes()) { DiskFileLayer.write(file, it) }
 
     override fun append(file: File, offset: Long, bytes: ByteArray) =
         attempt(bytes) { DiskFileLayer.append(file, offset, it) }

@@ -11,8 +11,10 @@ Use these names in code, docs and issues. A new domain term is added here before
 | --- | --- | --- |
 | Library | The home screen listing the notebooks. | Home, Dashboard |
 | Notebook | An ordered set of pages, with a title. Its thumbnail is its first page. | Note, Document, File |
-| Page | One sheet of a notebook: a background plus its strokes. One page file on disk (ADR 0001), plus its journal (ADR 0002). | Sheet, Canvas |
-| Background | What is under the ink: a paper template (blank, lined, grid, dotted). After v1, also a PDF page. | Template, Layer |
+| Page | One sheet of a notebook: a background, its images and its strokes. One page file on disk (ADR 0001), plus its journal (ADR 0002). | Sheet, Canvas |
+| Background | What is under the ink: a paper template (blank, lined, grid, dotted), or the source of an imported page. |
+| Source | The PDF page or the image that an imported page shows under its ink (ADR 0004). | Background image |
+| Image | A picture placed in a page, under all its ink. It can change, unlike a stroke (ADR 0005). | Picture, Photo | Template, Layer |
 | Stroke | One pen-down to pen-up line, immutable once finished (ADR 0001). | Line, Path, Drawing |
 | Input point | One stylus sample: position, pressure, tilt, time. A stroke is a list of them. | Point, Sample |
 | Wet stroke | The stroke being drawn, rendered in the front buffer. | Live stroke |
@@ -33,7 +35,7 @@ Use these names in code, docs and issues. A new domain term is added here before
 
 ## Data model
 
-Rules: ADR 0001. Saving: ADR 0002.
+Rules: ADR 0001. Saving: ADR 0002. Imported pages and assets: ADR 0004. Images: ADR 0005.
 
 **Units.** Page units are **millimeters**, origin at the top left of the page. The ruler and the
 export use them directly (PDF points = mm × 72 / 25.4).
@@ -44,10 +46,19 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | Entity | Fields |
 | --- | --- |
 | Notebook | `title`, `defaultFormat`, `defaultOrientation`, `defaultBackground` |
-| Page | `notebookId`, `orderKey`, `format`, `orientation`, `background` |
+| Page | `notebookId`, `orderKey`, `format`, `orientation`, `background`, `widthMm`, `heightMm`, `sourceHash?`, `sourceKind?`, `sourcePageIndex?` |
 
-- `format`: A4, A5, LETTER. `orientation`: PORTRAIT, LANDSCAPE. `background`: BLANK, LINED, GRID,
-  DOTTED. Stored as text, never as enum positions.
+A third table, `page_asset` (`pageId`, `hash`), has no other field: it says which assets a page uses.
+
+- `format`: A4, A5, LETTER (`PageFormat.PRESETS`), or CUSTOM for an imported page. `orientation`:
+  PORTRAIT, LANDSCAPE. `background`: BLANK, LINED, GRID, DOTTED. Stored as text, never as enum
+  positions.
+- **Size of a page** (`Page.size`): `widthMm` and `heightMm`, orientation included, are the truth.
+  `format` and `orientation` only say how it was chosen: `Page.withFormat` changes all of them.
+- **Imported page** (`Page.source` is not null): `sourceKind` is PDF, with `sourcePageIndex` from 0, or
+  IMAGE. Its format and its background cannot change, and it is never removed as an empty last page.
+- **Migrations** (`Migrations.kt`, `NotesDatabase.open`): without one, the database fails to open; the
+  notes are never deleted. Version 2 added the size, the source and `page_asset`.
 - Deleting a notebook marks only the notebook, not its pages, so that restoring it does not bring
   back the pages deleted before.
 - The library orders the notebooks by the newest `updatedAt` among the notebook and all its pages,
@@ -56,15 +67,15 @@ export use them directly (PDF points = mm × 72 / 25.4).
 - A new or moved page takes an `orderKey` that no page of the notebook has, deleted ones included,
   so that undoing a delete never gives two pages the same key. Undoing a move gives back the old
   key, or one right after it if another page took it since.
-- Duplicating a page writes its page file first, then its row: the copy is complete or invisible.
+- Duplicating a page (with its source and its visible images) writes its page file first, then its
+  row and its `page_asset` rows in one transaction: the copy is complete or invisible.
   A crash in between leaves a file without a row, in the folder of the notebook, that nothing shows.
 - The Room schema of each version is exported to `app/schemas/` and committed.
-- Page extension (after v1) will add a column; nothing to prepare now.
-- A page **has received ink** when its page file or journal exists. This one rule decides whether
+- A page **has received ink** when its page file or journal exists, so an image counts. This one rule decides whether
   the format can still change and which empty pages at the end are removed. There is no flag to keep
   in step.
 
-**Page file** (`PageFile` protobuf): `schemaVersion`, `pageId`, `strokes`. A stroke has:
+**Page file** (`PageFile` protobuf): `schemaVersion`, `pageId`, `strokes`, `images`. A stroke has:
 
 | Field | Encoding |
 | --- | --- |
@@ -78,12 +89,28 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | `x`, `y` | micrometers, delta-encoded packed `sint32` |
 | `t` | milliseconds since the stroke started, delta-encoded |
 | `pressure`, `tilt`, `orientation` | optional 32-bit floats, 0 to 1 then radians (`orientation` as ink counts it: 0 to 2π, 0 along the x axis, clockwise); saved now for the later pressure tools |
+| `opacity?` | 0 to 255; absent: the opacity of the `brushVersion` |
+
+An image (`PageImage`) has `id`, `deviceId`, `createdAt`, `updatedAt`, `deletedAt?`, `orderKey`, and:
+
+| Field | Encoding |
+| --- | --- |
+| `assetHash` | SHA-256, 32 bytes |
+| `centerX`, `centerY`, `width`, `height` | micrometers, the place of the **whole** image, before the rotation |
+| `rotation` | 32-bit float, radians around the center, clockwise |
+| `crop` | left, top, right, bottom, 32-bit floats: fractions of the whole image. It hides a part, and moves nothing |
+| `locked` | boolean |
 
 **Journal record**: `schemaVersion`, strokes added + strokes whose `deletedAt` changes (`id`,
-`updatedAt`, `deletedAt?`), for one edit. Schema: `app/src/main/proto/page.proto`.
+`updatedAt`, `deletedAt?`) + the whole new state of the images that change, for one edit. Schema: `app/src/main/proto/page.proto`.
 
-- `updatedAt` of a stroke always increases: `max(now, previous + 1)`.
-- Order: highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
+- **`schemaVersion`** is 2. Version 1, without images nor opacities, is read as it is; its page is
+  written as version 2 at its next compaction, and a new record can follow old ones in its journal.
+  The app of version 1 opens a page with anything of version 2 read-only, checked with its code.
+- `updatedAt` of a stroke or an image always increases: `max(now, previous + 1)`.
+- `deviceId` of an image is the device of its last change (`PageImage.changedTo`), that of a stroke
+  its creator. Between two states of an image, the newest wins, then the greater `deviceId`.
+- Order: images, highlighter strokes, then pen strokes; inside each layer by `orderKey`, then `id`.
 - Fractional indexes are base-62 ASCII strings compared byte by byte.
 - `deviceId` is a UUID created at first launch.
 - The page file ends with a CRC32 of its protobuf bytes (4 bytes, big-endian), checked before they
@@ -96,20 +123,30 @@ export use them directly (PDF points = mm × 72 / 25.4).
 files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
+files/assets/<sha256>               an imported file, never changed
+files/assets/<uuid>.tmp             an import that is running, or was interrupted
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
 cache/thumbnails/<pageId>-dark.webp the same page in dark mode
 ```
 
 - **Thumbnails** (`ThumbnailRepository`): one per page and theme, drawn when it is shown, off the main thread
-  and one at a time. After the image, the file holds what it was drawn from (background, format,
+  and one at a time. After the image, the file holds what it was drawn from (background, size, source,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
+- **Assets** (`AssetRepository`): always in this order: the file, written and synced under a temporary
+  name then renamed; the `page_asset` row; the page or the image that shows it. `import` keeps the
+  asset from the purge until the rows are saved. A row only goes away with its page row, so undo and
+  the trash always find their assets.
+- **Purge of the assets** (`AssetRepository.deleteUnused`): at the end of every trash purge, so at
+  each app start too. It deletes the assets that no row names, and what interrupted imports left. The
+  check and the deletion hold the lock that an import takes to name its file. It deletes no asset if
+  a notebook folder has no row: Android has then replaced a damaged database by an empty one.
 - **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
   Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
   "Empty the trash" is the same purge, for every notebook of the trash. A purge first sets
   `deletedAt` to 0: the notebook leaves the trash and can no longer be restored, whatever happens
-  next. `RoomTrashPurge` is the only code that deletes rows or whole folders.
+  next. `RoomTrashPurge` is the only code that deletes rows or whole folders, and that has assets deleted.
 - **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
 
 ## Ink pipeline
@@ -361,7 +398,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | Package | Contains | May use |
 | --- | --- | --- |
 | `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`, `PageTheme`. Pure Kotlin. | nothing |
-| `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
+| `data` | Room, page files and journal, assets, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
 | `export` | PDF export: `NotebookExporter`, and how a stroke becomes a path (`PdfStrokeRenderer`) | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
@@ -474,4 +511,4 @@ block it either:
 
 ## Not decided yet
 
-- After v1: PDF import (`PdfRenderer` or PDFium), backup format.
+- The library that exports imported pages (ADR 0004, point 6).
