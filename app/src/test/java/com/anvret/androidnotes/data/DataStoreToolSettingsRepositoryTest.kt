@@ -81,6 +81,43 @@ class DataStoreToolSettingsRepositoryTest {
         assertEquals(expected, tools)
     }
 
+    @Test
+    fun `an opacity of another type is replaced by the default`() {
+        val tools = launchApp { store ->
+            store.edit { it[stringPreferencesKey("highlighterOpacity")] = "strong" }
+            readTools(store)
+        }
+
+        assertEquals(ToolSettings(), tools)
+    }
+
+    @Test
+    fun `an opacity above those of the slider is replaced by the default`() {
+        val tools = launchApp { store ->
+            store.edit { it[intPreferencesKey("highlighterOpacity")] = 255 }
+            readTools(store)
+        }
+
+        assertEquals(ToolSettings(), tools)
+    }
+
+    @Test
+    fun `settings saved before the opacity existed keep their values and get the default one`() {
+        val tools = launchApp { store ->
+            store.edit {
+                it[intPreferencesKey("highlighterColor")] = 0xFF654321.toInt()
+                it[intPreferencesKey("highlighterWidth")] = 4_000
+            }
+            readTools(store)
+        }
+
+        val expected =
+            ToolSettings().withBrush(StrokeTool.HIGHLIGHTER) {
+                it.copy(color = 0xFF654321.toInt(), width = 4_000, opacity = 128)
+            }
+        assertEquals(expected, tools)
+    }
+
     private suspend fun readTools(store: DataStore<Preferences>): ToolSettings =
         DataStoreToolSettingsRepository(store).toolSettings()
 
