@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # Build, install and run AndroidNotes on the tablet, with short filtered output for agents.
-# Usage: bash scripts/device.sh <check|install|run|log|crash|connect <ip:port>>
+# Usage: bash scripts/device.sh <command>
 #   check    list devices; fail if none or several (set ANDROID_SERIAL to pick one)
 #   install  build the debug APK and install it
 #   run      install, clear the logs, launch the app, then print its warnings and errors
 #   log      warnings and errors of the running app (last 60 lines)
+#   log-tag <tag>  the last 300 lines of one tag of the app
 #   crash    the crash buffer (last 40 lines)
 #   connect  adb connect for wireless debugging
+#   ui       texts and descriptions on screen, with the center of each
+#   shot <file.png>  screenshot
+#   start | home | back  launch the app, or press a key
+#   input <args>     adb shell input, e.g. input stylus swipe 300 400 600 400 200
+#   perf-reset, perf  clear, then print the frame statistics of the app
+#   install-apk <file.apk>  install an APK that is already built
+#   stylus <x y> <x y> ...  one stylus stroke through these points
+#   pull-pdf <file.pdf>  copy the newest PDF of the Downloads folder
+#   record <file.mp4> <seconds> <input args>  film the screen during one input
+#   kill     kill the process of the app at once (SIGKILL, debug build only)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -59,6 +70,12 @@ log() {
 
 crash() { "$ADB" logcat -d -b crash | tail -40; }
 
+ui() {
+  "$ADB" exec-out uiautomator dump /dev/tty | tr '>' '\n' |
+    sed -nE 's/.* text="([^"]*)".* content-desc="([^"]*)".* bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1|\2|\3|\4|\5|\6/p' |
+    awk -F'|' '$1 != "" || $2 != "" {printf "%d %d  %s %s\n", ($3+$5)/2, ($4+$6)/2, $1, $2}'
+}
+
 case "${1:-}" in
   check) check ;;
   install) install ;;
@@ -70,6 +87,29 @@ case "${1:-}" in
     log ;;
   log) log ;;
   crash) crash ;;
+  log-tag) "$ADB" logcat -d -s "${2:?tag}" | tail -300 ;;
   connect) "$ADB" connect "${2:?ip:port}" ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  ui) ui ;;
+  shot) "$ADB" exec-out screencap -p > "${2:?file.png}" ;;
+  start) "$ADB" shell monkey -p "$(app_id)" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ;;
+  home) "$ADB" shell input keyevent HOME ;;
+  back) "$ADB" shell input keyevent BACK ;;
+  input) shift; "$ADB" shell input "$@" ;;
+  perf-reset) "$ADB" shell dumpsys gfxinfo "$(app_id)" reset >/dev/null ;;
+  perf) "$ADB" shell dumpsys gfxinfo "$(app_id)" | grep -E '^(Stats since|Uptime|Total frames|Janky frames|[0-9]+th percentile|Number )' ;;
+  install-apk) "$ADB" install -r "${2:?file.apk}" | tail -1 ;;
+  stylus)
+    shift; path="input stylus motionevent DOWN $1 $2"; shift 2
+    while [ $# -ge 2 ]; do path="$path; input stylus motionevent MOVE $1 $2"; x=$1; y=$2; shift 2; done
+    "$ADB" shell "$path; input stylus motionevent UP $x $y" ;;
+  pull-pdf)
+    newest=$("$ADB" shell 'ls -t /sdcard/Download/*.pdf | head -1' | tr -d '\r')
+    echo "$newest"; MSYS_NO_PATHCONV=1 "$ADB" exec-out "cat '$newest'" > "${2:?file.pdf}" ;;
+  record)
+    file="${2:?file.mp4}"; seconds="${3:?seconds}"; shift 3
+    MSYS_NO_PATHCONV=1 "$ADB" shell "screenrecord --time-limit $seconds --bit-rate 20000000 /data/local/tmp/an.mp4 & sleep 1.5; input $*; wait"
+    MSYS_NO_PATHCONV=1 "$ADB" exec-out cat /data/local/tmp/an.mp4 > "$file"
+    MSYS_NO_PATHCONV=1 "$ADB" shell rm /data/local/tmp/an.mp4 ;;
+  kill) "$ADB" shell "run-as $(app_id) kill -9 \$(pidof -s $(app_id))" ;;
+  *) sed -n '2,21p' "$0"; exit 1 ;;
 esac
