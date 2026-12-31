@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 
@@ -19,8 +20,14 @@ interface WetLayer<K> {
  * The life of the strokes of the stylus, from the pen down to the hand-over by the wet layer: which
  * pointer writes, when a stroke is saved, and whether the wet layer can still be trusted. Without
  * Android, to test it. Times are those of the events. Main thread only.
+ *
+ * @param onFinished called with each finished stroke, once it is saved and the wet layer knows
  */
-class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLayer<K>) {
+class StrokeWriter<K>(
+    private val ink: NotebookInk,
+    private val wetLayer: WetLayer<K>,
+    private val onFinished: (Page, PageStroke) -> Unit = { _, _ -> },
+) {
     private class Writing<K>(
         val key: K,
         val pointerId: Int,
@@ -84,6 +91,7 @@ class StrokeWriter<K>(private val ink: NotebookInk, private val wetLayer: WetLay
         lastFinishMs = timeMs
         lastWorkMs = timeMs
         wetLayer.finish(writing.key)
+        onFinished(writing.target.page, stroke)
         return stroke
     }
 
