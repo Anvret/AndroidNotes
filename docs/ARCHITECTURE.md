@@ -24,7 +24,8 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Asset | An imported file (PDF, image), stored under its SHA-256 hash. | Attachment |
 | Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
 | Selection | The strokes chosen with the lasso, all on one page. | Group |
-| Handle | What the stylus grabs on the frame of the selection: 4 corners to resize it, one to turn it. | Grip, Anchor |
+| Selected image | The one image chosen with a finger. Never together with a selection. | Active image |
+| Handle | What the stylus grabs on the frame of the selection, or a finger on that of the selected image: 4 corners to resize it, one to turn it. | Grip, Anchor |
 | Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
@@ -127,16 +128,24 @@ files/assets/<sha256>               an imported file, never changed
 files/assets/<uuid>.tmp             an import that is running, or was interrupted
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
 cache/thumbnails/<pageId>-dark.webp the same page in dark mode
+cache/import/<uuid>                 a copy of an image being imported, deleted at the end or by the next import
 ```
 
 - **Thumbnails** (`ThumbnailRepository`): one per page and theme, drawn when it is shown, off the main thread
   and one at a time. After the image, the file holds what it was drawn from (background, size, source,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
+  One that misses an image is shown, but not kept.
 - **Assets** (`AssetRepository`): always in this order: the file, written and synced under a temporary
   name then renamed; the `page_asset` row; the page or the image that shows it. `import`, or
   `importAll` for several files, keeps the assets from the purge until its block, which saves the
   rows, returns: save them inside, never after. A row only goes away with its page row, so undo and
   the trash always find their assets.
+- **Import of an image** (`ImageImporter`, for every way to add one): the picked file is copied first,
+  because the source can be another app or the cloud. Then `ImageCodec` checks it entirely, turns it
+  upright (EXIF) and reduces it to 4,000 px, in bands of rows, so that a large image is never whole in
+  memory. The result is the asset; an upright image that is small enough keeps its bytes. JPEG stays
+  JPEG and PNG stays PNG. What is wrong with the image is an `ImageImportException` with its reason;
+  any other `IOException` is the storage. A cancellation never waits for the source.
 - **Purge of the assets** (`AssetRepository.deleteUnused`): at the end of every trash purge, so at
   each app start too. It deletes the assets that no row names, and what interrupted imports left. The
   check and the deletion hold the lock that an import takes to name its file. It deletes no asset if
@@ -192,6 +201,16 @@ hand-over    → the stroke is not wet any more → dry stroke
   which draws on any canvas. The preview draws the pen as plain lines, which is much quicker.
 - **Threads**: the ink of a page is an immutable `PageInk`; an edit makes another one. The workers
   only read the one they were given, the main thread decides whether their result is still wanted.
+- **Image layer** (`ImageLayer`): the images are drawn between the background and the tiles of the ink,
+  by the GPU, never in the tiles. A stroke therefore draws no image again, and an image that moves
+  draws no ink again. `ImagePictures` (plain Kotlin) keeps the decoded pixels: for each image a small
+  picture of 512 px at most, and tiles of what is on screen at the resolution of the zoom, decoded by
+  their own two threads with `BitmapRegionDecoder`. The tiles on screen take 64 MB at most (the largest
+  images are shown less sharp beyond that), 96 MB with those kept, and the small pictures 48 MB. The
+  last complete picture stays until the new one is ready. A missing asset shows a gray frame with a
+  cross. Its file is looked for again when its page is loaded again.
+- **Images on any canvas**: `ImageRenderer` places, turns and cuts them, for the screen, the
+  thumbnails and the PDF. They keep their real colors in dark mode.
 - **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths:
   at this size they look like those of ink.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
@@ -200,7 +219,17 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
 - **Long press**: one finger held in place on a page opens the page menu (`LongPressGesture`). Until
-  the next touch, the fingers then do nothing else. Any other pointer cancels it.
+  the next touch, the fingers then do nothing else. Any other pointer cancels it. On an image that is
+  not locked, it opens the menu of the image instead.
+- **Fingers on images** (`ImageTouch`, `ImageFrame`, plain Kotlin): a tap selects the topmost image, a
+  tap beside it or a second one on it drops it. A drag that starts on the **selected** image or its
+  handles moves, resizes or turns it, and the pages wait; on any other image it scrolls. A second
+  finger that lands before the image moved gives the touch to the pages, to zoom. The stylus always
+  writes: when it lands, the drag is given up and the image is no longer selected.
+- **Selected image** (`EditorSession.images`, an `ImageSelection`): nothing is saved before the finger
+  is lifted, then the change is one edit; an interrupted drag gives the image its place back. The math
+  is in `ImageGeometry.kt`: the proportions never change, and the center of the visible part stays on
+  the page, so that an image can always be brought back. The handles stay on screen.
 - **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
   leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
   lifted. A fling, a pinch or a zoom never does.
@@ -370,6 +399,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 
 ## Undo and redo
 
+- An edit on an image (`ImageChange` in an `InkEdit`) = its state before and after. Undo writes the
+  old state with a new `updatedAt` (ADR 0005). Forward and backward go past one image, or past all
+  those that share its `orderKey`.
 - An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted, or one of these
   for each page if it covers several (`InkEdits`: an eraser gesture). Undo and redo only flip
   `deletedAt`, and are saved in the journal like any edit.
@@ -409,7 +441,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
   eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
-  `replace` or `delete`, a paste with `add`, an undo or a redo with `apply`. It keeps the memory, the
+  `replace` or `delete`, a paste with `add`, an image with `addImage`, `changeImage` or `deleteImage`, an undo or a redo with `apply`. It keeps the memory, the
   files and the screen equal, and never saves on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
@@ -432,6 +464,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
   screen, because the bar may have changed size in between. The bar then keeps its left edge as far
   as it fits in the window.
+- An image is imported in the `viewModelScope`, one at a time, while the notebook can be used. Leaving
+  the notebook gives it up, unless it is being put on its page: `OpenNotebooks` then waits for it.
 - `OpenNotebooks` removes the empty pages at the end of a notebook (never its first page) when its
   `NotebookViewModel` is cleared, in a scope of the application. If the app is killed first, the
   pages stay until the notebook is left again. Opening a notebook waits for this removal.
@@ -468,7 +502,10 @@ export starts, chooses how a stroke becomes a path:
   (`StrokePathRenderer`). A stroke that stays in place is a filled disc, so that it does not depend
   on how PDF code and viewers treat a line without length.
 
-In both, the highlighter is transparent and under pen ink.
+In both, the highlighter is transparent and under pen ink, and the images are under all the ink.
+
+- **Images**: at 200 dots per inch. `PdfDocument` keeps their pixels until the file is written, so all
+  the pages share 384 MB (`ImageBudget`): beyond that, the images of a page are less sharp.
 
 - **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
   has no hole and, transparent, gets no darker.
