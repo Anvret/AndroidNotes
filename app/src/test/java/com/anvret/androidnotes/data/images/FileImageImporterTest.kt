@@ -26,6 +26,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private val JPEG_START = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1)
+private val PROGRESSIVE = JPEG_START.copyOf(3) + byteArrayOf(0xC2.toByte(), 0, 2)
 private val PNG_START = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
 class FileImageImporterTest {
@@ -93,6 +94,17 @@ class FileImageImporterTest {
     }
 
     @Test
+    fun `a photo of 200 million pixels is accepted, and a small progressive one is rewritten`() {
+        codec.info = ImageInfo(16_320, 12_240, UPRIGHT)
+        assertEquals(4_000, import { it }.widthPx)
+        codec.reducedTypes.clear()
+        codec.info = ImageInfo(1_000, 500, UPRIGHT)
+        open = { ByteArrayInputStream(PROGRESSIVE) }
+        assertEquals(1_000, import { it }.widthPx)
+        assertEquals(listOf(ImageType.JPEG), codec.reducedTypes)
+    }
+
+    @Test
     fun `each failure says why and leaves nothing`() {
         assertFailure(Reason.UNREADABLE) { open = { null } }
         assertFailure(Reason.UNREADABLE) { open = { throw IOException("offline") } }
@@ -105,7 +117,9 @@ class FileImageImporterTest {
         open = { ByteArrayInputStream(JPEG_START) }
         assertFailure(Reason.DAMAGED) { codec.info = null }
         assertFailure(Reason.TOO_LARGE) { codec.info = ImageInfo(20_000, 20_000, UPRIGHT) }
-        codec.info = ImageInfo(8_000, 6_000, UPRIGHT)
+        open = { ByteArrayInputStream(PROGRESSIVE) }
+        assertFailure(Reason.TOO_LARGE) { codec.info = ImageInfo(8_000, 6_000, UPRIGHT) }
+        open = { ByteArrayInputStream(JPEG_START) }
         assertFailure(Reason.DAMAGED) { codec.isComplete = false }
         codec.isComplete = true
         assertFailure(Reason.DAMAGED) { codec.reduce = { false } }

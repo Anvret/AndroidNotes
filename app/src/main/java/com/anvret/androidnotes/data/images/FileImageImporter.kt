@@ -23,31 +23,16 @@ import kotlinx.coroutines.withContext
 
 private const val MAX_FILE_BYTES = 100L * 1024 * 1024
 
-/** Above this, decoding could take minutes. The largest phone photos have 200 million. */
-private const val MAX_PIXELS = 250_000_000L
+/**
+ * The largest phone sensors have 200 million pixels. Such photos are decoded in bands of rows, so
+ * their size only costs time.
+ */
+private const val MAX_PIXELS = 210_000_000L
+
+/** Decoding a progressive image takes all of it in memory: up to 160 MB for this many pixels. */
+private const val MAX_PROGRESSIVE_PIXELS = 40_000_000L
 
 private const val BUFFER_BYTES = 64 * 1024
-
-/** The types that are imported, with the first bytes of their files. */
-internal enum class ImageType(private vararg val signature: Int) {
-    JPEG(0xFF, 0xD8, 0xFF),
-    PNG(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
-
-    private fun matches(start: ByteArray) =
-        start.size >= signature.size &&
-            signature.indices.all { start[it] == signature[it].toByte() }
-
-    companion object {
-        private const val LONGEST = 8
-
-        /** Whatever its name says. Null if it is something else. */
-        fun of(file: File): ImageType? {
-            val start = ByteArray(LONGEST)
-            val count = file.inputStream().use { it.read(start) }
-            return entries.find { it.matches(start.copyOf(maxOf(0, count))) }
-        }
-    }
-}
 
 /** Opens what the picker of Android gave. */
 internal fun interface ImageSource {
@@ -120,8 +105,10 @@ internal class FileImageImporter(
     /** Checks the image, and reduces it in [reduced] if needed. */
     private suspend fun prepare(original: File, reduced: File): Prepared {
         val type = ImageType.of(original) ?: throw ImageImportException(Reason.UNSUPPORTED)
-        val info = codec.info(original) ?: throw ImageImportException(Reason.DAMAGED)
-        if (info.width.toLong() * info.height > MAX_PIXELS) {
+        val header = codec.info(original) ?: throw ImageImportException(Reason.DAMAGED)
+        val info = header.copy(isProgressive = isProgressive(original, type))
+        val maxPixels = if (info.isProgressive) MAX_PROGRESSIVE_PIXELS else MAX_PIXELS
+        if (info.width.toLong() * info.height > maxPixels) {
             throw ImageImportException(Reason.TOO_LARGE)
         }
         val context = currentCoroutineContext()

@@ -17,7 +17,13 @@ private const val BAND_MARGIN = 4
 internal const val UPRIGHT = 1
 
 /** What the header of an image says. [orientation] is the one of EXIF, from 1 to 8. */
-internal data class ImageInfo(val width: Int, val height: Int, val orientation: Int)
+internal data class ImageInfo(
+    val width: Int,
+    val height: Int,
+    val orientation: Int,
+    /** See the function of the same name. The codec leaves it false. */
+    val isProgressive: Boolean = false,
+)
 
 /** Rows [from] until [until] of the reduced image, made from these rows of the original. */
 internal data class Band(val from: Int, val until: Int, val sourceTop: Int, val sourceBottom: Int)
@@ -39,8 +45,11 @@ internal class ImageReduction(val info: ImageInfo) {
     val uprightWidth = if (isSideways) height else width
     val uprightHeight = if (isSideways) width else height
 
-    /** False if the file can be kept as it is. */
-    val isNeeded = longest > MAX_IMAGE_SIDE_PX || info.orientation != UPRIGHT
+    /**
+     * False if the file can be kept as it is. A progressive one is written again: each tile shown
+     * would need the whole image.
+     */
+    val isNeeded = longest > MAX_IMAGE_SIDE_PX || info.orientation != UPRIGHT || info.isProgressive
 
     /** Only one pixel out of this is decoded, in each direction. The rest of the way is scaled. */
     val sample = Integer.highestOneBit(maxOf(1, (1 / scale).toInt()))
