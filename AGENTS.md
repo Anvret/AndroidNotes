@@ -19,6 +19,7 @@ Android version is a laggy web app). Solo personal project, sideloaded with adb,
 - `docs/ARCHITECTURE.md`: modules, layers, data model, ink pipeline. Source of truth for the
   architecture. Read the sections your task touches before coding.
 - `docs/mvp.md`: what v1 contains. Anything not listed there is out of v1.
+- `docs/v2.md`: what v2 adds, with ADR 0004 to 0007. No v2 code before v1 is merged.
 - `docs/adr/`: one file per decision (context, choice, why). Never go against an ADR without asking.
 - Figma mockups: https://www.figma.com/design/66T5c0qlaUj3wyLyQNoDyI/AndroidNotes. Read the frames
   of a screen before coding it. They show the **long-term goal, not v1**: build
