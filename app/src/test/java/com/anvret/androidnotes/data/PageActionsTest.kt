@@ -221,6 +221,25 @@ class PageActionsTest {
     }
 
     @Test
+    fun `the undo of a format does not cut the ink that a merge brought`() = runActions {
+        val page = pages().single()
+        val change = checkNotNull(setA4(page))
+        val mine = stroke(0)
+        strokes.save(page, StrokeEdit(listOf(mine)))
+        val undone = DeletionChange(mine.withDeletedAt(2_000, now = 2_000))
+        strokes.save(page, StrokeEdit(deletionChanges = listOf(undone)))
+        // Only what the user drew since, and undid: the format changes back, and forth.
+        assertEquals(page.size, repository.applyPageEdit(change.reversed()).size)
+        assertEquals(change.after.size, repository.applyPageEdit(change).size)
+
+        strokes.merge(page, PageStrokes(listOf(stroke(1))))
+        val kept = repository.applyPageEdit(change.reversed())
+
+        assertEquals(PageFormat.A4, kept.format)
+        assertEquals(change.after.size, kept.size)
+    }
+
+    @Test
     fun `the duplicate of an empty page has no ink`() = runActions {
         val copy = repository.duplicatePage(pages().single().id).after
 

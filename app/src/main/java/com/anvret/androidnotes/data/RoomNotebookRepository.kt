@@ -194,7 +194,29 @@ class RoomNotebookRepository(
             val orderKey = orderKeys(page.notebookId).freeKeyFrom(changed.orderKey)
             changed = changed.copy(orderKey = orderKey)
         }
+        // A refusal would block the history: the rest of the edit is done.
+        if (!changed.hasSamePaperAs(page) && hasVisibleInk(page)) {
+            changed =
+                changed.copy(
+                    format = page.format,
+                    orientation = page.orientation,
+                    size = page.size,
+                )
+        }
         if (changed == page) page else update(page, changed).after
+    }
+
+    private fun Page.hasSamePaperAs(other: Page) =
+        format == other.format && orientation == other.orientation && size == other.size
+
+    /**
+     * Deleted strokes do not count: the history has just undone them. When unsure, there is some.
+     */
+    private suspend fun hasVisibleInk(page: Page): Boolean {
+        val content = strokeRepository.load(page)
+        return content.readOnly != null ||
+            content.strokes.any { it.deletedAt == null } ||
+            content.images.any { it.deletedAt == null }
     }
 
     /** The merge uses it too: nothing else writes a page row meanwhile. */
