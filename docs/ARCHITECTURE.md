@@ -404,7 +404,9 @@ the class; the row of the notebook last, only if it did not change meanwhile.
   new page file, then the journal is deleted, as in a compaction. Nothing new: nothing is written.
 - Page rows are written inside `RoomNotebookRepository.pageAction`, like any page action.
 - `page_asset` rows are added even if the file is missing: it never stops the ink. The result lists
-  the missing assets.
+  the missing assets. It also lists the pages with ink that does not show (`hiddenInk`): on a deleted
+  page, or past the edge.
+- The ink is saved and shown together, even if the caller is cancelled in between.
 - A page that one side cannot read, or from a newer version, keeps its files and its row. The
   deletion of its notebook is then refused: its ink may be newer.
 - **On screen** (`OpenInk`, implemented by `NotebookInk`): the merge waits until the drafts of the
@@ -412,6 +414,11 @@ the class; the row of the notebook last, only if it did not change meanwhile.
   pointer lands and the last one leaves). It shows the result at such a moment too, computed on a
   worker. It is not in the undo history, whose edits only hold IDs: they work on the merged strokes.
   Deletions and purges of what is on screen wait for the first merge after it is closed.
+- **A deletion** runs in `OpenNotebooks.runIfClosed`: only if the notebook was neither opened nor
+  closed since its ink was looked at. A screen opened meanwhile waits for the end before it reads.
+- **The page list**: the merge announces each row before it writes it (`OpenInk.expectPage`). As long
+  as something touches the screen, `EditorSession.updatePages` leaves these rows as they were, and
+  shows at once what the user did. The rest comes at the end of the touch.
 - A notebook purged earlier in the same run of the app can come back: `StrokeRepository.allowNotebook`.
 
 ## Undo and redo
@@ -421,7 +428,8 @@ the class; the row of the notebook last, only if it did not change meanwhile.
   `deletedAt`, and are saved in the journal like any edit.
 - Page actions (insert, duplicate, delete, move, background, format) are edits too. Each one returns
   a `PageEdit`, which `NotebookRepository.applyPageEdit` redoes, or undoes once reversed. The page
-  keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`.
+  keeps its ID: undoing an insert is a soft delete, undoing a delete clears `deletedAt`. Undoing a
+  format leaves it as it is if a merge brought ink meanwhile.
 - One history per open notebook, 200 edits, in memory only: it is cleared when the notebook closes.
 - `EditHistory` (`EditorSession.history`) runs edits, undos and redos one at a time, in the order they
   were asked: `perform` for a user action, `undo` and `redo` with the function that saves. One that
