@@ -25,6 +25,8 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
 | Selection | The strokes chosen with the lasso, all on one page. | Group |
 | Selected image | The one image chosen with a finger. Never together with a selection. | Active image |
+| Crop | The rectangle of an image that shows. The whole image is kept. | Cut, Trim |
+| Locked image | An image that ignores the fingers, until it is unlocked from the page menu. | Pinned, Frozen |
 | Handle | What the stylus grabs on the frame of the selection, or a finger on that of the selected image: 4 corners to resize it, one to turn it. | Grip, Anchor |
 | Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
@@ -231,6 +233,16 @@ hand-over    → the stroke is not wet any more → dry stroke
   is lifted, then the change is one edit; an interrupted drag gives the image its place back. The math
   is in `ImageGeometry.kt`: the proportions never change, and the center of the visible part stays on
   the page, so that an image can always be brought back. The handles stay on screen.
+- **Crop** (`ImageSelection.crop`, `CropFrame`): the selected image is shown whole, shaded where it is
+  cut off, with a handle on each corner and side. Fingers beside the handles scroll and zoom; there is
+  no tap nor long press. Nothing is saved before it is confirmed, then it is one edit, and what still
+  shows does not move (unless its middle is outside the page: it is brought back). The crop is given
+  up when the stylus lands, or when the image is changed by an undo, dropped or unloaded.
+- **Locked images**: `imageAt` skips them, so a tap, a drag, a pinch or a long press goes to what is
+  under them. The page menu unlocks the only one of the page, or starts `EditorSession.unlocking`
+  (`ImageUnlocking`): each is shown over the ink, a tap unlocks the topmost one there, and the other
+  gestures still move the pages. It ends when none is left, with a tap beside them, or when the stylus
+  lands. While images are cropped or unlocked, `uiState.imageMode` shows a bar that ends it.
 - **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
   leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
   lifted. A fling, a pinch or a zoom never does.
@@ -508,6 +520,7 @@ In both, the highlighter is transparent and under pen ink, and the images are un
 
 - **Images**: at 200 dots per inch. `PdfDocument` keeps their pixels until the file is written, so all
   the pages share 384 MB (`ImageBudget`): beyond that, the images of a page are less sharp.
+  Only the pixels that show are in the file, never what is cropped out or beyond the page.
   One that cannot be read is a gray frame, and the message at the end says how many there are.
 
 - **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
