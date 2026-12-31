@@ -43,8 +43,12 @@ class OpenNotebooks(
     private val cleanups = HashMap<UUID, Job>()
     private val inks = HashMap<UUID, List<OpenInk>>()
 
+    /** How many times each notebook was opened or closed. */
+    private val visits = HashMap<UUID, Int>()
+
     /** @param ink what shows the notebook, for the merge */
     fun open(notebookId: UUID, ink: OpenInk? = null) {
+        visits.merge(notebookId, 1, Int::plus)
         openCounts.value += notebookId to (openCounts.value[notebookId] ?: 0) + 1
         if (ink != null) inks[notebookId] = inks[notebookId].orEmpty() + ink
     }
@@ -54,9 +58,40 @@ class OpenNotebooks(
     /** What shows a notebook now. */
     fun inks(notebookId: UUID): List<OpenInk> = inks[notebookId].orEmpty()
 
+    /**
+     * Changes when the notebook is opened or closed: if it is the same as before, nobody could
+     * write in a notebook that was closed then.
+     */
+    fun visits(notebookId: UUID): Int = visits[notebookId] ?: 0
+
     /** Waits until the pages of a notebook that was just left are cleaned up. */
     suspend fun awaitCleanup(notebookId: UUID) {
-        cleanups[notebookId]?.join()
+        while (true) {
+            val cleanup = cleanups[notebookId]?.takeIf { it.isActive } ?: return
+            cleanup.join()
+        }
+    }
+
+    /**
+     * Runs [action], which deletes something in a notebook, unless it is on screen or was since
+     * [seenVisits]. If it is opened meanwhile, its screen waits for the end, as for a cleanup.
+     *
+     * @param seenVisits the [visits] when the caller looked at the ink
+     * @return null if [action] did not run
+     */
+    suspend fun <T : Any> runIfClosed(
+        notebookId: UUID,
+        seenVisits: Int,
+        action: suspend () -> T,
+    ): T? {
+        if (isOpen(notebookId) || visits(notebookId) != seenVisits) return null
+        val running = Job()
+        cleanups[notebookId] = running
+        try {
+            return action()
+        } finally {
+            running.complete()
+        }
     }
 
     /**
@@ -90,8 +125,12 @@ class OpenNotebooks(
             scope.launch { saveLastStrokes() }
             return
         }
+        visits.merge(notebookId, 1, Int::plus)
+        val previous = cleanups[notebookId]
         cleanups[notebookId] = scope.launch {
             saveLastStrokes()
+            // Who waits for this one waits for [runIfClosed] too.
+            previous?.join()
             try {
                 repository.deleteEmptyLastPages(notebookId)
             } catch (_: IOException) {

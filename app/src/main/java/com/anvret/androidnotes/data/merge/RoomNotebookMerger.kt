@@ -72,17 +72,19 @@ class RoomNotebookMerger(
         withContext(dispatcher) { merging.withLock { purge(notebookId) } }
 
     private suspend fun purge(id: UUID): NotebookOutcome {
-        awaitCleanup(id)
         if (withIOExceptions { dao.notebook(id) } == null) return NotebookOutcome.PURGED
-        // What is written on screen would be dropped without a word.
-        if (isOpen(id)) return NotebookOutcome.WAITS_FOR_CLOSE
-        trashPurge.purgeNotebook(id)
-        return NotebookOutcome.PURGED
+        return withContext(main) {
+            openNotebooks.awaitCleanup(id)
+            // What is written on screen would be dropped without a word.
+            openNotebooks.runIfClosed(id, openNotebooks.visits(id)) {
+                trashPurge.purgeNotebook(id)
+                NotebookOutcome.PURGED
+            } ?: NotebookOutcome.WAITS_FOR_CLOSE
+        }
     }
 
     private suspend fun mergeNotebook(copy: NotebookCopy): NotebookMergeResult {
         val id = copy.notebook.id
-        awaitCleanup(id)
         val row = dao.notebook(id)
         if (copy.notebook.deletedAt == PURGE_STARTED || row?.deletedAt == PURGE_STARTED) {
             return NotebookMergeResult(NotebookOutcome.BEING_PURGED)
@@ -122,14 +124,14 @@ class RoomNotebookMerger(
         content.readOnly?.let {
             return PageOutcome.NotReadable(it, isHere = false)
         }
-        val isOpen =
+        val visits =
             withContext(main) {
                 openNotebooks.inks(notebookId).forEach { it.awaitSettled(pageId) }
-                // If it was closed meanwhile.
+                // If it was closed meanwhile, or just before.
                 openNotebooks.awaitCleanup(notebookId)
-                openNotebooks.isOpen(notebookId)
+                openNotebooks.visits(notebookId)
             }
-        val saved = repository.pageAction { savePage(copy.page, content, isOpen) }
+        val saved = repository.pageAction { savePage(copy.page, content, visits) }
         missingAssets += saved.missingAssets
         saved.content?.let { merged ->
             // Those on screen now: the notebook may have been opened or closed since.
@@ -151,7 +153,7 @@ class RoomNotebookMerger(
     private suspend fun savePage(
         copy: Page,
         copyContent: PageStrokes,
-        isOpen: Boolean,
+        visits: Int,
     ): SavedPage {
         val notebook = dao.notebook(copy.notebookId)
         if (notebook == null || notebook.deletedAt == PURGE_STARTED) throw PurgeStartedException()
@@ -185,11 +187,16 @@ class RoomNotebookMerger(
         replacePage(row, first)
         val missing = assets.addAllToPage(page.id, hashes)
         val saved = strokeRepository.merge(first, copyContent)
-        // The user could be about to write on it: a new stroke would go away with the page.
-        val waits =
-            row.deletedAt == null && page.deletedAt != null && (isOpen || isOpen(page.notebookId))
-        if (!waits) replacePage(first, page)
-        val outcome = if (waits) PageOutcome.WaitsForClose else PageOutcome.Merged
+        if (row.deletedAt != null || page.deletedAt == null) {
+            replacePage(first, page)
+            return SavedPage(PageOutcome.Merged, saved, missing)
+        }
+        // On screen the user could be about to write on it: a new stroke would go away with it.
+        val isDeleted =
+            withContext(main) {
+                openNotebooks.runIfClosed(page.notebookId, visits) { replacePage(first, page) }
+            }
+        val outcome = if (isDeleted == null) PageOutcome.WaitsForClose else PageOutcome.Merged
         return SavedPage(outcome, saved, missing)
     }
 
@@ -205,8 +212,11 @@ class RoomNotebookMerger(
      */
     private suspend fun mergeRow(copy: Notebook, isAllRead: Boolean): NotebookOutcome {
         while (true) {
-            awaitCleanup(copy.id)
-            val wasOpen = isOpen(copy.id)
+            val visits =
+                withContext(main) {
+                    openNotebooks.awaitCleanup(copy.id)
+                    openNotebooks.visits(copy.id)
+                }
             val row = dao.notebook(copy.id)?.toModel()
             if (row == null || row.deletedAt == PURGE_STARTED) return NotebookOutcome.BEING_PURGED
             var merged = mergeNotebooks(row, copy, lastInkAt = null)
@@ -216,7 +226,16 @@ class RoomNotebookMerger(
                 if (merged.deletedAt != null && row.deletedAt == null) {
                     if (!isAllRead || !ink.isComplete) return NotebookOutcome.DELETION_REFUSED
                     // Reading all the ink takes time: some may have been written since.
-                    if (wasOpen || isOpen(row.id)) return NotebookOutcome.WAITS_FOR_CLOSE
+                    val isDeleted =
+                        withContext(main) {
+                            openNotebooks.runIfClosed(row.id, visits) {
+                                replaceNotebook(row, merged)
+                            }
+                        }
+                    if (isDeleted == true) return NotebookOutcome.MERGED
+                    if (isDeleted == null && isOpen(row.id)) return NotebookOutcome.WAITS_FOR_CLOSE
+                    // Opened and closed, or renamed meanwhile.
+                    continue
                 }
             }
             if (merged == row || replaceNotebook(row, merged)) return NotebookOutcome.MERGED
@@ -252,10 +271,6 @@ class RoomNotebookMerger(
             deletedAt = merged.deletedAt,
             deviceId = merged.deviceId,
         ) > 0
-
-    /** The last strokes of a notebook just left are still being saved. */
-    private suspend fun awaitCleanup(notebookId: UUID) =
-        withContext(main) { openNotebooks.awaitCleanup(notebookId) }
 
     private suspend fun isOpen(notebookId: UUID): Boolean =
         withContext(main) { openNotebooks.isOpen(notebookId) }

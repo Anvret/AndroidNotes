@@ -17,6 +17,7 @@ import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.TrashDao
 import com.anvret.androidnotes.data.assets.FileAssetRepository
 import com.anvret.androidnotes.data.proto.PageFile
@@ -38,6 +39,8 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlin.random.Random
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -363,6 +366,53 @@ class NotebookMergerTest {
     }
 
     @Test
+    fun `ink written during the search of the last ink keeps the notebook`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
+        val drawn = stroke(1).copy(createdAt = 9_500, updatedAt = 9_500)
+        var isWritten = false
+        // The ink was read, the deletion is not written yet.
+        device.afterLoad = {
+            if (!isWritten) {
+                isWritten = true
+                device.app.openNotebooks.open(NOTEBOOK.id)
+                device.app.openNotebooks.close(NOTEBOOK.id) {
+                    device.app.strokes.save(PAGE, StrokeEdit(added = listOf(drawn)))
+                }
+            }
+        }
+
+        val result = device.merge(state(NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 9_000)))
+
+        assertTrue(isWritten)
+        assertEquals(NotebookOutcome.MERGED, result.notebook)
+        assertNull(device.notebook().row.deletedAt)
+    }
+
+    @Test
+    fun `a notebook opened while it is purged is only read once it is gone`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
+        val openNotebooks = device.app.openNotebooks
+        var pagesOnScreen: Int? = null
+        device.beforePurge = {
+            openNotebooks.open(NOTEBOOK.id)
+            backgroundScope.launch {
+                openNotebooks.awaitCleanup(NOTEBOOK.id)
+                pagesOnScreen = device.dao.allPages(NOTEBOOK.id).size
+            }
+            // Long enough for the screen, if it did not wait.
+            delay(1_000)
+        }
+
+        val outcome = device.app.merger.applyPurgeMark(NOTEBOOK.id)
+        runCurrent()
+
+        assertEquals(NotebookOutcome.PURGED, outcome)
+        assertEquals(0, pagesOnScreen)
+    }
+
+    @Test
     fun `a rename during the merge is not lost`() = runTest {
         val device = Device()
         device.put(state(NOTEBOOK))
@@ -438,6 +488,11 @@ class NotebookMergerTest {
 
         var failFrom = Int.MAX_VALUE
 
+        /** During the merges only: the ink of a page was read, or merged. */
+        var afterLoad: suspend () -> Unit = {}
+        var afterSave: suspend () -> Unit = {}
+        var beforePurge: suspend () -> Unit = {}
+
         init {
             dao.beforeWriteNotebook = ::step
             dao.beforeInsertPage = { step() }
@@ -466,11 +521,18 @@ class NotebookMergerTest {
             private val assetRepository =
                 FileAssetRepository(assets, notebooks, PageAssetDao(), dispatcher, files)
             val openNotebooks = OpenNotebooks(repository, test.backgroundScope)
+            private val mergedStrokes =
+                object : StrokeRepository by strokes {
+                    override suspend fun load(page: Page) = strokes.load(page).also { afterLoad() }
+
+                    override suspend fun merge(page: Page, copy: PageStrokes) =
+                        strokes.merge(page, copy).also { afterSave() }
+                }
             val merger =
                 RoomNotebookMerger(
                     dao,
                     repository,
-                    strokes,
+                    mergedStrokes,
                     assetRepository,
                     RoomTrashPurge(
                         PurgeDao(),
@@ -544,6 +606,7 @@ class NotebookMergerTest {
             override suspend fun startPurge(deletedBefore: Long, now: Long) = error("Not used")
 
             override suspend fun startPurgeOf(id: UUID, now: Long) {
+                beforePurge()
                 dao.notebooks.computeIfPresent(id) { _, row -> row.copy(deletedAt = 0) }
             }
 
