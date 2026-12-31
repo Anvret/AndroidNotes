@@ -12,9 +12,9 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Library | The home screen listing the notebooks. | Home, Dashboard |
 | Notebook | An ordered set of pages, with a title. Its thumbnail is its first page. | Note, Document, File |
 | Page | One sheet of a notebook: a background, its images and its strokes. One page file on disk (ADR 0001), plus its journal (ADR 0002). | Sheet, Canvas |
-| Background | What is under the ink: a paper template (blank, lined, grid, dotted), or the source of an imported page. |
+| Background | What is under the ink: a paper template (blank, lined, grid, dotted), or the source of an imported page. | Template, Layer |
 | Source | The PDF page or the image that an imported page shows under its ink (ADR 0004). | Background image |
-| Image | A picture placed in a page, under all its ink. It can change, unlike a stroke (ADR 0005). | Picture, Photo | Template, Layer |
+| Image | A picture placed in a page, under all its ink. It can change, unlike a stroke (ADR 0005). | Picture, Photo |
 | Stroke | One pen-down to pen-up line, immutable once finished (ADR 0001). | Line, Path, Drawing |
 | Input point | One stylus sample: position, pressure, tilt, time. A stroke is a list of them. | Point, Sample |
 | Wet stroke | The stroke being drawn, rendered in the front buffer. | Live stroke |
