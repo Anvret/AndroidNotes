@@ -2,7 +2,7 @@
 # Build, install and run AndroidNotes on the tablet, with short filtered output for agents.
 # Usage: bash scripts/device.sh <check|install|run|log|crash|connect <ip:port>>
 #   check    list devices; fail if none or several (set ANDROID_SERIAL to pick one)
-#   install  build the debug APK and install it
+#   install  build the release APK (prototype: a debug build is twice as slow) and install it
 #   run      install, clear the logs, launch the app, then print its warnings and errors
 #   log      warnings and errors of the running app (last 60 lines)
 #   crash    the crash buffer (last 40 lines)
@@ -36,9 +36,9 @@ check() {
 
 install() {
   check
-  local output filtered apk=app/build/outputs/apk/debug/app-debug.apk
+  local output filtered apk=app/build/outputs/apk/release/app-release.apk
   # Trust Gradle's exit code: an APK left by an older build may still be there.
-  if ! output=$(./gradlew assembleDebug -q 2>&1); then
+  if ! output=$(./gradlew assembleRelease -q 2>&1); then
     filtered=$(awk '/What went wrong/ {n=5} n-- > 0 || /^e:|error:|FAILED/' <<<"$output" | head -40 || true)
     # No match means Gradle never ran (Java, wrapper download): show the start of the output.
     [ -n "$filtered" ] || filtered=$(head -20 <<<"$output")

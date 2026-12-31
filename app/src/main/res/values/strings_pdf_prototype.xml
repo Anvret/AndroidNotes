@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Prototype of issue #90, never merged. The lines of the report are in PdfPrototype.kt. -->
+<resources>
+    <string name="proto_app_name">Proto PDF</string>
+    <string name="proto_ready">1. « Créer les PDF ». 2. « Tout mesurer ». Puis les essais à la main.</string>
+    <string name="proto_section_files">Fichiers</string>
+    <string name="proto_create">Créer les PDF de test</string>
+    <string name="proto_pick">Ouvrir un PDF de la tablette</string>
+    <string name="proto_section_measure">Mesurer</string>
+    <string name="proto_measure_all">Tout mesurer (quelques minutes)</string>
+    <string name="proto_measure_this">Mesurer le PDF affiché</string>
+    <string name="proto_bad_files">Fichiers abîmés et protégés</string>
+    <string name="proto_section_view">Affichage</string>
+    <string name="proto_mode_pdf">Vrai PDF</string>
+    <string name="proto_mode_dpi">Image %1$d dpi</string>
+    <string name="proto_zoom">Zoom %1$d %%</string>
+    <string name="proto_section_export">Exporter</string>
+    <string name="proto_ink_outline">Encre : contour exact</string>
+    <string name="proto_ink_line">Encre : ligne simple</string>
+    <string name="proto_ink_much">Beaucoup d\'encre (1 000 traits par page)</string>
+    <string name="proto_export_mixed">Carnet mixte, %1$s</string>
+    <string name="proto_export_shown">PDF affiché, %1$s</string>
+    <string name="proto_share">Partager le dernier export</string>
+    <string name="proto_copy">Copier le rapport</string>
+    <string name="proto_clear">Effacer le rapport</string>
+    <string name="proto_busy">En cours : ne pas toucher l\'écran.</string>
+    <string name="proto_position">Page %1$d / %2$d, zoom %3$d %%</string>
+</resources>
