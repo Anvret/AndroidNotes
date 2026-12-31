@@ -47,6 +47,16 @@ class NotebookCopy(
     val pages: List<PageCopy>,
     /** There is a purge mark for this notebook, wherever it comes from. It beats everything. */
     val isPurged: Boolean = false,
+    /**
+     * For a restore: when the copy puts the notebook in the trash of this device, it is as if it
+     * had been deleted at this time. With its real date, it could be purged at the next start.
+     */
+    val trashedAt: Long? = null,
+    /**
+     * For a restore: a page of this device whose file is damaged is replaced by that of the copy
+     * ([StrokeRepository.replaceDamaged]).
+     */
+    val repairsPages: Boolean = false,
 )
 
 /**
@@ -55,8 +65,14 @@ class NotebookCopy(
  * @property read gives the strokes and the images, the deleted ones included, when their turn comes
  *   so that a single page is in memory. For a page file,
  *   [com.anvret.androidnotes.data.strokes.readPageFile] does it.
+ * @property readDamagedFiles gives the files of a page that [read] says cannot be read, as they
+ *   are. If this device has nothing of the page, it gets it as unreadable as it is there.
  */
-class PageCopy(val page: Page, val read: suspend () -> PageStrokes)
+class PageCopy(
+    val page: Page,
+    val readDamagedFiles: suspend () -> List<DamagedFile> = { emptyList() },
+    val read: suspend () -> PageStrokes,
+)
 
 data class NotebookMergeResult(
     val notebook: NotebookOutcome,
@@ -73,6 +89,8 @@ data class NotebookMergeResult(
      * with its ink is there too, each time it is merged.
      */
     val hiddenInk: Map<UUID, Set<HiddenInk>> = emptyMap(),
+    /** The damaged pages of this device that the copy replaced, see [NotebookCopy.repairsPages]. */
+    val repairedPages: Set<UUID> = emptySet(),
 ) {
     /** Whether merging the same copy again would change nothing. */
     val isComplete: Boolean

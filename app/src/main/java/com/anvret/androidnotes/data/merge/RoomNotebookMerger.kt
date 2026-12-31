@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data.merge
 
 import com.anvret.androidnotes.data.AssetRepository
+import com.anvret.androidnotes.data.DamagedFile
 import com.anvret.androidnotes.data.HiddenInk
 import com.anvret.androidnotes.data.NotebookCopy
 import com.anvret.androidnotes.data.NotebookDao
@@ -12,10 +13,12 @@ import com.anvret.androidnotes.data.PageAssetEntity
 import com.anvret.androidnotes.data.PageCopy
 import com.anvret.androidnotes.data.PageOutcome
 import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.strokes.PageContent
+import com.anvret.androidnotes.data.strokes.PageReadOnlyException
 import com.anvret.androidnotes.data.toEntity
 import com.anvret.androidnotes.data.toModel
 import com.anvret.androidnotes.data.withIOExceptions
@@ -92,15 +95,19 @@ class RoomNotebookMerger(
         if (row == null) {
             // It may have been purged since the app started. Its row went last, so that is over.
             strokeRepository.allowNotebook(id)
-            dao.insertNotebook(copy.notebook.toEntity())
+            val isTrashed = copy.notebook.deletedAt != null
+            val notebook = if (isTrashed) copy.notebook.trashedAt(copy.trashedAt) else copy.notebook
+            dao.insertNotebook(notebook.toEntity())
         }
         val pages = LinkedHashMap<UUID, PageOutcome>()
         val missingAssets = LinkedHashSet<AssetHash>()
         val hiddenInk = LinkedHashMap<UUID, Set<HiddenInk>>()
+        val repairedPages = LinkedHashSet<UUID>()
         for (page in copy.pages) {
             pages[page.page.id] =
                 try {
-                    val saved = mergePage(id, page)
+                    val saved = mergePage(id, page, copy.repairsPages)
+                    if (saved.isRepaired) repairedPages += page.page.id
                     missingAssets += saved.missingAssets
                     if (saved.hiddenInk.isNotEmpty()) hiddenInk[page.page.id] = saved.hiddenInk
                     saved.outcome
@@ -114,15 +121,20 @@ class RoomNotebookMerger(
             pages.values.all {
                 it == PageOutcome.Merged || it == PageOutcome.WaitsForClose
             }
-        val outcome = mergeRow(copy.notebook, isAllRead)
-        return NotebookMergeResult(outcome, pages, missingAssets, hiddenInk)
+        val outcome = mergeRow(copy.notebook, isAllRead, copy.trashedAt)
+        return NotebookMergeResult(outcome, pages, missingAssets, hiddenInk, repairedPages)
     }
 
-    private suspend fun mergePage(notebookId: UUID, copy: PageCopy): SavedPage {
+    private suspend fun mergePage(
+        notebookId: UUID,
+        copy: PageCopy,
+        repairs: Boolean,
+    ): SavedPage {
         val pageId = copy.page.id
         if (copy.page.notebookId != notebookId) return SavedPage(PageOutcome.InAnotherNotebook)
         val content = copy.read()
         content.readOnly?.let {
+            saveDamagedPage(copy.page, copy.readDamagedFiles())
             return SavedPage(PageOutcome.NotReadable(it, isHere = false))
         }
         val visits =
@@ -137,12 +149,28 @@ class RoomNotebookMerger(
             var merged: PageStrokes? = null
             try {
                 repository.pageAction {
-                    savePage(copy.page, content, visits, onInkSaved = { merged = it })
+                    savePage(copy.page, content, visits, repairs, onInkSaved = { merged = it })
                 }
             } finally {
                 // Even if the row could not be written after the ink.
                 merged?.let { showMerged(notebookId, pageId, it) }
             }
+        }
+    }
+
+    /** Only for a page that this device does not have: it then shows as damaged, not missing. */
+    private suspend fun saveDamagedPage(page: Page, files: List<DamagedFile>) {
+        if (files.isEmpty()) return
+        repository.pageAction {
+            val notebook = dao.notebook(page.notebookId)
+            if (notebook == null || notebook.deletedAt == PURGE_STARTED) {
+                throw PurgeStartedException()
+            }
+            if (dao.page(page.id) != null) return@pageAction
+            strokeRepository.saveDamagedPage(page, files)
+            expectOnScreen(page)
+            val assets = listOfNotNull(page.source?.hash)
+            dao.insertPage(page.toEntity(), assets.map { PageAssetEntity(page.id, it.value) })
         }
     }
 
@@ -156,6 +184,7 @@ class RoomNotebookMerger(
         val outcome: PageOutcome,
         val missingAssets: Set<AssetHash> = emptySet(),
         val hiddenInk: Set<HiddenInk> = emptySet(),
+        val isRepaired: Boolean = false,
     )
 
     /** No page action runs meanwhile, so the row does not change between its read and its write. */
@@ -163,6 +192,7 @@ class RoomNotebookMerger(
         copy: Page,
         copyContent: PageStrokes,
         visits: Int,
+        repairs: Boolean,
         onInkSaved: (PageStrokes) -> Unit,
     ): SavedPage {
         val notebook = dao.notebook(copy.notebookId)
@@ -172,10 +202,24 @@ class RoomNotebookMerger(
             return SavedPage(PageOutcome.InAnotherNotebook)
         }
         // Even without a row: an interrupted merge may have left the ink.
-        val content = strokeRepository.load(row ?: copy)
+        var content = strokeRepository.load(row ?: copy)
+        val isRepaired = repairs && content.readOnly == ReadOnlyReason.UNREADABLE
+        if (isRepaired) {
+            // Before the images that use them, as below.
+            val images = copyContent.images.mapTo(LinkedHashSet()) { it.assetHash }
+            if (row != null) assets.addAllToPage(row.id, images)
+            content =
+                try {
+                    strokeRepository.replaceDamaged(row ?: copy, copyContent)
+                } catch (_: PageReadOnlyException) {
+                    // Its journal comes from a newer version.
+                    content
+                }
+        }
         content.readOnly?.let {
             return SavedPage(PageOutcome.NotReadable(it, isHere = true))
         }
+        if (isRepaired) onInkSaved(content)
         val other = PageState(copy, copyContent.toPageContent())
         val merged = mergePages(PageState(row ?: copy, content.toPageContent()), other)
         val page = merged.page
@@ -191,6 +235,7 @@ class RoomNotebookMerger(
                 PageOutcome.Merged,
                 assets.addAllToPage(page.id, hashes),
                 merged.hiddenInk(papers),
+                isRepaired,
             )
         }
         // Before the ink that uses them: the purge must not take them.
@@ -198,7 +243,7 @@ class RoomNotebookMerger(
         onInkSaved(strokeRepository.merge(row, copyContent))
         if (row.deletedAt != null || page.deletedAt == null) {
             replacePage(row, page)
-            return SavedPage(PageOutcome.Merged, missing, merged.hiddenInk(papers))
+            return SavedPage(PageOutcome.Merged, missing, merged.hiddenInk(papers), isRepaired)
         }
         // On screen the user could be about to write on it: a new stroke would go away with it.
         val isDeleted =
@@ -206,11 +251,16 @@ class RoomNotebookMerger(
                 openNotebooks.runIfClosed(page.notebookId, visits) { replacePage(row, page) }
             }
         if (isDeleted != null) {
-            return SavedPage(PageOutcome.Merged, missing, merged.hiddenInk(papers))
+            return SavedPage(PageOutcome.Merged, missing, merged.hiddenInk(papers), isRepaired)
         }
         // The page still shows for now.
         val shown = merged.copy(page = row)
-        return SavedPage(PageOutcome.WaitsForClose, missing, shown.hiddenInk(papers))
+        return SavedPage(
+            PageOutcome.WaitsForClose,
+            missing,
+            shown.hiddenInk(papers),
+            isRepaired,
+        )
     }
 
     private suspend fun replacePage(row: Page, new: Page) {
@@ -228,8 +278,13 @@ class RoomNotebookMerger(
     /**
      * @param isAllRead whether all the ink of the copy is now on this device: ink that could not be
      *   read may be newer than the deletion of the notebook
+     * @param trashedAt see [NotebookCopy.trashedAt]
      */
-    private suspend fun mergeRow(copy: Notebook, isAllRead: Boolean): NotebookOutcome {
+    private suspend fun mergeRow(
+        copy: Notebook,
+        isAllRead: Boolean,
+        trashedAt: Long?,
+    ): NotebookOutcome {
         while (true) {
             val visits =
                 withContext(main) {
@@ -242,6 +297,8 @@ class RoomNotebookMerger(
             if (merged.deletedAt != null) {
                 val ink = lastInkOf(row.id)
                 merged = mergeNotebooks(row, copy, ink.lastChangeAt)
+                val isMoved = merged.deletedAt != null && merged.deletedAt != row.deletedAt
+                if (isMoved) merged = merged.trashedAt(trashedAt)
                 if (merged.deletedAt != null && row.deletedAt == null) {
                     if (!isAllRead || !ink.isComplete) return NotebookOutcome.DELETION_REFUSED
                     // Reading all the ink takes time: some may have been written since.
@@ -293,6 +350,10 @@ class RoomNotebookMerger(
 
     private suspend fun isOpen(notebookId: UUID): Boolean =
         withContext(main) { openNotebooks.isOpen(notebookId) }
+
+    /** As if it had been deleted at [time]: newer than all the copies known until now. */
+    private fun Notebook.trashedAt(time: Long?): Notebook =
+        if (time == null) this else copy(deletedAt = time, updatedAt = maxOf(time, updatedAt + 1))
 
     private class PurgeStartedException : IOException("The purge of the notebook has started")
 }
