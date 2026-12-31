@@ -330,7 +330,8 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Leaving with the stylus down**, by a button of the toolbar (library, settings):
   `EditorSession.finishGestures` comes before the navigation. The stroke ends where it is and is saved
   like any other, but never taken for a scribble; an eraser gesture is saved, a move of the selection
-  is given up. The stylus then does nothing until it lands again. Later would be too late: the touch
+  is given up. The rest of the touch does nothing (`TouchGate`): the
+  view stays under the next screen for the time of the fade. Later would be too late: the touch
   is cancelled when the view goes away. The back gesture of Android does not go through this: it still
   drops the unfinished stroke.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.

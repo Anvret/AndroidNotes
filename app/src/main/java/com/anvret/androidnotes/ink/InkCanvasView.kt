@@ -97,6 +97,7 @@ class InkCanvasView(
     var onNewPage: (() -> Unit)? = null
 
     private val ignoredPointers = PointerSet()
+    private val touchGate = TouchGate()
 
     private val longPress = LongPressGesture(configuration.scaledTouchSlop.toFloat())
     private val longPressTimeout = Runnable { onLongPressTimeout() }
@@ -283,6 +284,7 @@ class InkCanvasView(
     @SuppressLint("ClickableViewAccessibility") // Scroll and zoom only, nothing to click.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        if (!touchGate.lets(isFirstDown = action == MotionEvent.ACTION_DOWN)) return true
         if (action == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
@@ -328,6 +330,12 @@ class InkCanvasView(
 
     /** The notebook is left: it must be found again as it is now. */
     private fun finishGestures() {
+        touchGate.close()
+        longPress.cancel()
+        removeCallbacks(longPressTimeout)
+        doubleTaps.cancel()
+        velocityTracker.clear()
+        newPageSwipe.cancel()
         stopPages()
         stylus.finishGestures()
     }

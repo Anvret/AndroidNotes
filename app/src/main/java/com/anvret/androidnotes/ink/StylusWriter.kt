@@ -134,8 +134,9 @@ class StylusWriter(
 
     /**
      * The user leaves the notebook, maybe with the stylus still down. What is written or erased so
-     * far is saved, a move of the selection is not. The stylus then does nothing until it lands
-     * again. To call before the view goes away: the stroke would be cancelled with it.
+     * far is saved, a move of the selection is not. The rest of the touch, even the end of the
+     * stylus, must not come here. To call before the view goes away: the stroke would be cancelled
+     * with it.
      */
     fun finishGestures() {
         eraser.stop()
@@ -148,6 +149,7 @@ class StylusWriter(
             save(timeMs, canBeScribble = false)
             forgetPrediction()
         }
+        strokes.liftPen()
         followEnd(isInterrupted = true)
     }
 
