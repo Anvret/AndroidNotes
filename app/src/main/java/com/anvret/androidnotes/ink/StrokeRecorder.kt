@@ -73,6 +73,23 @@ class StrokeRecorder(initialCapacity: Int = INITIAL_CAPACITY) {
         return true
     }
 
+    /**
+     * Ends the stroke where it is, without an event of the stylus: its last point again, always a
+     * bit later, because ink refuses the same place twice at the same time.
+     */
+    fun end(timeMs: Long) {
+        if (size == 0) return
+        if (size == xs.size) grow()
+        val last = size - 1
+        xs[size] = xs[last]
+        ys[size] = ys[last]
+        ts[size] = strokeTime(timeMs).coerceAtLeast(ts[last] + 1)
+        pressures[size] = pressures[last]
+        tilts[size] = tilts[last]
+        orientations[size] = orientations[last]
+        size++
+    }
+
     /** In micrometers on the page, for a view pixel. */
     fun pageX(xPx: Float): Int = ((xPx - leftPx) * micrometersPerPx).roundToInt()
 

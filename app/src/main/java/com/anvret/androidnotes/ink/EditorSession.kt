@@ -84,10 +84,21 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
     var onPageShown: (() -> Unit)? = null
 
+    /** Called by [finishGestures]. Set by the view while it is on screen. */
+    var onFinishGestures: (() -> Unit)? = null
+
     init {
         ink.onStrokesChanged = selection::follow
         selection.onActiveChanged = { tools.hasSelection = it }
         tools.onChanged = { onToolChanged?.invoke() }
+    }
+
+    /**
+     * To call when the user leaves the notebook, before the view goes away: the stylus may still be
+     * down, and what it wrote is then saved.
+     */
+    fun finishGestures() {
+        onFinishGestures?.invoke()
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
