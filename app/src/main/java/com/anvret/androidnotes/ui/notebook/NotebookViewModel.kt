@@ -24,8 +24,10 @@ import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.NotebookInk
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.ink.broughtForward
+import com.anvret.androidnotes.ink.lockedImages
 import com.anvret.androidnotes.ink.newImagePlace
 import com.anvret.androidnotes.ink.sentBackward
+import com.anvret.androidnotes.ink.unlockImage
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Page
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -182,9 +185,15 @@ class NotebookViewModel(
             }
         }
         viewModelScope.launch {
-            session.images.isCropping.collect { isCropping ->
-                _uiState.update { it.copy(imageMode = if (isCropping) ImageMode.CROP else null) }
-            }
+            combine(session.images.isCropping, session.unlocking.isActive) { isCropping, isUnlocking
+                    ->
+                    when {
+                        isCropping -> ImageMode.CROP
+                        isUnlocking -> ImageMode.UNLOCK
+                        else -> null
+                    }
+                }
+                .collect { mode -> _uiState.update { it.copy(imageMode = mode) } }
         }
         viewModelScope.launch {
             session.tools.tool.collect { tool -> updateToolbar { it.copy(tool = tool) } }
@@ -513,7 +522,28 @@ class NotebookViewModel(
     fun confirmImageCrop() = session.images.finishCrop()
 
     /** Leaves the [ImageMode]. A crop that is not confirmed is given up. */
-    fun closeImageMode() = session.images.cancelCrop()
+    fun closeImageMode() {
+        session.images.cancelCrop()
+        session.unlocking.stop()
+    }
+
+    /** The image then ignores the fingers, until [unlockImages]. */
+    fun lockImage() = changeMenuImage { _, image -> image.copy(isLocked = true) }
+
+    /**
+     * Unlocks the locked image of the page of the open menu, and selects it to show which one it
+     * is. If there are several, shows them: a tap unlocks one.
+     */
+    fun unlockImages() {
+        val page = (_uiState.value.pageMenu ?: return).page
+        closePageMenu()
+        val image = session.ink.lockedImages(page.id).singleOrNull()
+        if (image == null) {
+            session.unlocking.start(page)
+        } else if (session.ink.unlockImage(page.id, image) != null) {
+            session.images.select(page, image.id)
+        }
+    }
 
     fun deleteImage() {
         val menu = _uiState.value.imageMenu ?: return
@@ -544,6 +574,7 @@ class NotebookViewModel(
                 yPx = yPx,
                 canDelete = pages.size > 1,
                 canPaste = session.selection.hasCopy,
+                hasLockedImages = session.ink.lockedImages(page.id).isNotEmpty(),
             )
         _uiState.update { it.copy(pageMenu = menu) }
         inkCheck?.cancel()
@@ -556,6 +587,10 @@ class NotebookViewModel(
                     false
                 }
             _uiState.update { it.copy(pageMenu = it.pageMenu?.copy(canChangeFormat = isEmpty)) }
+            // Its images were not known yet if the page was still being read.
+            session.ink.awaitLoaded(page.id)
+            val hasLocked = session.ink.lockedImages(page.id).isNotEmpty()
+            _uiState.update { it.copy(pageMenu = it.pageMenu?.copy(hasLockedImages = hasLocked)) }
         }
     }
 

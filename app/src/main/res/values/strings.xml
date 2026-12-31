@@ -122,6 +122,7 @@
     <string name="page_menu_insert_after">Insérer une page après</string>
     <string name="page_menu_duplicate">Dupliquer la page</string>
     <string name="page_menu_export">Exporter la page en PDF</string>
+    <string name="page_menu_unlock_images">Déverrouiller les images</string>
     <string name="page_menu_delete">Supprimer la page</string>
     <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
     <string name="page_error_imported">Le format et le fond d\'une page importée ne peuvent pas changer.</string>
@@ -133,10 +134,13 @@
     <!-- Images -->
     <string name="image_menu_title">Image</string>
     <string name="image_menu_crop">Recadrer</string>
+    <string name="image_menu_lock">Verrouiller</string>
     <string name="image_menu_forward">Avancer</string>
     <string name="image_menu_backward">Reculer</string>
     <string name="image_menu_delete">Supprimer l\'image</string>
     <string name="image_crop_title">Choisissez la partie à garder</string>
+    <string name="image_unlock_title">Touchez une image pour la déverrouiller</string>
+    <string name="image_unlock_end">Terminer</string>
     <string name="image_importing">Import de l\'image…</string>
     <string name="image_error_unsupported">Seules les images JPG et PNG peuvent être importées.</string>
     <string name="image_error_damaged">Cette image est endommagée : elle n\'a pas pu être importée.</string>

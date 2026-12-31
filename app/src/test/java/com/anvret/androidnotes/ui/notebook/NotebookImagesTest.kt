@@ -317,6 +317,62 @@ class NotebookImagesTest {
     }
 
     @Test
+    fun `the only locked image is unlocked from the page menu, and selected`() {
+        viewModel.importImage("uri", page.id)
+        viewModel.openPageMenu(page, 10f, 20f)
+        assertFalse(checkNotNull(state.pageMenu).hasLockedImages)
+        openMenu(saved().single().id)
+        viewModel.lockImage()
+        assertTrue(saved().single().isLocked)
+        assertNull(viewModel.session.images.selected)
+
+        viewModel.openPageMenu(page, 10f, 20f)
+        assertTrue(checkNotNull(state.pageMenu).hasLockedImages)
+        viewModel.unlockImages()
+        assertNull(state.pageMenu)
+        assertNull(state.imageMode)
+        assertFalse(saved().single().isLocked)
+        assertEquals(saved().single(), viewModel.session.images.selected?.image)
+        viewModel.undo()
+        assertTrue(saved().single().isLocked)
+        viewModel.undo()
+        assertFalse(saved().single().isLocked)
+        assertEquals("the image itself is another step", 1, shown().size)
+    }
+
+    @Test
+    fun `several locked images are shown to choose from, until the user ends it`() {
+        repeat(3) { viewModel.importImage("uri", page.id) }
+        for (id in saved().map { it.id }) {
+            openMenu(id)
+            viewModel.lockImage()
+        }
+        viewModel.openPageMenu(page, 10f, 20f)
+        viewModel.unlockImages()
+        assertEquals(ImageMode.UNLOCK, state.imageMode)
+        assertTrue(saved().all { it.isLocked })
+        viewModel.session.unlocking.tap(105f, 148f, 0f)
+        assertEquals(listOf(true, true, false), saved().map { it.isLocked })
+        assertEquals("two are left", ImageMode.UNLOCK, state.imageMode)
+        viewModel.undo()
+        assertTrue(saved().all { it.isLocked })
+        viewModel.closeImageMode()
+        assertNull(state.imageMode)
+    }
+
+    @Test
+    fun `a page with a deleted locked image has nothing to unlock`() {
+        viewModel.importImage("uri", page.id)
+        openMenu(saved().single().id)
+        viewModel.lockImage()
+        viewModel.session.ink.deleteImage(page.id, saved().single())
+        viewModel.openPageMenu(page, 10f, 20f)
+        assertFalse(checkNotNull(state.pageMenu).hasLockedImages)
+        viewModel.unlockImages()
+        assertNull(state.imageMode)
+    }
+
+    @Test
     fun `the menu of an image that is gone does nothing`() {
         viewModel.importImage("uri", page.id)
         val image = saved().single()

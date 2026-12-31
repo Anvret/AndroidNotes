@@ -394,6 +394,61 @@ class ImageTouchTest {
         assertTrue("it is still there", session.images.isCropping.value)
     }
 
+    // Locked images
+
+    @Test
+    fun `a locked image leaves every touch to the pages and to the image under it`() {
+        val locked = image(1).copy(isLocked = true)
+        open(image, locked)
+        assertEquals("through the locked one", image, touch.imageToPress(1_000f, 1_500f)!!.image)
+        tap(1_000f, 1_500f)
+        assertEquals(image, selected!!.image)
+        open(locked)
+        touch.land(FINGER, 1_000f, 1_500f, canTap = true)
+        assertFalse(touch.holdsPages)
+        touch.landOther()
+        assertFalse(touch.holdsPages)
+        assertNull(touch.imageToPress(1_000f, 1_500f))
+    }
+
+    @Test
+    fun `a tap unlocks the topmost locked image, even under one that is not locked`() {
+        open(
+            image.copy(isLocked = true),
+            image(1).copy(isLocked = true),
+            image(2),
+            image(3).copy(isLocked = true, centerX = 20_000, centerY = 40_000),
+        )
+        session.unlocking.start(page)
+        assertEquals(3, session.unlocking.images.size)
+        tap(1_000f, 1_500f)
+        assertEquals(listOf(true, false, false, true), saved().map { it.isLocked })
+        assertNull("it selects nothing", selected)
+        tap(1_000f, 1_500f)
+        assertEquals(listOf(false, false, false, true), saved().map { it.isLocked })
+        // It goes past the left edge of the page, and of the screen.
+        tap(5f, 400f)
+        assertFalse(saved().any { it.isLocked })
+        assertFalse("none is left", session.unlocking.isActive.value)
+        tap(1_000f, 1_500f)
+        assertEquals("as usual again", image(2).id, selected!!.image.id)
+    }
+
+    @Test
+    fun `while images are unlocked, a drag scrolls and a tap beside them ends it`() {
+        val locked = image.copy(isLocked = true)
+        open(locked, image(1).copy(isLocked = true))
+        session.unlocking.start(page)
+        touch.land(FINGER, 1_000f, 1_500f, canTap = true)
+        touch.moveTo(1_000f, 1_600f)
+        assertFalse(touch.holdsPages)
+        lift(1_000f, 1_600f)
+        assertTrue(session.unlocking.isActive.value)
+        tap(100f, 100f)
+        assertFalse(session.unlocking.isActive.value)
+        assertTrue(saved().all { it.isLocked })
+    }
+
     private fun startCrop() {
         select()
         session.images.startCrop()
@@ -403,6 +458,15 @@ class ImageTouchTest {
     /** Replaces the image of the page. */
     private fun show(image: PageImage) {
         session.ink.changeImage(page.id, image)
+    }
+
+    /** The page as if it had been opened with these images. */
+    private fun open(vararg images: PageImage) {
+        session.setPages(emptyList())
+        storage.images[page.id] = images.toList()
+        session.setPages(pages)
+        session.viewport.scrollBy(0f, PAGE_GAP_MM.toFloat() * 10)
+        session.onViewportChanged()
     }
 
     private fun saved() = storage.images.getValue(page.id)

@@ -187,8 +187,18 @@ class ImageTouch(
         state = State.NONE
     }
 
-    /** Selects the image there, or drops the selection: beside the images, or on the same one. */
+    /**
+     * Selects the image there, or drops the selection: beside the images, or on the same one. When
+     * the locked images are shown, unlocks one instead.
+     */
     private fun tap(x: Float, y: Float) {
+        val unlockingPage = session.unlocking.page
+        if (unlockingPage != null) {
+            // Where the image goes past the edges of its page too: its frame is shown there.
+            val point = session.pointOnPage(unlockingPage.id, x, y) ?: return
+            session.unlocking.tap(point.x, point.y, minTouchMm)
+            return
+        }
         val touched = imageAt(x, y)
         // Otherwise an image that fills the screen could not be left, nor the page scrolled.
         val isSame = touched != null && touched.image.id == images.selected?.image?.id
@@ -196,14 +206,16 @@ class ImageTouch(
         else images.select(touched.page, touched.image.id)
     }
 
+    private val minTouchMm: Float
+        get() = minTouchPx / session.viewport.pixelsPerMm.toFloat()
+
     /** The image a finger touches there, if it can be changed. */
     fun imageAt(xPx: Float, yPx: Float): TouchedImage? {
         val page = session.pages.getOrNull(session.viewport.pageAt(xPx, yPx)) ?: return null
         val ink = session.ink.pageInk(page.id) ?: return null
         if (ink.images.isEmpty() || ink.readOnly != null) return null
         val point = session.pointOnPage(page.id, xPx, yPx) ?: return null
-        val minSide = minTouchPx / session.viewport.pixelsPerMm.toFloat()
-        return ink.images.imageAt(point.x, point.y, minSide)?.let { TouchedImage(page, it) }
+        return ink.images.imageAt(point.x, point.y, minTouchMm)?.let { TouchedImage(page, it) }
     }
 
     /** What a long press is about: the image that is grabbed, or the one under the finger. */

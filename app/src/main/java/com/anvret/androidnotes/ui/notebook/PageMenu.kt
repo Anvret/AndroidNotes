@@ -93,6 +93,7 @@ private fun OpenPageMenu(menu: PageMenuUiState, viewModel: NotebookViewModel) {
                     onExport = { ifOpen { viewModel.exportPage(page.id) } },
                     onDelete = { ifOpen { viewModel.deletePage(page.id) } },
                     onPaste = { ifOpen { viewModel.paste() } },
+                    onUnlockImages = { ifOpen { viewModel.unlockImages() } },
                 )
             }
         PageMenuStep.FORMAT ->
@@ -163,6 +164,7 @@ private fun MenuEntries(
     onExport: () -> Unit,
     onDelete: () -> Unit,
     onPaste: () -> Unit,
+    onUnlockImages: () -> Unit,
 ) {
     MenuTitle(stringResource(R.string.page_menu_title, menu.pageNumber))
     if (menu.canPaste) MenuItem(R.drawable.ic_paste, R.string.page_menu_paste, onPaste)
@@ -177,6 +179,9 @@ private fun MenuEntries(
     MenuItem(R.drawable.ic_insert_after, R.string.page_menu_insert_after, onInsertAfter)
     MenuItem(R.drawable.ic_duplicate, R.string.page_menu_duplicate, onDuplicate)
     MenuItem(R.drawable.ic_share, R.string.page_menu_export, onExport)
+    if (menu.hasLockedImages) {
+        MenuItem(R.drawable.ic_lock_open, R.string.page_menu_unlock_images, onUnlockImages)
+    }
     HorizontalDivider()
     MenuItem(
         icon = R.drawable.ic_trash,

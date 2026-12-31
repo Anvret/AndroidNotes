@@ -21,6 +21,7 @@ data class PageMenuUiState(
     val canDelete: Boolean = true,
     /** Strokes were copied. */
     val canPaste: Boolean = false,
+    val hasLockedImages: Boolean = false,
     /** Changes every time a menu is opened. */
     val openingId: UUID = UUID.randomUUID(),
 ) {
@@ -48,6 +49,8 @@ data class ImageMenuUiState(
 enum class ImageMode {
     /** Choosing which part of the selected image to keep. */
     CROP,
+    /** Choosing which locked images of a page to unlock. */
+    UNLOCK,
 }
 
 /** Why a page action, or the import of an image, failed. */

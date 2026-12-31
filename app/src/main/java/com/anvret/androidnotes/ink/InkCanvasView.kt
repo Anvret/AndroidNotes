@@ -114,6 +114,7 @@ class InkCanvasView(
 
     private val imageHandles = ImageHandles(resources, session, toolbarArea)
     private val cropHandles = CropHandles(resources, session)
+    private val lockedImages = LockedImages(context, session)
     private val imageTouch =
         ImageTouch(
             session,
@@ -161,6 +162,7 @@ class InkCanvasView(
         imageLayer.setTheme(theme)
         imageHandles.setTheme(theme)
         cropHandles.setTheme(theme)
+        lockedImages.setTheme(theme)
         stylus.theme = theme
         shadowPaint.color = theme.shown(colors.paper)
         shadowPaint.setShadowLayer(
@@ -188,6 +190,7 @@ class InkCanvasView(
         session.onRulerChanged = ::invalidate
         session.selection.onChanged = ::invalidate
         session.images.onChanged = ::invalidate
+        session.unlocking.onChanged = ::invalidate
         stylus.open()
         surfaceControl = rootSurfaceControl?.also {
             it.addOnBufferTransformHintChangedListener(onSurfaceTurned)
@@ -209,6 +212,7 @@ class InkCanvasView(
         session.selection.onChanged = null
         imageTouch.cancel()
         session.images.onChanged = null
+        session.unlocking.onChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
         removeCallbacks(longPressTimeout)
@@ -293,6 +297,7 @@ class InkCanvasView(
         ruler.draw(canvas)
         imageHandles.draw(canvas)
         cropHandles.draw(canvas)
+        lockedImages.draw(canvas)
         // Over the ruler: the stylus grabs them there too.
         val frame = stylus.drawSelection(canvas)
         val isMoving = session.selection.selected?.isMoving == true
@@ -477,8 +482,9 @@ class InkCanvasView(
 
     private fun onLongPressTimeout() {
         val index = viewport.pageAt(longPress.x, longPress.y)
-        // No menu over an image being cropped: the finger goes on with what it does.
-        val canPress = index != PageLayout.NO_PAGE && session.images.crop == null
+        // No menu while images are cropped or unlocked: the finger goes on with what it does.
+        val isBusy = session.images.crop != null || session.unlocking.page != null
+        val canPress = index != PageLayout.NO_PAGE && !isBusy
         if (!longPress.timeout(isOnPage = canPress)) return
         velocityTracker.clear()
         // The rest of this touch is ignored: nothing else would close the overscroll.

@@ -311,6 +311,101 @@ class ImageEditTest {
         assertTrue(session.images.isCropping.value)
     }
 
+    // Locked images
+
+    @Test
+    fun `a lock keeps the place and the order, drops the selection and is one undo step`() {
+        val image = add()
+        val above = add()
+        session.images.select(page, image.id)
+        ink.changeImage(page.id, image.copy(isLocked = true))
+        assertNull(session.images.selected)
+        assertEquals(listOf(image.copy(isLocked = true).look(), above.look()), shownLooks())
+        session.images.select(page, image.id)
+        assertNull("nothing can select it", session.images.selected)
+        undo()
+        assertEquals(listOf(image.look(), above.look()), shownLooks())
+        redo()
+        assertTrue(shown().first().isLocked)
+    }
+
+    @Test
+    fun `undo goes back through a lock and a crop of an image moved and deleted since`() {
+        val image = add()
+        val steps = mutableListOf(image)
+        val changes =
+            listOf<(PageImage) -> PageImage>(
+                { it.croppedTo(ImageCrop(0f, 0f, 0.5f, 1f), page.size) },
+                { it.copy(isLocked = true) },
+                { it.copy(isLocked = false) },
+                { it.movedBy(5_000.0, 0.0, page.size) },
+            )
+        for (change in changes) steps += ink.changeImage(page.id, change(steps.last()))!!
+        ink.deleteImage(page.id, steps.last())
+        for (step in steps.reversed()) {
+            undo()
+            assertEquals(step.look(), shown().single().look())
+        }
+        repeat(steps.size) { redo() }
+        assertEquals(emptyList<PageImage>(), shown())
+        undo()
+        assertEquals(steps.last().look(), shown().single().look())
+    }
+
+    @Test
+    fun `the locked images to choose from follow an undo`() {
+        val locked = List(2) { lock(add()) }
+        session.unlocking.start(page)
+        assertEquals(locked, session.unlocking.images)
+        ink.unlockImage(page.id, locked[0])
+        assertEquals(1, session.unlocking.images.size)
+        undo()
+        assertEquals(2, session.unlocking.images.size)
+        undo()
+        assertEquals(listOf(locked[0].id), session.unlocking.images.map { it.id })
+        // The second lock was undone; now its image, then the first lock.
+        undo()
+        undo()
+        assertFalse(session.unlocking.isActive.value)
+    }
+
+    @Test
+    fun `unlocking ends with the stylus, a selected image or its page`() {
+        lock(add())
+        val other = add()
+        val ends =
+            listOf<() -> Unit>(
+                { session.land(isOnSelection = false, isSelectionVisible = false) },
+                { session.images.select(page, other.id) },
+                {
+                    session.viewport.scrollToPage(7)
+                    session.onViewportChanged()
+                },
+            )
+        for (end in ends) {
+            session.unlocking.start(page)
+            assertTrue(session.unlocking.isActive.value)
+            assertNull(session.images.selected)
+            end()
+            assertFalse(session.unlocking.isActive.value)
+            assertTrue(session.unlocking.images.isEmpty())
+        }
+    }
+
+    @Test
+    fun `a read-only page has nothing to unlock`() {
+        lock(add())
+        storage.readOnlyPages[page.id] = ReadOnlyReason.UNREADABLE
+        val other = sessionOn(storage)
+        assertTrue(other.ink.lockedImages(page.id).isEmpty())
+        other.unlocking.start(page)
+        assertFalse(other.unlocking.isActive.value)
+    }
+
+    private fun lock(image: PageImage) = ink.changeImage(page.id, image.copy(isLocked = true))!!
+
+    private fun shownLooks() = shown().map { it.look() }
+
     @Test
     fun `a page that is unloaded takes its selection away`() {
         val image = add()

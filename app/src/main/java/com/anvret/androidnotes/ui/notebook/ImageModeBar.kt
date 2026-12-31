@@ -44,6 +44,10 @@ internal fun ImageModeBar(uiState: State<NotebookUiState>, viewModel: NotebookVi
                     ModeButton(R.string.action_cancel, viewModel::closeImageMode)
                     ModeButton(R.string.action_confirm, viewModel::confirmImageCrop)
                 }
+                ImageMode.UNLOCK -> {
+                    ModeText(stringResource(R.string.image_unlock_title))
+                    ModeButton(R.string.image_unlock_end, viewModel::closeImageMode)
+                }
             }
         }
     }

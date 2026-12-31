@@ -39,6 +39,9 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** The image chosen with a finger. Never together with [selection]. */
     val images = ImageSelection(ink)
 
+    /** The locked images of a page, to unlock some. Never together with a selected one. */
+    val unlocking = ImageUnlocking(ink)
+
     /** What the stylus does, to read when it lands: a button can give it another tool. */
     val tools = ToolSwitch()
 
@@ -94,15 +97,29 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         ink.onStrokesChanged = ::followInk
         selection.onActiveChanged = { isActive ->
             tools.hasSelection = isActive
-            if (isActive) images.clear()
+            if (isActive) dropImages()
         }
-        images.onSelected = selection::clear
+        images.onSelected = {
+            selection.clear()
+            unlocking.stop()
+        }
+        unlocking.onStarted = {
+            selection.clear()
+            images.clear()
+        }
         tools.onChanged = { onToolChanged?.invoke() }
     }
 
     private fun followInk() {
         selection.follow()
         images.follow()
+        unlocking.follow()
+    }
+
+    /** What a finger was doing to the images is over. */
+    private fun dropImages() {
+        images.clear()
+        unlocking.stop()
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
@@ -138,15 +155,15 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     /**
      * The stylus lands. It writes on a selected image too, which is dropped: its handles would hide
-     * the ink. The selection made with a button is dropped by any gesture outside it. The tool of
-     * the gesture is then the one of [tools].
+     * the ink. The same for the locked images to choose from. The selection made with a button is
+     * dropped by any gesture outside it. The tool of the gesture is then the one of [tools].
      *
      * @param isOnSelection whether it lands on what the selection can be grabbed by
      * @param isSelectionVisible whether a part of the selection is on screen: nobody taps to drop
      *   what they do not see
      */
     fun land(isOnSelection: Boolean, isSelectionVisible: Boolean): Landing {
-        images.clear()
+        dropImages()
         if (tools.isOnlyForSelection) {
             if (isOnSelection) return Landing.TOOL
             selection.clear()

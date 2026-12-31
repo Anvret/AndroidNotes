@@ -18,6 +18,7 @@ internal fun ImageMenu(uiState: State<NotebookUiState>, viewModel: NotebookViewM
     MenuAt(menu.xPx, menu.yPx, onDismiss = viewModel::closeImageMenu) {
         MenuTitle(stringResource(R.string.image_menu_title))
         MenuItem(R.drawable.ic_crop, R.string.image_menu_crop, viewModel::cropImage)
+        MenuItem(R.drawable.ic_lock, R.string.image_menu_lock, viewModel::lockImage)
         MenuItem(
             icon = R.drawable.ic_bring_forward,
             label = R.string.image_menu_forward,
