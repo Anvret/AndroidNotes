@@ -36,6 +36,9 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** The strokes chosen with the lasso. */
     val selection = InkSelection(ink)
 
+    /** The image chosen with a finger. Never together with [selection]. */
+    val images = ImageSelection(ink)
+
     /** What the stylus does, to read when it lands: a button can give it another tool. */
     val tools = ToolSwitch()
 
@@ -85,9 +88,18 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     var onPageShown: (() -> Unit)? = null
 
     init {
-        ink.onStrokesChanged = selection::follow
-        selection.onActiveChanged = { tools.hasSelection = it }
+        ink.onStrokesChanged = ::followInk
+        selection.onActiveChanged = { isActive ->
+            tools.hasSelection = isActive
+            if (isActive) images.clear()
+        }
+        images.onSelected = selection::clear
         tools.onChanged = { onToolChanged?.invoke() }
+    }
+
+    private fun followInk() {
+        selection.follow()
+        images.follow()
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
@@ -122,14 +134,16 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     }
 
     /**
-     * The stylus lands. The selection made with a button is dropped by any gesture outside it. The
-     * tool of the gesture is then the one of [tools].
+     * The stylus lands. It writes on a selected image too, which is dropped: its handles would hide
+     * the ink. The selection made with a button is dropped by any gesture outside it. The tool of
+     * the gesture is then the one of [tools].
      *
      * @param isOnSelection whether it lands on what the selection can be grabbed by
      * @param isSelectionVisible whether a part of the selection is on screen: nobody taps to drop
      *   what they do not see
      */
     fun land(isOnSelection: Boolean, isSelectionVisible: Boolean): Landing {
+        images.clear()
         if (tools.isOnlyForSelection) {
             if (isOnSelection) return Landing.TOOL
             selection.clear()
@@ -206,7 +220,7 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     private fun loadInk() {
         ink.keepLoaded(pages.slice(loadedPages))
-        selection.follow()
+        followInk()
     }
 
     private class PageToShow(val id: UUID, val updatedAt: Long, val evenOnScreen: Boolean)

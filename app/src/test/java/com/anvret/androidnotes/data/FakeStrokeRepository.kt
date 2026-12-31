@@ -20,6 +20,9 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
     /** By page ID, in the order they were saved. */
     val strokes = mutableMapOf<UUID, List<Stroke>>()
 
+    /** By page ID, in drawing order, like the files. */
+    val images = mutableMapOf<UUID, List<PageImage>>()
+
     /** The pages that open read-only. */
     val readOnlyPages = mutableMapOf<UUID, ReadOnlyReason>()
 
@@ -37,13 +40,18 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
 
     override suspend fun hasInk(page: Page): Boolean {
         failure?.let { throw it }
-        return page.id in inkedPages || page.id in strokes
+        return page.id in inkedPages || page.id in strokes || page.id in images
     }
 
     override suspend fun load(page: Page): PageStrokes {
         failure?.let { throw it }
         loadedPages += page.id
-        val content = PageStrokes(strokes[page.id].orEmpty(), readOnlyPages[page.id])
+        val content =
+            PageStrokes(
+                strokes[page.id].orEmpty(),
+                readOnlyPages[page.id],
+                images[page.id].orEmpty(),
+            )
         loadGate?.await()
         return content
     }
@@ -57,6 +65,10 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
                 stroke.copy(deletedAt = change.deletedAt, updatedAt = change.updatedAt)
             }
         strokes[page.id] = changed + edit.added
+        if (edit.images.isNotEmpty()) {
+            val states = (images[page.id].orEmpty() + edit.images).associateBy { it.id }
+            images[page.id] = states.values.sortedWith(PageImage.DRAWING_ORDER)
+        }
     }
 
     override fun compact(page: Page) {
