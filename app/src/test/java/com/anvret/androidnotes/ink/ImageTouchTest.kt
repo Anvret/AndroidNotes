@@ -191,6 +191,28 @@ class ImageTouchTest {
     }
 
     @Test
+    fun `a drag ends when the image is changed under it`() {
+        val moved = checkNotNull(session.ink.changeImage(page.id, image.copy(centerX = 120_000)))
+        for (startsMoving in listOf(false, true)) {
+            select()
+            touch.land(FINGER, 1_200f, 1_500f, canTap = true)
+            if (startsMoving) {
+                touch.moveTo(1_220f, 1_500f)
+                touch.moveTo(1_300f, 1_500f)
+            }
+            // What an undo from the toolbar does.
+            session.ink.changeImage(page.id, saved().single().copy(centerX = 100_000))
+            touch.moveTo(1_400f, 1_500f)
+            touch.moveTo(1_500f, 1_500f)
+            assertTrue("nor do the pages move", touch.holdsPages)
+            lift(1_500f, 1_500f)
+            assertEquals(100_000, saved().single().centerX)
+            assertEquals(100_000, selected!!.shown.centerX)
+            session.ink.changeImage(page.id, moved)
+        }
+    }
+
+    @Test
     fun `an image that covers the screen has its handles on it, and can be left`() {
         show(image.copy(width = 600_000, height = 890_000))
         select()

@@ -43,6 +43,9 @@ class ImageTouch(
     private var state = State.NONE
     private val images = session.images
 
+    /** The selection when the finger landed. Another object if the image was changed since. */
+    private var grabbed: SelectedImage? = null
+
     /** What is grabbed. Null: the image itself. */
     private var handle: SelectionHandle? = null
     /** The first pointer of the last touch. */
@@ -69,6 +72,7 @@ class ImageTouch(
         val isOnSelected = frame.update() && frame.hasHandles
         handle = if (isOnSelected) frame.handleAt(x, y) else null
         val isGrabbed = handle != null || (isOnSelected && frame.contains(x, y))
+        grabbed = images.selected
         state = if (isGrabbed) State.GRABBED else State.TAP
     }
 
@@ -79,6 +83,8 @@ class ImageTouch(
 
     /** The first finger moved. */
     fun moveTo(x: Float, y: Float) {
+        // An undo moved the image or took it away: the drag must not bring it back.
+        if (holdsPages && images.selected !== grabbed) state = State.ENDED
         when (state) {
             State.TAP -> if (isFar(x, y)) state = State.NONE
             State.GRABBED ->
