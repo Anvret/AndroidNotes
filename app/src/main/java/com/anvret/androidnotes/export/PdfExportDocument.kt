@@ -4,7 +4,9 @@ import android.graphics.Canvas
 import android.graphics.pdf.PdfDocument
 import com.anvret.androidnotes.ink.PageColors
 import com.anvret.androidnotes.ink.PageRenderer
+import com.anvret.androidnotes.ink.StrokePathRenderer
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
 import java.io.OutputStream
 
@@ -12,6 +14,16 @@ import java.io.OutputStream
 fun interface PdfStrokeRenderer {
     fun draw(canvas: Canvas, stroke: Stroke)
 }
+
+/** A new renderer for one document: it is not thread-safe. */
+fun pdfStrokeRenderer(style: PdfStrokeStyle): PdfStrokeRenderer =
+    when (style) {
+        PdfStrokeStyle.OUTLINE -> StrokeOutlineRenderer()
+        PdfStrokeStyle.LINE -> {
+            val line = StrokePathRenderer()
+            PdfStrokeRenderer { canvas, stroke -> line.draw(canvas, stroke) }
+        }
+    }
 
 /**
  * A PDF made with Android's [PdfDocument]. Android keeps the drawing of every page, in native

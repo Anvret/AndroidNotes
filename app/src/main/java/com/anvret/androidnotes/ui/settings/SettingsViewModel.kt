@@ -7,6 +7,7 @@ import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ThemeMode
 import java.io.IOException
@@ -73,6 +74,8 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
     fun setDefaultBackground(background: PageBackground) = change {
         it.copy(defaultBackground = background)
     }
+
+    fun setPdfStrokeStyle(style: PdfStrokeStyle) = change { it.copy(pdfStrokeStyle = style) }
 
     fun onErrorShown() = _uiState.update { it.copy(saveFailed = false) }
 

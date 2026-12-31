@@ -1,8 +1,11 @@
 package com.anvret.androidnotes.export
 
 import com.anvret.androidnotes.data.NotebookRepository
+import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.export.ExportException.Reason
+import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
@@ -21,9 +24,10 @@ internal class PdfNotebookExporter(
     private val folder: ExportFolder,
     private val notebookRepository: NotebookRepository,
     private val strokeRepository: StrokeRepository,
+    private val settingsRepository: SettingsRepository,
     private val names: ExportNames,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val newDocument: () -> ExportDocument,
+    private val newDocument: (PdfStrokeStyle) -> ExportDocument,
 ) : NotebookExporter {
     override fun export(notebookId: UUID, pageId: UUID?): Flow<ExportStep> = flow {
         val notebook =
@@ -37,7 +41,7 @@ internal class PdfNotebookExporter(
         val pageNumber = if (pageId == null) null else pages.single().index + 1
 
         val uri =
-            newDocument().use { document ->
+            newDocument(strokeStyle()).use { document ->
                 emit(ExportStep.Drawing(0, pages.size))
                 // One page at a time: only its drawing stays in memory, not its strokes.
                 pages.forEachIndexed { done, (index, page) ->
@@ -54,6 +58,17 @@ internal class PdfNotebookExporter(
         emit(ExportStep.Done(uri))
     }
         .flowOn(dispatcher)
+
+    /**
+     * Read once per export, so that a PDF never mixes both styles. Settings that cannot be read do
+     * not prevent the export.
+     */
+    private suspend fun strokeStyle(): PdfStrokeStyle =
+        try {
+            settingsRepository.settings.first().pdfStrokeStyle
+        } catch (_: IOException) {
+            AppSettings().pdfStrokeStyle
+        }
 
     /** Leaves nothing in the folder if it fails or is cancelled. */
     private suspend fun write(document: ExportDocument, name: String): String {

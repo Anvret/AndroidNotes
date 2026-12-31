@@ -1,15 +1,18 @@
 package com.anvret.androidnotes.export
 
 import com.anvret.androidnotes.data.FakeNotebookRepository
+import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.export.ExportException.Reason
 import com.anvret.androidnotes.ink.testPages
+import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
 import java.io.IOException
 import java.io.OutputStream
@@ -32,16 +35,18 @@ class PdfNotebookExporterTest {
     private val folder = FakeExportFolder()
     private val notebooks = FakeNotebookRepository()
     private val strokes = FakeStrokeRepository(notebooks.inkedPages)
+    private val settings = FakeSettingsRepository()
     private val documents = mutableListOf<FakeDocument>()
     private val exporter =
         PdfNotebookExporter(
             folder,
             notebooks,
             strokes,
+            settings,
             ExportNames("Sans titre") { title, number -> "$title - page $number" },
             Dispatchers.Unconfined,
         ) {
-            FakeDocument().also { documents += it }
+            FakeDocument(it).also { document -> documents += document }
         }
     private lateinit var notebookId: UUID
     private lateinit var pages: List<Page>
@@ -101,6 +106,30 @@ class PdfNotebookExporterTest {
 
         assertEquals(listOf(pages[1]), documents.single().pages.map { it.first })
         assertEquals("Maths - page 2.pdf", folder.names[uri])
+    }
+
+    @Test
+    fun `the chosen stroke style is used for a notebook and for a page`() = runBlocking {
+        settings.saved.value = AppSettings(pdfStrokeStyle = PdfStrokeStyle.LINE)
+        export()
+        export(pages[1].id)
+        settings.saved.value = AppSettings()
+        export()
+
+        assertEquals(
+            listOf(PdfStrokeStyle.LINE, PdfStrokeStyle.LINE, PdfStrokeStyle.OUTLINE),
+            documents.map { it.strokeStyle },
+        )
+    }
+
+    @Test
+    fun `settings that cannot be read give the exact outline`() = runBlocking {
+        settings.saved.value = AppSettings(pdfStrokeStyle = PdfStrokeStyle.LINE)
+        settings.failure = IOException("unreadable")
+
+        export()
+
+        assertEquals(PdfStrokeStyle.OUTLINE, documents.single().strokeStyle)
     }
 
     @Test
@@ -218,7 +247,7 @@ class PdfNotebookExporterTest {
     }
 
     /** Like Android's: it writes in several times, and catches the exceptions of the stream. */
-    private class FakeDocument : ExportDocument {
+    private class FakeDocument(val strokeStyle: PdfStrokeStyle) : ExportDocument {
         val pages = mutableListOf<Pair<Page, List<Stroke>>>()
         var isClosed = false
 
