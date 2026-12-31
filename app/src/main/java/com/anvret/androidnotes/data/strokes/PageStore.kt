@@ -112,10 +112,16 @@ internal class PageStore(
         isJournalCorrupted = old.isJournalCorrupted || old.journalLength < (journalLength ?: 0)
         keepCorruptedJournal()
         writeAtomically(pageFile, encodePageFile(pageId, new))
-        // A crash here is harmless: replaying the journal on the new page file changes nothing.
-        files.delete(journalFile)
-        journalLength = 0
-        maxJournalLength = MAX_JOURNAL_LENGTH
+        // The new content is saved. If the journal stays, or after a crash here, replaying it on
+        // the new page file changes nothing, and the next edits go after its last good record.
+        val left = minOf(old.journalLength, journalLength ?: old.journalLength)
+        try {
+            files.delete(journalFile)
+            journalLength = 0
+        } catch (_: IOException) {
+            journalLength = left
+        }
+        maxJournalLength = checkNotNull(journalLength) + MAX_JOURNAL_LENGTH
     }
 
     /**

@@ -486,7 +486,8 @@ class JournalStrokeRepositoryTest {
 
                 val result = runCatching { repository.merge(PAGE, copy) }
 
-                assertTrue(result.exceptionOrNull() is IOException)
+                // Only the journal stays in the last case: the merged ink is saved.
+                assertEquals(crashAt < 2, result.exceptionOrNull() is IOException)
                 val restarted = repository()
                 val left = restarted.load(PAGE)
                 assertEquals(PageStrokes(strokes(0..(if (crashAt < 2) 1 else 2))), left)
@@ -494,6 +495,29 @@ class JournalStrokeRepositoryTest {
                 assertEquals(PageStrokes(strokes(0..2)), reload())
             }
         }
+    }
+
+    @Test
+    fun `strokes are still saved after a merge that could not delete the journal`() = runTest {
+        val files = FailingFileLayer()
+        val repository = repository(files)
+        repository.saveNewPage(PAGE, strokes(0..0))
+        repository.save(PAGE, add(1))
+        runCurrent()
+        val start = files.operations
+        files.failure = { if (it - start >= 2) 0.0 else null }
+        repository.merge(PAGE, PageStrokes(strokes(2..2)))
+        files.failure = { null }
+
+        repository.save(PAGE, add(3))
+        runCurrent()
+        assertTrue(journalFile.exists())
+        assertEquals(PageStrokes(strokes(0..3)), reload())
+
+        repository.compact(PAGE)
+        runCurrent()
+        assertFalse(journalFile.exists())
+        assertEquals(PageStrokes(strokes(0..3)), reload())
     }
 
     @Test
