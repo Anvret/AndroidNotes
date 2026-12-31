@@ -48,7 +48,11 @@ import com.anvret.androidnotes.ui.theme.AppTheme
 
 /** Every setting of the app. Each change is saved at once. */
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    backupViewModel: BackupViewModel,
+    onBack: () -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val saveError = stringResource(R.string.settings_save_error)
@@ -86,6 +90,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 ExportSettings(settings, viewModel::setPdfStrokeStyle)
             }
         }
+        // Even if the settings cannot be read: that may be when it is needed.
+        BackupSettings(backupViewModel, snackbar)
     }
 }
 
@@ -227,7 +233,7 @@ private fun ExportSettings(settings: AppSettings, onStrokeStyle: (PdfStrokeStyle
 }
 
 @Composable
-private fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
+internal fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
     Text(
         text = stringResource(title),
         modifier =
@@ -243,7 +249,7 @@ private fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
 
 /** A setting: its name, then its [control] at the end of the row. */
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     @StringRes label: Int,
     modifier: Modifier = Modifier,
     control: @Composable () -> Unit,
@@ -276,7 +282,7 @@ private fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolea
 }
 
 @Composable
-private fun LoadError(onRetry: () -> Unit) {
+internal fun LoadError(onRetry: () -> Unit) {
     Column(
         modifier = Modifier.padding(top = dimensionResource(R.dimen.spacing_32)),
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),
@@ -325,6 +331,7 @@ private fun SettingsPreview() {
             StylusSettings(settings, onButtonMode = {}, onScribbleToErase = {})
             NewNotebookSettings(settings, onFormat = {}, onOrientation = {}, onBackground = {})
             ExportSettings(settings, onStrokeStyle = {})
+            BackupSettingsSample()
         }
     }
 }
