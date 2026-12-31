@@ -69,6 +69,7 @@ data class ToolbarUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val showRulerButton: Boolean = false,
+    val isRulerShown: Boolean = false,
     /** How many favorite colors, and how many favorite widths, are shown. */
     val favoriteCount: Int = AppSettings().favoriteCount,
     val toolSettings: ToolSettings = ToolSettings(),
@@ -260,6 +261,11 @@ class NotebookViewModel(
         }
     }
 
+    fun showRuler(isShown: Boolean) {
+        session.showRuler(isShown)
+        updateToolbar { it.copy(isRulerShown = isShown) }
+    }
+
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
         updateToolbar { it.copy(position = position) }
@@ -305,6 +311,8 @@ class NotebookViewModel(
                         favoriteCount = settings.favoriteCount,
                     )
                 }
+                // Without its button, nothing could hide it.
+                if (!settings.showRulerButton) showRuler(false)
             }
         } catch (_: IOException) {
             // The toolbar keeps what it shows: a notebook can be used without the settings.

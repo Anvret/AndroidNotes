@@ -6,7 +6,8 @@ import com.anvret.androidnotes.model.StrokeTool
 
 /**
  * Turns a scribble of the pen into an erasure of all the ink it touches. To call with each finished
- * stroke, once it is saved: until the erasure is saved in turn, the scribble is ordinary ink.
+ * stroke that did not follow the ruler, once it is saved: until the erasure is saved in turn, the
+ * scribble is ordinary ink.
  *
  * Only the shape of the stroke is looked at on the main thread. What it touches, and whether it
  * goes over it ([Scribble.isOver]), is measured on a worker, so the next stroke never waits.

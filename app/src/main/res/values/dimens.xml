@@ -92,6 +92,14 @@
     <dimen name="width_mark_length">28dp</dimen>
     <dimen name="eraser_mark_stroke">2.5dp</dimen>
 
+    <!-- Ruler. Its size is in millimeters of the page, see Ruler. -->
+    <dimen name="ruler_text_size">12dp</dimen>
+    <dimen name="ruler_text_gap">2dp</dimen>
+    <!-- A mark of a centimeter stops growing with the zoom here. -->
+    <dimen name="ruler_longest_mark">12dp</dimen>
+    <!-- The end that changes the length, on a ruler long enough. -->
+    <dimen name="ruler_handle_touch">48dp</dimen>
+
     <!-- Options of the tools. -->
     <dimen name="option_row_height">48dp</dimen>
     <dimen name="color_wheel_size">240dp</dimen>

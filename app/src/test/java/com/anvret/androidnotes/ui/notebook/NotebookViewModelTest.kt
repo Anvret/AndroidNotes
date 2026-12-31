@@ -172,6 +172,19 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `the ruler is shown and hidden by its button, and goes away with it`() {
+        settings.saved.value = AppSettings(showRulerButton = true)
+        viewModel.showRuler(true)
+        assertTrue(state.toolbar.isRulerShown && viewModel.session.ruler.isShown)
+        viewModel.showRuler(false)
+        assertFalse(state.toolbar.isRulerShown || viewModel.session.ruler.isShown)
+
+        viewModel.showRuler(true)
+        settings.saved.value = AppSettings(showRulerButton = false)
+        assertFalse(state.toolbar.isRulerShown || viewModel.session.ruler.isShown)
+    }
+
+    @Test
     fun `scribbling to erase follows its setting, on by default`() {
         assertEquals(true, viewModel.session.scribbleToErase)
         val shown = state

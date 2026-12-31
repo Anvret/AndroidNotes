@@ -114,9 +114,17 @@ class Viewport {
     /** The page under a point of the view, or [PageLayout.NO_PAGE]. */
     fun pageAt(xPx: Float, yPx: Float): Int = layout.pageAt(xMmAt(xPx), yMmAt(yPx))
 
-    private fun xMmAt(xPx: Float) = centerXMm + (xPx - widthPx / 2.0) / pixelsPerMm
+    /** A point of the view in the millimeters of [PageLayout], and back. */
+    fun xMmAt(xPx: Float): Double = centerXMm + (xPx - widthPx / 2.0) / pixelsPerMm
 
-    private fun yMmAt(yPx: Float) = topMm + (yPx + overscrollPx) / pixelsPerMm
+    fun yMmAt(yPx: Float): Double = topMm + (yPx + overscrollPx) / pixelsPerMm
+
+    fun xPxOf(xMm: Double): Float = (widthPx / 2.0 + (xMm - centerXMm) * pixelsPerMm).toFloat()
+
+    fun yPxOf(yMm: Double): Float = ((yMm - topMm) * pixelsPerMm - overscrollPx).toFloat()
+
+    val screenWidthMm: Double
+        get() = widthPx / pixelsPerMm
 
     private val maxCenterXMm: Double
         get() = ((layout.widthMm - widthPx / pixelsPerMm) / 2).coerceAtLeast(0.0)

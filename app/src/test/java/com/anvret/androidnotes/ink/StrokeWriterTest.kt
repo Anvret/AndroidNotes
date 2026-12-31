@@ -80,6 +80,34 @@ class StrokeWriterTest {
     }
 
     @Test
+    fun `a pen that draws nothing holds the pages until it is lifted`() {
+        assertFalse("no pen", writer.isPenDown || writer.holdsPages(1_000))
+        writer.landPen(pointerId = 3)
+        assertTrue(writer.isPenDown && writer.holdsPages(1_000))
+        writer.liftPen(pointerId = 0)
+        assertTrue("only the palm was lifted", writer.isPenDown)
+        writer.liftPen(pointerId = 3)
+        assertFalse(writer.isPenDown || writer.holdsPages(1_000))
+
+        writer.landPen(pointerId = 3)
+        writer.liftPen()
+        assertFalse("the touch was cancelled", writer.isPenDown)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
+    fun `a pen whose stroke is dropped still holds the pages`() {
+        writer.landPen(pointerId = 0)
+        start(1)
+        writer.cancel(1_000)
+        assertNull(writer.writingKey)
+        assertTrue(writer.isPenDown && writer.holdsPages(9_000))
+
+        writer.liftPen(pointerId = 0)
+        assertFalse(writer.isPenDown || writer.holdsPages(9_000))
+    }
+
+    @Test
     fun `the pages wait for the hand-over, but not for ever`() {
         start(1)
         assertTrue(writer.holdsPages(9_000))
