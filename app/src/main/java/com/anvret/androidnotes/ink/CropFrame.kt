@@ -75,6 +75,9 @@ class CropFrame(
     // By handle.
     private val handlesX = FloatArray(HANDLES.size)
     private val handlesY = FloatArray(HANDLES.size)
+    // From the corner or the side to its handle: not 0 when this one is kept on screen.
+    private val shiftsX = FloatArray(HANDLES.size)
+    private val shiftsY = FloatArray(HANDLES.size)
     private var radians = 0.0
 
     /** Follows the image, the crop and the viewport. False if there is no crop on screen. */
@@ -123,10 +126,12 @@ class CropFrame(
         val handle = HANDLES[place]
         val x = if (handle.x < 0) left else if (handle.x > 0) right else (left + right) / 2
         val y = if (handle.y < 0) top else if (handle.y > 0) bottom else (top + bottom) / 2
-        val turnedX = turnedX(radians, x.toDouble(), y.toDouble()).toFloat()
-        val turnedY = turnedY(radians, x.toDouble(), y.toDouble()).toFloat()
-        handlesX[place] = onScreen(centerX + turnedX, session.viewport.widthPx.toFloat())
-        handlesY[place] = onScreen(centerY + turnedY, session.viewport.heightPx.toFloat())
+        val realX = centerX + turnedX(radians, x.toDouble(), y.toDouble()).toFloat()
+        val realY = centerY + turnedY(radians, x.toDouble(), y.toDouble()).toFloat()
+        handlesX[place] = onScreen(realX, session.viewport.widthPx.toFloat())
+        handlesY[place] = onScreen(realY, session.viewport.heightPx.toFloat())
+        shiftsX[place] = handlesX[place] - realX
+        shiftsY[place] = handlesY[place] - realY
     }
 
     private fun onScreen(place: Float, length: Float) =
@@ -144,6 +149,11 @@ class CropFrame(
     fun handleX(handle: CropHandle): Float = handlesX[handle.ordinal]
 
     fun handleY(handle: CropHandle): Float = handlesY[handle.ordinal]
+
+    /** How far the handle is from what it moves, when that is not on screen. */
+    fun shiftX(handle: CropHandle): Float = shiftsX[handle.ordinal]
+
+    fun shiftY(handle: CropHandle): Float = shiftsY[handle.ordinal]
 
     /** The handle a finger grabs there, or null. */
     fun handleAt(xPx: Float, yPx: Float): CropHandle? {

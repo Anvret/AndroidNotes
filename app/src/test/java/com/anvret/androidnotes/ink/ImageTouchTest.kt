@@ -376,6 +376,29 @@ class ImageTouchTest {
     }
 
     @Test
+    fun `a side off the screen comes to its handle when it is dragged`() {
+        // From -900 to 2900 px, and from 0 to 3000 px, on a screen of 2100 px.
+        show(image.copy(width = 380_000, height = 300_000))
+        startCrop()
+        val x = cropFrame.handleX(CropHandle.LEFT)
+        assertEquals(7f, x, 0f)
+        touch.land(FINGER, x, 1_500f, canTap = true)
+        assertEquals("not before the finger moves", ImageCrop.WHOLE, session.images.crop)
+        touch.moveTo(x + SLOP + 1, 1_500f)
+        cropFrame.update()
+        assertEquals("on screen", x, centerOf(CropHandle.LEFT), 0.5f)
+        assertEquals(1f, session.images.crop!!.right, 0f)
+        touch.moveTo(x + SLOP + 1 + 300, 1_500f)
+        cropFrame.update()
+        assertEquals("under the finger", x + 300, centerOf(CropHandle.LEFT), 0.5f)
+        touch.cancel()
+        assertEquals(ImageCrop.WHOLE, session.images.crop)
+    }
+
+    /** Where the side really is. */
+    private fun centerOf(handle: CropHandle) = cropFrame.handleX(handle) - cropFrame.shiftX(handle)
+
+    @Test
     fun `a small crop only has its corners`() {
         show(image.copy(width = 5_000, height = 5_000))
         startCrop()

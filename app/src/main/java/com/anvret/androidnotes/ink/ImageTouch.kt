@@ -58,6 +58,9 @@ class ImageTouch(
     private var cropHandle: CropHandle? = null
     private var grabbedCrop: ImageCrop? = null
 
+    /** The crop the drag starts from: [grabbedCrop], with its sides at the handle. */
+    private var draggedCrop: ImageCrop? = null
+
     /** The first pointer of the last touch. */
     var pointerId = 0
         private set
@@ -112,11 +115,29 @@ class ImageTouch(
                         startX = x
                         startY = y
                     }
+                    startCropDrag()
                 }
             State.CHANGING -> change(x, y)
             State.NONE,
             State.ENDED -> {}
         }
+    }
+
+    /**
+     * What is dragged comes to its handle if it is off the screen: the finger must see what it
+     * does. Nothing moves in the other cases.
+     */
+    private fun startCropDrag() {
+        val crop = grabbedCrop ?: return
+        val handle = cropHandle ?: return
+        val image = images.selected?.image ?: return
+        val scale = MICROMETERS_PER_MM / session.viewport.pixelsPerMm
+        val shiftX = cropFrame.shiftX(handle)
+        val shiftY = cropFrame.shiftY(handle)
+        draggedCrop =
+            if (shiftX == 0f && shiftY == 0f) crop
+            else image.cropMovedBy(crop, handle, shiftX * scale, shiftY * scale)
+        draggedCrop?.let(images::previewCrop)
     }
 
     private fun isFar(x: Float, y: Float) = hypot(x - startX, y - startY) > touchSlopPx
@@ -127,9 +148,10 @@ class ImageTouch(
         val scale = MICROMETERS_PER_MM / session.viewport.pixelsPerMm
         val dx = (x - startX) * scale
         val dy = (y - startY) * scale
-        val crop = grabbedCrop
-        if (crop != null) {
+        val crop = draggedCrop
+        if (grabbedCrop != null) {
             val handle = cropHandle ?: return
+            if (crop == null) return
             images.previewCrop(selected.image.cropMovedBy(crop, handle, dx, dy))
             return
         }
