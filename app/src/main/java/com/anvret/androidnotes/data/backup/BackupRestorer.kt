@@ -109,7 +109,10 @@ internal class BackupRestorer(
         /** What cannot be imported does not stop the ink: the pages say that they miss it. */
         private suspend fun importAssets(importer: AssetImporter) {
             val hashes = manifest.assets
+            var isFull = false
             hashes.forEachIndexed { index, hash ->
+                // The others would fail too, after as many writes. Those already here are kept.
+                if (isFull && assets.find(hash) == null) return@forEachIndexed
                 onProgress(
                     BackupProgress(
                         BackupStep.RESTORING_ASSETS,
@@ -123,6 +126,7 @@ internal class BackupRestorer(
                     throw e
                 } catch (e: IOException) {
                     failure = e
+                    if (e.isDiskFull()) isFull = true
                 }
             }
         }

@@ -434,6 +434,37 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun `on a full disk, the assets already here are kept and the others are tried once`() =
+        runTest {
+            val from = device("from")
+            val hashes = List(5) { from.addAsset("photo $it") }
+            val images = hashes.mapIndexed { n, hash -> image(n).copy(assetHash = hash) }
+            // Its ink is here already: only the assets need room.
+            val ink = PageStrokes(listOf(stroke(0)), images = images)
+            from.put(NotebookContent(NOTEBOOK, mapOf(PAGE.id to (PAGE to ink))))
+            val backup = from.backUp()
+            val to = device("to")
+            to.put(NotebookContent(NOTEBOOK, mapOf(PAGE.id to (PAGE to ink))))
+            to.addAsset("photo 4")
+            var writes = 0
+            to.files.failure = {
+                writes++
+                0.5
+            }
+
+            val report = to.restore(backup)
+
+            assertEquals(BackupError.FULL, report.incomplete)
+            assertEquals(
+                listOf(BackupNote(BackupNoteKind.MISSING_ASSETS, "Maths", 4)),
+                report.notes,
+            )
+            // One write, and the deletion of what it left.
+            assertEquals(2, writes)
+            assertTrue(to.assetFile(hashes[4]).isFile)
+        }
+
+    @Test
     fun `a cancelled restore stops, and the next one ends it`() = runTest {
         val from = device("from")
         val notebooks = RandomNotebooks(Random(1), listOf(assetOf("a"), assetOf("b"))).notebooks(8)
