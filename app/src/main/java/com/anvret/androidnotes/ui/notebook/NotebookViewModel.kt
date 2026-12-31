@@ -417,8 +417,8 @@ class NotebookViewModel(
     }
 
     /**
-     * Adds the image at [uri] in the middle of a page, over the others, and selects it. Does
-     * nothing while another one is being imported.
+     * Adds the image at [uri] in the middle of a page, over the others, and selects it, unless
+     * another one is being cropped or unlocked. Does nothing while another one is being imported.
      *
      * Android can close this screen while the picker is over it. That removes the page if it was an
      * empty last one: the image then goes on a new page at the end.
@@ -469,6 +469,8 @@ class NotebookViewModel(
             onReadOnlyPageTouched()
             return
         }
+        // The crop, or the unlocking, that the user started meanwhile goes on.
+        if (session.isEditingImages) return
         session.revealPage(pageId)
         session.images.select(page, added.id)
     }

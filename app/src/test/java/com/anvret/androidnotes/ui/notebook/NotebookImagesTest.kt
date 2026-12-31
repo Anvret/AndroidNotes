@@ -335,6 +335,36 @@ class NotebookImagesTest {
     }
 
     @Test
+    fun `an import that ends during a crop or an unlocking lets it go on`() {
+        repeat(2) { viewModel.importImage("uri", page.id) }
+        val first = saved()[0]
+        val half = ImageCrop(0f, 0f, 0.5f, 1f)
+        val gate = CompletableDeferred<Unit>().also { importer.gate = it }
+        viewModel.importImage("uri", pages[8].id)
+        openMenu(first.id)
+        viewModel.cropImage()
+        viewModel.session.images.previewCrop(half)
+        gate.complete(Unit)
+        assertEquals("it is placed", 1, strokes.images.getValue(pages[8].id).size)
+        assertEquals("no scroll", 1, state.currentPage)
+        assertEquals(half, viewModel.session.images.crop)
+        viewModel.confirmImageCrop()
+        assertEquals(half, saved().first { it.id == first.id }.crop)
+
+        for (id in saved().map { it.id }) {
+            openMenu(id)
+            viewModel.lockImage()
+        }
+        val secondGate = CompletableDeferred<Unit>().also { importer.gate = it }
+        viewModel.importImage("uri", page.id)
+        viewModel.openPageMenu(page, 10f, 20f)
+        viewModel.unlockImages()
+        secondGate.complete(Unit)
+        assertEquals(3, shown().size)
+        assertEquals(ImageMode.UNLOCK, state.imageMode)
+    }
+
+    @Test
     fun `leaving the notebook during a crop saves nothing`() {
         viewModel.importImage("uri", page.id)
         openMenu(saved().single().id)

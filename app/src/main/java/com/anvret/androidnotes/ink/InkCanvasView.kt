@@ -498,8 +498,7 @@ class InkCanvasView(
     private fun onLongPressTimeout() {
         val index = viewport.pageAt(longPress.x, longPress.y)
         // No menu while images are cropped or unlocked: the finger goes on with what it does.
-        val isBusy = session.images.crop != null || session.unlocking.page != null
-        val canPress = index != PageLayout.NO_PAGE && !isBusy
+        val canPress = index != PageLayout.NO_PAGE && !session.isEditingImages
         if (!longPress.timeout(isOnPage = canPress)) return
         velocityTracker.clear()
         // The rest of this touch is ignored: nothing else would close the overscroll.

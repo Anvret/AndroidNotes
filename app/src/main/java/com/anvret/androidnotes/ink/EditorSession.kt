@@ -42,6 +42,10 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** The locked images of a page, to unlock some. Never together with a selected one. */
     val unlocking = ImageUnlocking(ink)
 
+    /** The fingers crop an image or unlock some: nothing else must end that by accident. */
+    val isEditingImages: Boolean
+        get() = images.crop != null || unlocking.page != null
+
     /** What the stylus does, to read when it lands: a button can give it another tool. */
     val tools = ToolSwitch()
 
