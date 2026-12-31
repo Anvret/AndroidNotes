@@ -3,6 +3,9 @@ package com.anvret.androidnotes.ui
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
@@ -37,8 +40,14 @@ import kotlinx.serialization.Serializable
  * stroke meant for it. Null is the usual fade.
  */
 private val enterFromSettings: PopTransition<EnterTransition?> = {
-    if (initialState.destination.hasRoute<SettingsRoute>()) EnterTransition.None else null
+    if (closesSettings()) EnterTransition.None else null
 }
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.closesSettings() =
+    initialState.destination.hasRoute<SettingsRoute>()
+
+private const val BACK_GESTURE_STIFFNESS = 1600f
+private const val BACK_GESTURE_SCALE = 0.7f
 
 private typealias PopTransition<T> = AnimatedContentTransitionScope<NavBackStackEntry>.() -> T
 
@@ -63,7 +72,20 @@ fun AppNavHost(container: AppContainer) {
         }
     }
 
-    NavHost(navController, startDestination = LibraryRoute) {
+    NavHost(
+        navController,
+        startDestination = LibraryRoute,
+        // The back gesture of Android has its own transitions, which only the NavHost can set. As
+        // above for the settings; the others are the defaults of the library, which are not public.
+        predictivePopEnterTransition = {
+            if (closesSettings()) EnterTransition.None
+            else fadeIn(spring(stiffness = BACK_GESTURE_STIFFNESS))
+        },
+        predictivePopExitTransition = {
+            if (closesSettings()) ExitTransition.None
+            else scaleOut(targetScale = BACK_GESTURE_SCALE)
+        },
+    ) {
         composable<LibraryRoute>(popEnterTransition = enterFromSettings) { entry ->
             SidebarLayout(selected = LibrarySection.DOCUMENTS, onSelect = openSection) {
                 LibraryScreen(
