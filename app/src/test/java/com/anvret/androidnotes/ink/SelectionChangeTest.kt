@@ -712,7 +712,7 @@ class SelectionChangeTest {
                 IntArray(points.size) { it * 8 },
             )
         val stroke =
-            checkNotNull(session.ink.addWetStroke(target, tool, BLACK, width, ink, opacity))
+            checkNotNull(session.ink.addWetStroke(target, tool, BLACK, width, opacity, ink))
         session.ink.dry(setOf(stroke.stroke.id))
         return stroke.stroke
     }

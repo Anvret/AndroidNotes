@@ -178,7 +178,7 @@ class StrokeWriterTest {
     }
 
     private fun start(key: Int, pointerId: Int = 0) =
-        writer.start(key, pointerId, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500)
+        writer.start(key, pointerId, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500, null)
 
     private fun saved() = storage.strokes[page.id].orEmpty().size
 

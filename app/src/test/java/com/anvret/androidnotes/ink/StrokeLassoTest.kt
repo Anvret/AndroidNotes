@@ -393,7 +393,7 @@ class StrokeLassoTest {
     @Test
     fun `a wet stroke can be moved, and shows once at its new place`() {
         val target = checkNotNull(session.ink.target(page))
-        val wet = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(40, 10, 70))
+        val wet = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, line(40, 10, 70))
         select()
         assertEquals(1, selectedIds().size)
         drag(10f, 20f)
@@ -488,7 +488,8 @@ class StrokeLassoTest {
         while (session.loadedPages.any { session.ink.pageInk(pages[it].id) == null }) delay(1)
         val target = checkNotNull(session.ink.target(page))
         for (at in listOf(30, 40)) {
-            val stroke = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(at, 10, 70))
+            val stroke =
+                session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, line(at, 10, 70))
             session.ink.dry(setOf(checkNotNull(stroke).stroke.id))
         }
         val lasso = lassoOn(session)
@@ -630,7 +631,7 @@ class StrokeLassoTest {
         tool: StrokeTool = StrokeTool.PEN,
     ): Stroke {
         val target = checkNotNull(session.ink.target(page))
-        val stroke = session.ink.addWetStroke(target, tool, 0, 500, line(at, fromX, toX))
+        val stroke = session.ink.addWetStroke(target, tool, 0, 500, null, line(at, fromX, toX))
         session.ink.dry(setOf(checkNotNull(stroke).stroke.id))
         return stroke.stroke
     }

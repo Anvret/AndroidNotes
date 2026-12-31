@@ -238,8 +238,8 @@ class NotebookInk(
         tool: StrokeTool,
         color: Int,
         width: Int,
+        opacity: Int?,
         points: StrokePoints,
-        opacity: Int? = null,
     ): PageStroke? {
         val page = target.page
         // A page action may have unloaded the page while the pen was down.

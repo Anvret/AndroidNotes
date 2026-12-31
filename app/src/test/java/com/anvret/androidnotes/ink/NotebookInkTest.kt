@@ -217,7 +217,7 @@ class NotebookInkTest {
         val target = checkNotNull(ink.target(pages[3]))
         val drafts =
             List(3) {
-                val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)
+                val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS)
                 // All but the last one are undone.
                 if (it < 2) {
                     scope.launch {
@@ -246,7 +246,7 @@ class NotebookInkTest {
         val gate = holdLoads()
         ink.keepLoaded(pages.drop(3))
         val target = checkNotNull(ink.target(pages[3]))
-        val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)
+        val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS)
         gate.complete(Unit)
         assertSame(draft?.shape, ink.pageInk(pages[3].id)?.strokes?.single()?.shape)
     }
@@ -258,7 +258,8 @@ class NotebookInkTest {
         holdLoads()
         ink.keepLoaded(listOf(page))
         val target = checkNotNull(ink.target(page))
-        val stroke = checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS))
+        val stroke =
+            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS))
         ink.close()
         storage.loadGate = null
         failing.mustFail = true
@@ -282,7 +283,7 @@ class NotebookInkTest {
         assertEquals(1, refused)
         assertFalse(history.state.value.canUndo)
         // The page is known to be read-only when this pen is lifted.
-        assertNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS))
+        assertNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS))
         assertTrue(saved(pages[3]).isEmpty())
     }
 
@@ -412,7 +413,8 @@ class NotebookInkTest {
 
         val target = checkNotNull(ink.target(page))
         val stroke =
-            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)).stroke
+            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS))
+                .stroke
         scope.cancel()
         ink.close()
 
@@ -475,7 +477,7 @@ class NotebookInkTest {
         page: Page = this.page,
         target: NotebookInk.Target = checkNotNull(ink.target(page)),
     ): Stroke =
-        checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)).stroke
+        checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS)).stroke
 
     private fun holdLoads() = CompletableDeferred<Unit>().also { storage.loadGate = it }
 

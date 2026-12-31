@@ -73,7 +73,7 @@ class StrokeWriter<K>(
         tool: StrokeTool,
         color: Int,
         width: Int,
-        opacity: Int? = null,
+        opacity: Int?,
     ) {
         writing = Writing(key, pointerId, target, tool, color, width, opacity)
     }
@@ -102,8 +102,8 @@ class StrokeWriter<K>(
                 writing.tool,
                 writing.color,
                 writing.width,
-                points,
                 writing.opacity,
+                points,
             )
         if (stroke == null) {
             cancel(timeMs)
