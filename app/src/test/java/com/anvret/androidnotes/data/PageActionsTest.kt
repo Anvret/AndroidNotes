@@ -6,12 +6,18 @@ import androidx.datastore.preferences.core.emptyPreferences
 import com.anvret.androidnotes.data.PageActionException.Reason
 import com.anvret.androidnotes.data.strokes.FailingFileLayer
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.assetHash
+import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.PageSource
+import com.anvret.androidnotes.model.PageSourceKind
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.File
 import java.io.IOException
@@ -123,6 +129,88 @@ class PageActionsTest {
             val ids = strokes.load(page).strokes.map { it.id } + copies.map { it.id }
             assertEquals(5, ids.toSet().size)
         }
+
+    @Test
+    fun `a duplicate keeps the source and the visible images, and registers their assets`() =
+        runActions {
+            val page = import(SOURCE)
+            val erased = image(2).copy(deletedAt = 2_000)
+            strokes.save(page, StrokeEdit(images = listOf(image(0), image(1), erased)))
+            now = 5_000
+
+            val duplication = repository.duplicatePage(page.id)
+
+            val copy = duplication.after
+            assertEquals(SOURCE, copy.source)
+            assertEquals(PageFormat.CUSTOM, copy.format)
+            assertEquals(CUSTOM_SIZE, copy.size)
+            val images = restartedStrokes().load(copy).images
+            assertEquals(
+                listOf(image(0), image(1)).map {
+                    it.copy(createdAt = 5_000, updatedAt = 5_000, deviceId = copy.deviceId)
+                },
+                images.mapIndexed { index, copied -> copied.copy(id = image(index).id) },
+            )
+            assertEquals(
+                5,
+                (images.map { it.id } + image(0).id + image(1).id + erased.id).toSet().size,
+            )
+            assertEquals(setOf(SOURCE.hash, assetHash(0), assetHash(1)), assetsOf(copy))
+
+            // Undone then redone, it still has them.
+            repository.applyPageEdit(duplication.reversed())
+            assertEquals(setOf(SOURCE.hash, assetHash(0), assetHash(1)), assetsOf(copy))
+            assertEquals(SOURCE, repository.applyPageEdit(duplication).source)
+            assertEquals(images, restartedStrokes().load(copy).images)
+        }
+
+    @Test
+    fun `undoing the deletion of an imported page gives back its size and its source`() =
+        runActions {
+            val page = import(SOURCE)
+
+            val deletion = repository.deletePage(page.id)
+            assertEquals(setOf(SOURCE.hash), assetsOf(page))
+            val restored = repository.applyPageEdit(deletion.reversed())
+
+            assertEquals(page, restored.copy(updatedAt = page.updatedAt))
+            assertEquals(setOf(SOURCE.hash), assetsOf(page))
+        }
+
+    @Test
+    fun `the format and the background of an imported page cannot change`() = runActions {
+        val page = import(SOURCE)
+
+        assertRefused(Reason.PAGE_IMPORTED) {
+            repository.setPageFormat(page.id, PageFormat.A4, PageOrientation.PORTRAIT)
+        }
+        assertRefused(Reason.PAGE_IMPORTED) {
+            repository.setPageBackground(page.id, PageBackground.DOTTED)
+        }
+        assertEquals(page, pages().last())
+    }
+
+    @Test
+    fun `leaving a notebook stops at an imported page without ink`() = runActions {
+        val page = import(SOURCE)
+        val empty = repository.appendPage(notebook.id).after
+
+        val deleted = repository.deleteEmptyLastPages(notebook.id)
+
+        assertEquals(listOf(empty.id), deleted.map { it.pageId })
+        assertEquals(page, pages().last())
+    }
+
+    @Test
+    fun `the size follows the format, and its undo`() = runActions {
+        val page = pages().single()
+
+        val change = repository.setPageFormat(page.id, PageFormat.LETTER, PageOrientation.LANDSCAPE)
+
+        assertEquals(PageSize(279.4f, 215.9f), pages().single().size)
+        repository.applyPageEdit(change!!.reversed())
+        assertEquals(PageSize(210f, 148f), pages().single().size)
+    }
 
     @Test
     fun `the duplicate of an empty page has no ink`() = runActions {
@@ -448,6 +536,20 @@ class PageActionsTest {
             )
     }
 
+    /** Adds an imported page at the end, as an import will. */
+    private suspend fun Actions.import(source: PageSource): Page {
+        val page =
+            repository
+                .appendPage(notebook.id)
+                .after
+                .copy(format = PageFormat.CUSTOM, size = CUSTOM_SIZE, source = source)
+        dao.insertPage(page.toEntity(), listOf(PageAssetEntity(page.id, source.hash.value)))
+        return page
+    }
+
+    private fun assetsOf(page: Page): Set<AssetHash> =
+        dao.assets.filter { it.pageId == page.id }.map { AssetHash(it.hash) }.toSet()
+
     /** Runs [block] on a notebook with one page, whose defaults are A5, landscape and grid. */
     private fun runActions(block: suspend Actions.() -> Unit) = runTest {
         val actions = Actions(this)
@@ -470,6 +572,9 @@ class PageActionsTest {
 
     private fun List<Page>.withoutDates() = map { it.copy(updatedAt = 0) }
 }
+
+private val SOURCE = PageSource(assetHash(9), PageSourceKind.PDF, pageIndex = 3)
+private val CUSTOM_SIZE = PageSize(123.4f, 56.7f)
 
 private val PAGE_ORDER = compareBy<PageEntity>({ it.orderKey }, { it.id.toString() })
 
@@ -501,8 +606,12 @@ private class FakeNotebookDao : NotebookDao by emptyDao() {
     override suspend fun allPages(notebookId: UUID): List<PageEntity> =
         pages.value.values.inOrder(notebookId)
 
-    override suspend fun insertPage(page: PageEntity) {
+    /** The rows of `page_asset`. */
+    val assets = mutableSetOf<PageAssetEntity>()
+
+    override suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>) {
         beforeInsertPage(page)
+        this.assets += assets
         pages.value += page.id to page
     }
 

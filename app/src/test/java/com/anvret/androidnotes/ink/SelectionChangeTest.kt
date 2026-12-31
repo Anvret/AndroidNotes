@@ -30,7 +30,7 @@ class SelectionChangeTest {
     private val storage = FakeStrokeRepository(emptySet())
     private val pages =
         testPages(6).mapIndexed { index, page ->
-            if (index == 1) page.copy(format = PageFormat.A5) else page
+            if (index == 1) page.withFormat(PageFormat.A5) else page
         }
     private val page = pages[0]
     private val session =

@@ -79,7 +79,7 @@ internal fun CreateNotebookDialog(
                             Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),
                     ) {
                         ChoiceMenu(
-                            options = PageFormat.entries,
+                            options = PageFormat.PRESETS,
                             selected = format,
                             label = { stringResource(it.label) },
                             onSelect = { format = it },

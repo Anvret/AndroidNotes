@@ -137,7 +137,7 @@ class FakeNotebookRepository : NotebookRepository {
         return livePages(notebookId)
             .drop(1)
             .asReversed()
-            .takeWhile { it.id !in inkedPages }
+            .takeWhile { it.id !in inkedPages && it.source == null }
             .map { update(it, it.copy(deletedAt = clock + 1)) }
     }
 
@@ -154,7 +154,7 @@ class FakeNotebookRepository : NotebookRepository {
     }
 
     override suspend fun setPageBackground(pageId: UUID, background: PageBackground): PageEdit? {
-        val page = livePage(pageId)
+        val page = notImported(livePage(pageId))
         if (page.background == background) return null
         return update(page, page.copy(background = background))
     }
@@ -164,8 +164,8 @@ class FakeNotebookRepository : NotebookRepository {
         format: PageFormat,
         orientation: PageOrientation,
     ): PageEdit? {
-        val page = livePage(pageId)
-        val changed = page.copy(format = format, orientation = orientation)
+        val page = notImported(livePage(pageId))
+        val changed = page.withFormat(format, orientation)
         if (changed == page) return null
         if (pageId in inkedPages) throw PageActionException(Reason.PAGE_HAS_INK)
         return update(page, changed)
@@ -197,6 +197,9 @@ class FakeNotebookRepository : NotebookRepository {
         liveNotebook(page.notebookId)
         return page
     }
+
+    private fun notImported(page: Page): Page =
+        if (page.source == null) page else throw PageActionException(Reason.PAGE_IMPORTED)
 
     private fun livePages(notebookId: UUID): List<Page> =
         allPages.value

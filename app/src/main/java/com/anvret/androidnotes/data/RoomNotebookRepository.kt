@@ -2,6 +2,7 @@ package com.anvret.androidnotes.data
 
 import android.database.SQLException
 import com.anvret.androidnotes.data.PageActionException.Reason
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
@@ -101,6 +102,17 @@ class RoomNotebookRepository(
                 updatedAt = createdAt,
                 deviceId = deviceId,
             )
+        val images =
+            content.images
+                .filter { it.deletedAt == null }
+                .map {
+                    it.copy(
+                        id = UUID.randomUUID(),
+                        deviceId = deviceId,
+                        createdAt = createdAt,
+                        updatedAt = createdAt,
+                    )
+                }
         val strokes =
             content.strokes
                 .filter { it.deletedAt == null }
@@ -114,8 +126,10 @@ class RoomNotebookRepository(
                 }
         // The row comes last: until then the page does not exist, and a failure or a crash leaves
         // at most a file that nothing points to.
-        if (strokes.isNotEmpty()) strokeRepository.saveNewPage(copy, strokes)
-        insert(copy)
+        if (strokes.isNotEmpty() || images.isNotEmpty()) {
+            strokeRepository.saveNewPage(copy, strokes, images)
+        }
+        insert(copy, images.map { it.assetHash })
     }
 
     override suspend fun deletePage(pageId: UUID): PageEdit = pageAction {
@@ -129,6 +143,7 @@ class RoomNotebookRepository(
         val deleted = ArrayList<PageEdit>()
         for (entity in pages.drop(1).asReversed()) {
             val page = entity.toModel()
+            if (page.source != null) break
             deleted += updateIfNoInk(page, page.copy(deletedAt = now())) ?: break
         }
         deleted
@@ -149,7 +164,7 @@ class RoomNotebookRepository(
 
     override suspend fun setPageBackground(pageId: UUID, background: PageBackground): PageEdit? =
         pageAction {
-            val page = livePage(pageId)
+            val page = notImported(livePage(pageId))
             if (page.background == background) return@pageAction null
             update(page, page.copy(background = background))
         }
@@ -159,8 +174,8 @@ class RoomNotebookRepository(
         format: PageFormat,
         orientation: PageOrientation,
     ): PageEdit? = pageAction {
-        val page = livePage(pageId)
-        val changed = page.copy(format = format, orientation = orientation)
+        val page = notImported(livePage(pageId))
+        val changed = page.withFormat(format, orientation)
         if (changed == page) return@pageAction null
         updateIfNoInk(page, changed) ?: throw PageActionException(Reason.PAGE_HAS_INK)
     }
@@ -194,6 +209,9 @@ class RoomNotebookRepository(
         return page
     }
 
+    private fun notImported(page: Page): Page =
+        if (page.source == null) page else throw PageActionException(Reason.PAGE_IMPORTED)
+
     /** Deleted pages count too: undo can bring them back, and two pages must not share a key. */
     private suspend fun orderKeys(notebookId: UUID): List<FractionalIndex> =
         dao.allPages(notebookId).map { FractionalIndex(it.orderKey) }
@@ -201,8 +219,10 @@ class RoomNotebookRepository(
     private suspend fun insertNewPage(notebook: Notebook, orderKey: FractionalIndex): PageEdit =
         insert(newPage(notebook, orderKey, now(), deviceIdStore.get()))
 
-    private suspend fun insert(page: Page): PageEdit {
-        dao.insertPage(page.toEntity())
+    /** @param images the assets of the images of the page; that of its source is added here */
+    private suspend fun insert(page: Page, images: List<AssetHash> = emptyList()): PageEdit {
+        val assets = (images + listOfNotNull(page.source?.hash)).distinct()
+        dao.insertPage(page.toEntity(), assets.map { PageAssetEntity(page.id, it.value) })
         return PageEdit(before = page.copy(deletedAt = page.createdAt), after = page)
     }
 

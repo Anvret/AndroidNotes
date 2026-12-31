@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
-import androidx.room.Room
 import com.anvret.androidnotes.data.DataStoreSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
@@ -40,8 +39,7 @@ import kotlinx.coroutines.CoroutineScope
  * [scope] of the work that goes on after a screen is closed.
  */
 class AppContainer(context: Context, scope: CoroutineScope) {
-    private val database =
-        Room.databaseBuilder(context, NotesDatabase::class.java, "notes.db").build()
+    private val database = NotesDatabase.open(context, "notes.db")
 
     /** Everything kept in DataStore. Two instances on the same file would fail: share this one. */
     val preferences: DataStore<Preferences> = openPreferences {

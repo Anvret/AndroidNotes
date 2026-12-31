@@ -27,7 +27,7 @@ class DenseInkTest {
         assertTrue(FULL_PAGE_RUN.all { pages[it].strokeCount == FULL_PAGE_STROKES })
         assertEquals(FULL_PAGE_STROKES, pages.first().strokeCount)
         assertTrue(others.all { it.strokeCount in OTHER_PAGE_STROKES })
-        assertEquals(PageFormat.entries.toSet(), pages.map { it.format }.toSet())
+        assertEquals(PageFormat.PRESETS.toSet(), pages.map { it.format }.toSet())
         assertEquals(PageOrientation.entries.toSet(), pages.map { it.orientation }.toSet())
         assertEquals(PageBackground.entries.toSet(), pages.map { it.background }.toSet())
     }
@@ -90,7 +90,7 @@ class DenseInkTest {
 
     private fun strokes(index: Int): List<Stroke> {
         val dense = DensePage(index)
-        val page = PAGE.copy(format = dense.format, orientation = dense.orientation)
+        val page = PAGE.withFormat(dense.format, dense.orientation)
         return denseStrokes(page, index, dense.strokeCount)
     }
 }

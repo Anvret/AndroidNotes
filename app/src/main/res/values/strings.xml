@@ -11,6 +11,7 @@
     <string name="format_a4">Format A4</string>
     <string name="format_a5">Format A5</string>
     <string name="format_letter">Format Lettre US</string>
+    <string name="format_custom">Format importé</string>
     <string name="orientation_portrait">Portrait</string>
     <string name="orientation_landscape">Paysage</string>
     <string name="background_blank">Vierge</string>
@@ -122,6 +123,7 @@
     <string name="page_menu_export">Exporter la page en PDF</string>
     <string name="page_menu_delete">Supprimer la page</string>
     <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
+    <string name="page_error_imported">Le format et le fond d\'une page importée ne peuvent pas changer.</string>
     <string name="page_error_missing">Cette page n\'existe plus.</string>
     <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
     <string name="page_error_not_writable">Cette page est en lecture seule.</string>

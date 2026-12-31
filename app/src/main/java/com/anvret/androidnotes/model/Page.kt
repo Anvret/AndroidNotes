@@ -15,7 +15,12 @@ data class Page(
     val updatedAt: Long,
     val deletedAt: Long?,
     val deviceId: UUID,
+    /** The truth: [format] and [orientation] only say how it was chosen. See [withFormat]. */
+    val size: PageSize = format.size(orientation),
+    /** The imported PDF page or image under the ink, or null for a page of the app. */
+    val source: PageSource? = null,
 ) {
-    val size: PageSize
-        get() = format.size(orientation)
+    /** Changes the size too, unlike `copy`. */
+    fun withFormat(format: PageFormat, orientation: PageOrientation = this.orientation): Page =
+        copy(format = format, orientation = orientation, size = format.size(orientation))
 }

@@ -125,7 +125,7 @@ class FileThumbnailRepositoryTest {
 
         val lined = moved.copy(background = PageBackground.LINED, updatedAt = 3_000)
         assertEquals("LINED 0", picture(lined))
-        picture(lined.copy(orientation = PageOrientation.LANDSCAPE, updatedAt = 4_000))
+        picture(lined.withFormat(lined.format, PageOrientation.LANDSCAPE).copy(updatedAt = 4_000))
         assertEquals(3, painter.drawn.get())
     }
 

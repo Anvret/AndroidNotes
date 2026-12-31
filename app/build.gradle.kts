@@ -28,6 +28,9 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // The migration test builds a database of each old version from its exported schema.
+    sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 }
 
 ktfmt { kotlinLangStyle() }

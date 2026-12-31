@@ -34,6 +34,7 @@ data class PageMenuUiState(
 /** Why a page action failed. */
 enum class PageError {
     HAS_INK,
+    IMPORTED,
     MISSING,
     READ_ONLY,
     /** The stylus landed on a read-only page. */
@@ -44,6 +45,7 @@ enum class PageError {
 internal fun IOException.toPageError(): PageError =
     when ((this as? PageActionException)?.reason) {
         Reason.PAGE_HAS_INK -> PageError.HAS_INK
+        Reason.PAGE_IMPORTED -> PageError.IMPORTED
         Reason.PAGE_MISSING,
         Reason.NOTEBOOK_MISSING -> PageError.MISSING
         Reason.PAGE_READ_ONLY -> PageError.READ_ONLY
