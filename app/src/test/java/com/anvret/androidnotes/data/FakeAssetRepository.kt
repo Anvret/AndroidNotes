@@ -39,8 +39,10 @@ class FakeAssetRepository : AssetRepository {
     }
 
     override suspend fun addToPage(pageId: UUID, hash: AssetHash) {
-        check(held > 0) { "The purge could delete it" }
         failure?.let { throw it }
+        if (hash !in stored) throw IOException("Asset $hash is missing")
+        val isUsed = rows.any { it.second == hash }
+        check(held > 0 || isUsed) { "The purge could delete it" }
         rows += pageId to hash
     }
 

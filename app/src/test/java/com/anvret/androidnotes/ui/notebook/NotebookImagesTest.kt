@@ -19,6 +19,7 @@ import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.export.FakeNotebookExporter
 import com.anvret.androidnotes.ink.SelectionHandle
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
@@ -443,6 +444,68 @@ class NotebookImagesTest {
         viewModel.undo()
         assertNull("it may not be true any more", state.imageMenu)
         assertEquals(1, shown().size)
+    }
+
+    @Test
+    fun `an image is pasted once the page is known to use its file`() {
+        val target = pages[1]
+        viewModel.importImage("uri", page.id)
+        val image = saved().single()
+        copyWithLasso(image)
+        assertTrue(state.hasSelection)
+        assertFalse("nothing to recolor", state.canRecolorSelection)
+
+        val gate = CompletableDeferred<Unit>().also { rowGate = it }
+        viewModel.openPageMenu(target, xPx = 1_200f, yPx = 900f)
+        viewModel.paste()
+        assertNull("the row comes first", strokes.images[target.id])
+        // Whatever is copied meanwhile, it is the first copy that is pasted.
+        viewModel.session.selection.clear()
+        gate.complete(Unit)
+        val pasted = strokes.images.getValue(target.id).single()
+        assertEquals(image.assetHash, pasted.assetHash)
+        assertFalse(image.id == pasted.id)
+        assertEquals(target.id to image.assetHash, assets.rows.last())
+        assertEquals(pasted, viewModel.session.selection.selected?.images?.single())
+        viewModel.undo()
+        assertEquals(1, strokes.images.getValue(target.id).count { it.deletedAt != null })
+    }
+
+    @Test
+    fun `nothing is pasted, not even the strokes, once one of the files is purged`() {
+        repeat(2) { viewModel.importImage("uri", page.id) }
+        val session = viewModel.session
+        session.ink.add(page.id, listOf(stroke(1)))
+        val ink = checkNotNull(session.ink.pageInk(page.id))
+        session.selection.select(page, ink.strokes, ink.images)
+        assertTrue(state.canRecolorSelection)
+        viewModel.copySelection()
+        assets.stored -= ink.images.last().assetHash
+
+        val saves = strokes.savedEdits
+        viewModel.openPageMenu(pages[1], xPx = 1_200f, yPx = 900f)
+        viewModel.paste()
+        assertEquals(PageError.STORAGE, state.pageError)
+        assertEquals(saves, strokes.savedEdits)
+        assertNull(strokes.images[pages[1].id])
+    }
+
+    @Test
+    fun `leaving the notebook during a paste adds nothing`() {
+        viewModel.importImage("uri", page.id)
+        copyWithLasso(saved().single())
+        val gate = CompletableDeferred<Unit>().also { rowGate = it }
+        viewModel.openPageMenu(pages[1], xPx = 1_200f, yPx = 900f)
+        viewModel.paste()
+        val saves = strokes.savedEdits
+        screen.clear()
+        gate.complete(Unit)
+        assertEquals(saves, strokes.savedEdits)
+    }
+
+    private fun copyWithLasso(image: PageImage) {
+        viewModel.session.selection.select(page, emptyList(), listOf(image))
+        viewModel.copySelection()
     }
 
     private fun openMenu(id: UUID) {
