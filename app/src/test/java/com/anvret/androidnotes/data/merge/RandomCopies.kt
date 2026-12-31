@@ -6,13 +6,18 @@ import com.anvret.androidnotes.data.strokes.assetHash
 import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.PageSource
+import com.anvret.androidnotes.model.PageSourceKind
 import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokeTool
 import java.util.UUID
 import kotlin.random.Random
 
@@ -52,7 +57,11 @@ internal class RandomCopies(private val random: Random) {
     fun randomStroke(number: Int, isDamaged: Boolean = false): Stroke {
         val stroke = stroke(number).copy(updatedAt = time(), deletedAt = deletedAt())
         if (!isDamaged || random.nextInt(3) != 0) return stroke
-        return when (random.nextInt(4)) {
+        return when (random.nextInt(8)) {
+            4 -> stroke.copy(width = random.nextInt(1, 4))
+            5 -> stroke.copy(tool = StrokeTool.entries.random(random))
+            6 -> stroke.copy(brushVersion = random.nextInt(3), createdAt = time())
+            7 -> stroke.copy(opacity = listOf(null, 0, 255).random(random))
             0 -> stroke.copy(color = random.nextInt(3))
             1 -> stroke.copy(points = stroke(random.nextInt(3)).points)
             2 -> stroke.copy(deviceId = device(), opacity = 7)
@@ -69,6 +78,13 @@ internal class RandomCopies(private val random: Random) {
                 centerX = random.nextInt(3),
                 assetHash = assetHash(random.nextInt(2)),
                 isLocked = random.nextBoolean(),
+                orderKey = FractionalIndex("a${random.nextInt(2)}"),
+                createdAt = time(),
+                centerY = random.nextInt(2),
+                width = random.nextInt(1, 3),
+                height = random.nextInt(1, 3),
+                rotation = listOf(-0f, 0f, 1.5f).random(random),
+                crop = listOf(ImageCrop.WHOLE, ImageCrop(0.5f, 0f, 1f, 1f)).random(random),
             )
 
     /** Without any ink one time out of three. */
@@ -80,7 +96,21 @@ internal class RandomCopies(private val random: Random) {
         )
     }
 
-    fun page(number: Int = 1): Page =
+    fun page(number: Int = 1): Page {
+        val page = pageOfTheApp(number)
+        if (random.nextInt(3) != 0) return page
+        val hash = assetHash(random.nextInt(2))
+        // An imported page.
+        return page.copy(
+            format = PageFormat.CUSTOM,
+            size = PageSize(random.nextInt(100, 102).toFloat(), random.nextInt(100, 102).toFloat()),
+            source =
+                if (random.nextBoolean()) PageSource(hash, PageSourceKind.IMAGE)
+                else PageSource(hash, PageSourceKind.PDF, random.nextInt(2)),
+        )
+    }
+
+    private fun pageOfTheApp(number: Int): Page =
         PAGE.copy(
                 id = UUID(0x6000, number.toLong()),
                 orderKey = FractionalIndex("a${random.nextInt(3)}"),
@@ -88,6 +118,7 @@ internal class RandomCopies(private val random: Random) {
                 updatedAt = time(),
                 deletedAt = deletedAt(),
                 deviceId = device(),
+                createdAt = time(),
             )
             .withFormat(PageFormat.PRESETS.random(random), PageOrientation.entries.random(random))
 
@@ -98,6 +129,9 @@ internal class RandomCopies(private val random: Random) {
         NOTEBOOK.copy(
             title = "Title ${random.nextInt(3)}",
             defaultFormat = PageFormat.PRESETS.random(random),
+            defaultOrientation = PageOrientation.entries.random(random),
+            defaultBackground = PageBackground.entries.random(random),
+            createdAt = time(),
             updatedAt = time(),
             deletedAt = deletedAt(),
             deviceId = device(),

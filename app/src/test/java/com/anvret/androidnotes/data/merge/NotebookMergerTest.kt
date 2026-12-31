@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.AssetDao
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.FakeNotebookDao
 import com.anvret.androidnotes.data.HiddenInk
+import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.MemoryPreferences
 import com.anvret.androidnotes.data.NotebookCopy
 import com.anvret.androidnotes.data.NotebookMergeResult
@@ -33,6 +34,8 @@ import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.data.strokes.withFooter
 import com.anvret.androidnotes.data.toEntity
 import com.anvret.androidnotes.data.toModel
+import com.anvret.androidnotes.ink.EditorSession
+import com.anvret.androidnotes.ink.testSession
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
@@ -59,7 +62,7 @@ import org.junit.rules.TemporaryFolder
 class NotebookMergerTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val otherPage = PAGE.copy(id = UUID(0x6000, 9), orderKey = FractionalIndex("a1"))
+    private val otherPage = OTHER_PAGE
 
     // Properties, on generated notebooks.
 
@@ -124,6 +127,39 @@ class NotebookMergerTest {
                     assertTrue(ids.containsAll(page.content.strokes.map { it.id }))
                 }
                 assertTrue(device.merge(copy).isComplete)
+                assertEquals("case $case killed at $killedAt", expected, device.notebook())
+            }
+        }
+    }
+
+    @Test
+    fun `a merge killed at any step does not change what the next copies give`() = runTest {
+        val random = Random(873)
+        repeat(25) { case ->
+            val local = randomNotebook(random).takeIf { case % 5 != 0 }
+            val killed = randomNotebook(random)
+            val other = randomNotebook(random)
+            val whole = Device("whole$case").apply { local?.let { put(it) } }
+            val stepsBefore = whole.steps
+            whole.merge(killed)
+            val steps = whole.steps - stepsBefore
+            whole.merge(other)
+            val expected = whole.notebook()
+
+            for (killedAt in 0 until steps) {
+                val device = Device("$case-$killedAt").apply { local?.let { put(it) } }
+                device.failFrom = device.steps + killedAt
+                runCatching { device.merge(killed) }
+                device.failFrom = Int.MAX_VALUE
+                device.restart()
+
+                assertTrue(device.merge(other).isComplete)
+                val pages = device.notebook().pages
+                for ((id, page) in local?.pages.orEmpty() + other.pages) {
+                    val ids = pages.getValue(id).content.strokes.map { it.id }
+                    assertTrue(ids.containsAll(page.content.strokes.map { it.id }))
+                }
+                device.merge(killed)
                 assertEquals("case $case killed at $killedAt", expected, device.notebook())
             }
         }
@@ -493,6 +529,184 @@ class NotebookMergerTest {
             assertEquals(listOf(twin.id, PAGE.id, inserted.id), pages)
         }
 
+    // At the same time as the user or the purge. The merge takes a while at each read and write.
+
+    /**
+     * Runs [action] at many moments of a merge, then merges again.
+     *
+     * @param check what must be true then, with the result of the last merge
+     */
+    private suspend fun TestScope.duringMerge(
+        copy: NotebookState = COPY_TO_MERGE,
+        action: suspend Device.() -> Unit,
+        check: suspend Device.(NotebookMergeResult) -> Unit,
+    ) {
+        for (startAt in 0L..100L step 5) {
+            val device = Device("at$startAt")
+            device.put(LOCAL_TO_MERGE)
+            device.afterLoad = { delay(10) }
+            device.afterSave = { delay(10) }
+            val merging = launch { device.merge(copy) }
+            delay(startAt)
+
+            device.action()
+
+            merging.join()
+            device.app.openNotebooks.awaitCleanup(NOTEBOOK.id)
+            device.check(device.merge(copy))
+        }
+    }
+
+    private fun NotebookState.strokesOf(page: Page) = pages.getValue(page.id).content.strokes
+
+    private suspend fun Device.assertNoInkLost() {
+        assertTrue(notebook().strokesOf(PAGE).containsAll(listOf(stroke(0), stroke(1))))
+        assertEquals(listOf(stroke(2)), notebook().strokesOf(otherPage))
+        assertEquals(listOf(stroke(3)), notebook().strokesOf(LAST_PAGE))
+    }
+
+    @Test
+    fun `a purge during a merge leaves nothing behind`() = runTest {
+        duringMerge(
+            action = { app.purge.purgeNotebook(NOTEBOOK.id) },
+            check = {
+                // The merge asked again after the purge adds the notebook: that is up to the
+                // caller.
+                app.merger.applyPurgeMark(NOTEBOOK.id)
+                assertNull(notebookOrNull())
+                assertEquals(emptySet<String>(), fileBytes().keys)
+            },
+        )
+    }
+
+    @Test
+    fun `a page duplicated during a merge keeps its ink, and so does its copy`() = runTest {
+        var copyId = UUID(0, 0)
+        duringMerge(
+            action = { copyId = app.repository.duplicatePage(PAGE.id).pageId },
+            check = {
+                assertNoInkLost()
+                val inks = notebook().pages.getValue(copyId).content.strokes.size
+                assertTrue("$inks", inks == 1 || inks == 2)
+            },
+        )
+    }
+
+    @Test
+    fun `a page moved during a merge stays where the user put it`() = runTest {
+        duringMerge(
+            action = { app.repository.movePage(PAGE.id, afterPageId = LAST_PAGE.id) },
+            check = {
+                assertNoInkLost()
+                assertEquals(PAGE.id, dao.allPages(NOTEBOOK.id).last().id)
+            },
+        )
+    }
+
+    @Test
+    fun `the removal of an empty last page during a merge hides no ink silently`() = runTest {
+        duringMerge(
+            action = { app.repository.deleteEmptyLastPages(NOTEBOOK.id) },
+            check = { result ->
+                assertNoInkLost()
+                val isDeleted = notebook().pages.getValue(LAST_PAGE.id).page.deletedAt != null
+                val isTold = LAST_PAGE.id in result.hiddenInk
+                assertEquals(isDeleted, isTold)
+            },
+        )
+    }
+
+    @Test
+    fun `a notebook opened, written in and closed during a merge that deletes it stays`() =
+        runTest {
+            val deleted =
+                COPY_TO_MERGE.pages.values.map { (page, content) ->
+                    page.copy(updatedAt = 9_000, deletedAt = 9_000) to content
+                }
+            val copy =
+                state(
+                    NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 9_000),
+                    *deleted.toTypedArray(),
+                )
+            val drawn = stroke(9).copy(createdAt = 9_500, updatedAt = 9_500)
+            duringMerge(
+                copy,
+                action = {
+                    app.openNotebooks.open(NOTEBOOK.id)
+                    delay(7)
+                    app.strokes.save(PAGE, StrokeEdit(added = listOf(drawn)))
+                    app.openNotebooks.close(NOTEBOOK.id)
+                },
+                check = {
+                    assertNoInkLost()
+                    assertTrue(drawn in notebook().strokesOf(PAGE))
+                    assertNull(notebook().row.deletedAt)
+                    assertNull(page().deletedAt)
+                },
+            )
+        }
+
+    // With the ink of a real screen.
+
+    private fun TestScope.open(device: Device): EditorSession {
+        val session = testSession(device.app.strokes)
+        session.viewport.resize(210, 600, 1.0)
+        session.setPages(listOf(PAGE))
+        device.app.openNotebooks.open(NOTEBOOK.id, session.ink)
+        runCurrent()
+        return session
+    }
+
+    private fun EditorSession.shown() =
+        checkNotNull(ink.pageInk(PAGE.id)).strokes.filter { it.isShown }
+
+    @Test
+    fun `a merge waits for the end of an eraser gesture, and keeps what it erased`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0), stroke(1)))))
+        val session = open(device)
+        session.ink.touches.start()
+        val gesture = session.ink.startErasing()
+        gesture.erase(PAGE, session.shown().take(1))
+
+        val erasedThere = stroke(1).withDeletedAt(9_000, now = 9_000)
+        val copy = PageContent(listOf(stroke(0), erasedThere, stroke(2)))
+        val merging = launch { device.merge(state(NOTEBOOK, PAGE to copy)) }
+        runCurrent()
+        assertFalse(merging.isCompleted)
+        assertEquals(listOf(stroke(1)), session.shown().map { it.stroke })
+
+        gesture.finish()
+        session.ink.touches.end()
+        merging.join()
+
+        assertEquals(listOf(stroke(2)), session.shown().map { it.stroke })
+        val saved = device.app.strokes.load(PAGE).strokes
+        assertEquals(saved, session.ink.pageInk(PAGE.id)?.strokes?.map { it.stroke })
+        session.history.undo { session.ink.apply(it as InkEdit) }
+        assertEquals(
+            listOf(stroke(0).id, stroke(2).id),
+            session.shown().map { it.stroke.id },
+        )
+    }
+
+    @Test
+    fun `a selection goes away with a stroke that a merge deletes, else it stays`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0), stroke(1)))))
+        val session = open(device)
+        session.selection.select(PAGE, session.shown())
+
+        device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(2)))))
+        assertTrue(session.selection.isActive.value)
+
+        val erasedThere = stroke(1).withDeletedAt(9_000, now = 9_000)
+        device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(erasedThere))))
+        assertFalse(session.selection.isActive.value)
+        session.selection.delete()
+        assertEquals(listOf(stroke(0), stroke(2)), session.shown().map { it.stroke })
+    }
+
     private class FakeOpenInk : OpenInk {
         val settled = mutableListOf<UUID>()
         val shown = mutableMapOf<UUID, PageStrokes>()
@@ -521,9 +735,6 @@ class NotebookMergerTest {
                 },
             )
     }
-
-    private fun state(row: Notebook, vararg pages: Pair<Page, PageContent>) =
-        NotebookState(row, pages.associate { (page, ink) -> page.id to PageState(page, ink) })
 
     private fun randomNotebook(random: Random): NotebookState {
         val copies = RandomCopies(random)
@@ -585,19 +796,21 @@ class NotebookMergerTest {
                     override suspend fun merge(page: Page, copy: PageStrokes) =
                         strokes.merge(page, copy).also { afterSave() }
                 }
+            val purge =
+                RoomTrashPurge(
+                    PurgeDao(),
+                    strokes,
+                    File(root, "thumbnails"),
+                    assetRepository,
+                    dispatcher,
+                )
             val merger =
                 RoomNotebookMerger(
                     dao,
                     repository,
                     mergedStrokes,
                     assetRepository,
-                    RoomTrashPurge(
-                        PurgeDao(),
-                        strokes,
-                        File(root, "thumbnails"),
-                        assetRepository,
-                        dispatcher,
-                    ),
+                    purge,
                     openNotebooks,
                     main = dispatcher,
                     dispatcher = dispatcher,
@@ -684,6 +897,25 @@ class NotebookMergerTest {
     private companion object {
         val EMPTY = PageContent(emptyList())
         val NEWER = ReadOnlyReason.NEWER_VERSION
+        val OTHER_PAGE = PAGE.copy(id = UUID(0x6000, 9), orderKey = FractionalIndex("a1"))
+        val LAST_PAGE = PAGE.copy(id = UUID(0x6000, 10), orderKey = FractionalIndex("a2"))
+
+        val LOCAL_TO_MERGE =
+            state(
+                NOTEBOOK,
+                PAGE to PageContent(listOf(stroke(0))),
+                LAST_PAGE to EMPTY,
+            )
+        val COPY_TO_MERGE =
+            state(
+                NOTEBOOK.copy(title = "Elsewhere", updatedAt = 8_000),
+                PAGE.copy(updatedAt = 8_000) to PageContent(listOf(stroke(1))),
+                OTHER_PAGE to PageContent(listOf(stroke(2))),
+                LAST_PAGE to PageContent(listOf(stroke(3))),
+            )
+
+        private fun state(row: Notebook, vararg pages: Pair<Page, PageContent>) =
+            NotebookState(row, pages.associate { (page, ink) -> page.id to PageState(page, ink) })
 
         /** The page file of a version that does not exist yet. */
         fun newerFile(): ByteArray =
