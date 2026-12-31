@@ -144,7 +144,11 @@ class RoomNotebookRepository(
         for (entity in pages.drop(1).asReversed()) {
             val page = entity.toModel()
             if (page.source != null) break
-            deleted += updateIfNoInk(page, page.copy(deletedAt = now())) ?: break
+            deleted +=
+                updateIfEmpty(page, page.copy(deletedAt = now())) {
+                    // The asset of an image is there before the image itself.
+                    !strokeRepository.hasInk(page) && !dao.hasAssets(page.id)
+                } ?: break
         }
         deleted
     }
@@ -177,7 +181,8 @@ class RoomNotebookRepository(
         val page = notImported(livePage(pageId))
         val changed = page.withFormat(format, orientation)
         if (changed == page) return@pageAction null
-        updateIfNoInk(page, changed) ?: throw PageActionException(Reason.PAGE_HAS_INK)
+        updateIfEmpty(page, changed) { !strokeRepository.hasInk(page) }
+            ?: throw PageActionException(Reason.PAGE_HAS_INK)
     }
 
     override suspend fun applyPageEdit(edit: PageEdit): Page = pageAction {
@@ -236,15 +241,19 @@ class RoomNotebookRepository(
     }
 
     /**
-     * Returns null, with the page as it was, if it has received ink. Saving a stroke never waits,
-     * so one can arrive between the check and the update: check again, and take the update back.
+     * Returns null, with the page as it was, unless [isEmpty]. Saving a stroke never waits, so one
+     * can arrive between the check and the update: check again, and take the update back.
      */
-    private suspend fun updateIfNoInk(page: Page, changed: Page): PageEdit? {
-        if (strokeRepository.hasInk(page)) return null
+    private suspend fun updateIfEmpty(
+        page: Page,
+        changed: Page,
+        isEmpty: suspend () -> Boolean,
+    ): PageEdit? {
+        if (!isEmpty()) return null
         val edit = update(page, changed)
         var isStillEmpty = false
         try {
-            isStillEmpty = !strokeRepository.hasInk(page)
+            isStillEmpty = isEmpty()
         } finally {
             if (!isStillEmpty) update(edit.after, page)
         }

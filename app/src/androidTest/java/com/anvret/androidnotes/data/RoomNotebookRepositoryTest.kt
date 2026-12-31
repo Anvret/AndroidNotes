@@ -330,8 +330,10 @@ class RoomNotebookRepositoryTest {
         val assets = database.assetDao()
         val hash = "b".repeat(64)
 
+        assertFalse(dao.hasAssets(page.id))
         assets.insert(PageAssetEntity(page.id, hash))
         assets.insert(PageAssetEntity(page.id, hash))
+        assertTrue(dao.hasAssets(page.id))
 
         assertTrue(assets.isUsed(hash))
         assertFalse(assets.isUsed("c".repeat(64)))

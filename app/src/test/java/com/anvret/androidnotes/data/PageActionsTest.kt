@@ -202,6 +202,18 @@ class PageActionsTest {
     }
 
     @Test
+    fun `leaving a notebook stops at a page whose first image is not saved yet`() = runActions {
+        val page = repository.appendPage(notebook.id).after
+        val empty = repository.appendPage(notebook.id).after
+        dao.assets += PageAssetEntity(page.id, assetHash(0).value)
+
+        val deleted = repository.deleteEmptyLastPages(notebook.id)
+
+        assertEquals(listOf(empty.id), deleted.map { it.pageId })
+        assertEquals(page, pages().last())
+    }
+
+    @Test
     fun `the size follows the format, and its undo`() = runActions {
         val page = pages().single()
 
@@ -608,6 +620,8 @@ private class FakeNotebookDao : NotebookDao by emptyDao() {
 
     /** The rows of `page_asset`. */
     val assets = mutableSetOf<PageAssetEntity>()
+
+    override suspend fun hasAssets(pageId: UUID) = assets.any { it.pageId == pageId }
 
     override suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>) {
         beforeInsertPage(page)

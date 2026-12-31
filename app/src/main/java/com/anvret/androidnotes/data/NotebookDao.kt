@@ -62,6 +62,10 @@ interface NotebookDao {
     @Query("SELECT * FROM page WHERE notebookId = :notebookId ORDER BY orderKey, id")
     suspend fun allPages(notebookId: UUID): List<PageEntity>
 
+    /** Tells whether the page uses an asset, or did. */
+    @Query("SELECT EXISTS(SELECT 1 FROM page_asset WHERE pageId = :pageId)")
+    suspend fun hasAssets(pageId: UUID): Boolean
+
     /** Inserts the page and the assets it uses in one transaction. */
     @Insert suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>)
 
