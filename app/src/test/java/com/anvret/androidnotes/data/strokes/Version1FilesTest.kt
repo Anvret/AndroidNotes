@@ -1,0 +1,85 @@
+package com.anvret.androidnotes.data.strokes
+
+import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.model.Stroke
+import java.io.File
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** The notes written by version 1 of the app, see `resources/page-v1/README.md`. */
+class Version1FilesTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val directory by lazy { File(folder.root, PAGE.notebookId.toString()) }
+    private val pageFile by lazy { File(directory, "${PAGE.id}.pb") }
+    private val journalFile by lazy { File(directory, "${PAGE.id}.journal") }
+
+    @Test
+    fun `every stroke is read as it was saved, and reading changes no file`() =
+        forEachSample { sample ->
+            val before = directory.listFiles()!!.associate { it.name to it.readBytes() }
+
+            assertEquals(sample.name, PageStrokes(sample.strokes), repository().load(PAGE))
+
+            val after = directory.listFiles()!!.associate { it.name to it.readBytes() }
+            assertEquals(sample.name, before.keys, after.keys)
+            for ((name, bytes) in before) assertArrayEquals(name, bytes, after[name])
+        }
+
+    @Test
+    fun `every stroke survives the next compaction`() = forEachSample { sample ->
+        repository().compact(PAGE)
+        runCurrent()
+
+        assertFalse(sample.name, journalFile.exists())
+        assertEquals(sample.name, PageStrokes(sample.strokes), repository().load(PAGE))
+    }
+
+    @Test
+    fun `every stroke survives a new edit, then a compaction`() = forEachSample { sample ->
+        val expected = PageStrokes((sample.strokes + added).sortedWith(Stroke.DRAWING_ORDER))
+        val repository = repository()
+
+        repository.save(PAGE, StrokeEdit(added = listOf(added)))
+        runCurrent()
+        assertEquals(sample.name, expected, repository().load(PAGE))
+
+        repository.compact(PAGE)
+        runCurrent()
+        assertFalse(sample.name, journalFile.exists())
+        assertEquals(sample.name, expected, repository().load(PAGE))
+    }
+
+    private val added = stroke(50)
+
+    private fun forEachSample(block: suspend TestScope.(Version1Sample) -> Unit) = runTest {
+        for (sample in VERSION_1_SAMPLES) {
+            directory.deleteRecursively()
+            directory.mkdirs()
+            resource("${sample.name}.pb")?.let { pageFile.writeBytes(it) }
+            resource("${sample.name}.journal")?.let { journalFile.writeBytes(it) }
+            assertEquals(sample.name, sample.compacted.isNotEmpty(), pageFile.exists())
+            assertEquals(sample.name, sample.journal.isNotEmpty(), journalFile.exists())
+            block(sample)
+        }
+    }
+
+    private fun resource(name: String): ByteArray? =
+        javaClass.getResourceAsStream("/page-v1/$name")?.use { it.readBytes() }
+
+    private fun TestScope.repository() =
+        JournalStrokeRepository(
+            folder.root,
+            StandardTestDispatcher(testScheduler),
+            scope = backgroundScope,
+        )
+}
