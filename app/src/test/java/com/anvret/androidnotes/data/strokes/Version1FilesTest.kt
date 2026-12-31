@@ -2,6 +2,7 @@ package com.anvret.androidnotes.data.strokes
 
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.proto.PageFile
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -33,6 +34,23 @@ class Version1FilesTest {
             val after = directory.listFiles()!!.associate { it.name to it.readBytes() }
             assertEquals(sample.name, before.keys, after.keys)
             for ((name, bytes) in before) assertArrayEquals(name, bytes, after[name])
+        }
+
+    @Test
+    fun `an image is added to an old page, whose strokes stay the same`() =
+        forEachSample { sample ->
+            val expected = PageStrokes(sample.strokes, images = listOf(image(0)))
+            val repository = repository()
+
+            repository.save(PAGE, StrokeEdit(images = listOf(image(0))))
+            runCurrent()
+            assertEquals(sample.name, expected, repository().load(PAGE))
+
+            repository.compact(PAGE)
+            runCurrent()
+            assertEquals(sample.name, expected, repository().load(PAGE))
+            val payload = pageFile.readBytes().let { it.copyOf(it.size - 4) }
+            assertEquals(2, PageFile.ADAPTER.decode(payload).schema_version)
         }
 
     @Test

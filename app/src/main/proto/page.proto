@@ -12,6 +12,8 @@ message PageFile {
   // UUID, 16 bytes, like every ID below.
   bytes page_id = 2;
   repeated StrokeMessage strokes = 3;
+  // Since version 2.
+  repeated ImageMessage images = 4;
 }
 
 // One edit in <pageId>.journal, stored after its length and its CRC32.
@@ -19,6 +21,8 @@ message JournalRecord {
   uint32 schema_version = 1;
   repeated StrokeMessage added = 2;
   repeated DeletionChangeMessage deletion_changes = 3;
+  // Since version 2. The whole new state of each image that was added, changed or deleted.
+  repeated ImageMessage images = 4;
 }
 
 message DeletionChangeMessage {
@@ -56,9 +60,39 @@ message StrokeMessage {
   repeated float tilt = 15 [packed = true, (wire.use_array) = true];
   repeated float orientation = 16 [packed = true, (wire.use_array) = true];
 
+  // Since version 2. From 0 to 255. Absent: the opacity of the brush_version.
+  optional uint32 opacity = 17;
+
   enum Tool {
     TOOL_UNSPECIFIED = 0;
     PEN = 1;
     HIGHLIGHTER = 2;
   }
+}
+
+// An image placed in the page (ADR 0005). Since version 2.
+message ImageMessage {
+  bytes id = 1;
+  // The device that wrote this state.
+  bytes device_id = 2;
+  int64 created_at = 3;
+  int64 updated_at = 4;
+  optional int64 deleted_at = 5;
+  // Fractional index, among the images of the page.
+  string order_key = 6;
+  // SHA-256 of the file, 32 bytes.
+  bytes asset_hash = 7;
+  // The place of the whole image, crop or not. Micrometers.
+  sint32 center_x = 8;
+  sint32 center_y = 9;
+  uint32 width = 10;
+  uint32 height = 11;
+  // Radians around the center, clockwise.
+  float rotation = 12;
+  // The visible part, in fractions of the whole image. Not cropped: 0, 0, 1, 1.
+  float crop_left = 13;
+  float crop_top = 14;
+  float crop_right = 15;
+  float crop_bottom = 16;
+  bool locked = 17;
 }

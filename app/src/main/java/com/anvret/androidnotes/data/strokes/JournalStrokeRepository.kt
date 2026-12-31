@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import java.io.IOException
@@ -69,8 +70,8 @@ internal class JournalStrokeRepository(
     override suspend fun hasInk(page: Page): Boolean =
         withContext(dispatcher) { writer(page).hasInk() }
 
-    override suspend fun saveNewPage(page: Page, strokes: List<Stroke>) =
-        withContext(dispatcher) { writer(page).create(strokes) }
+    override suspend fun saveNewPage(page: Page, strokes: List<Stroke>, images: List<PageImage>) =
+        withContext(dispatcher) { writer(page).create(PageContent(strokes, images)) }
 
     override fun inkVersions(page: Page): Flow<String> =
         writeCounts
@@ -148,9 +149,9 @@ internal class JournalStrokeRepository(
 
         suspend fun hasInk(): Boolean = mutex.withLock { pending.isNotEmpty() || store.hasInk() }
 
-        suspend fun create(strokes: List<Stroke>) = mutex.withLock {
+        suspend fun create(content: PageContent) = mutex.withLock {
             if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
-            store.create(strokes)
+            store.create(content)
         }
 
         /** Returns false if the pending edits could not be written. */
