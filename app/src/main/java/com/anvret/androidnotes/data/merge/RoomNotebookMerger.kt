@@ -16,6 +16,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.TRASH_RETENTION
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.strokes.PageContent
 import com.anvret.androidnotes.data.strokes.PageReadOnlyException
@@ -297,8 +298,9 @@ class RoomNotebookMerger(
             if (merged.deletedAt != null) {
                 val ink = lastInkOf(row.id)
                 merged = mergeNotebooks(row, copy, ink.lastChangeAt)
-                val isMoved = merged.deletedAt != null && merged.deletedAt != row.deletedAt
-                if (isMoved) merged = merged.trashedAt(trashedAt)
+                if (trashedAt != null && merged.isPurgedAfterRestore(row, trashedAt)) {
+                    merged = merged.trashedAt(trashedAt)
+                }
                 if (merged.deletedAt != null && row.deletedAt == null) {
                     if (!isAllRead || !ink.isComplete) return NotebookOutcome.DELETION_REFUSED
                     // Reading all the ink takes time: some may have been written since.
@@ -350,6 +352,14 @@ class RoomNotebookMerger(
 
     private suspend fun isOpen(notebookId: UUID): Boolean =
         withContext(main) { openNotebooks.isOpen(notebookId) }
+
+    /**
+     * Whether the copy moved it to the trash, or it has been there for so long that it goes away.
+     */
+    private fun Notebook.isPurgedAfterRestore(row: Notebook, now: Long): Boolean {
+        val deletedAt = deletedAt ?: return false
+        return deletedAt != row.deletedAt || deletedAt <= now - TRASH_RETENTION.inWholeMilliseconds
+    }
 
     /** As if it had been deleted at [time]: newer than all the copies known until now. */
     private fun Notebook.trashedAt(time: Long?): Notebook =

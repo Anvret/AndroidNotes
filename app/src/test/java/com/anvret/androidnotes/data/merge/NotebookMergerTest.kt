@@ -22,6 +22,7 @@ import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.TRASH_RETENTION
 import com.anvret.androidnotes.data.TrashDao
 import com.anvret.androidnotes.data.assets.FileAssetRepository
 import com.anvret.androidnotes.data.proto.PageFile
@@ -383,6 +384,11 @@ class NotebookMergerTest {
         // Restored again later: it does not stay longer.
         assertTrue(empty.merge(state(trashed, ink), trashedAt = 99_000).isComplete)
         assertEquals(state(expected, ink), empty.notebook())
+
+        // Unless the next start would delete it.
+        val later = 90_000 + TRASH_RETENTION.inWholeMilliseconds
+        assertTrue(empty.merge(state(trashed, ink), trashedAt = later).isComplete)
+        assertEquals(later, empty.notebook().row.deletedAt)
 
         val live = Device("live").apply { put(state(NOTEBOOK, ink)) }
         assertTrue(live.merge(state(trashed, ink), trashedAt = 90_000).isComplete)

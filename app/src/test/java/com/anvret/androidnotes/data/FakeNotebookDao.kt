@@ -45,6 +45,11 @@ internal class FakeNotebookDao : NotebookDao by emptyDao() {
 
     override suspend fun hasAssets(pageId: UUID) = assets.any { it.pageId == pageId }
 
+    override suspend fun assetsOf(pageId: UUID) =
+        assets.filter { it.pageId == pageId }.map { it.hash }
+
+    override suspend fun allNotebooks() = notebooks.values.toList()
+
     override suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>) {
         beforeInsertPage(page)
         this.assets += assets

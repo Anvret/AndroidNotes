@@ -49,7 +49,8 @@ class NotebookCopy(
     val isPurged: Boolean = false,
     /**
      * For a restore: when the copy puts the notebook in the trash of this device, it is as if it
-     * had been deleted at this time. With its real date, it could be purged at the next start.
+     * had been deleted at this time. With its real date, it could be purged at the next start. The
+     * same if it is there already, for longer than [TRASH_RETENTION].
      */
     val trashedAt: Long? = null,
     /**
