@@ -431,6 +431,22 @@ class NotebookMergerTest {
     }
 
     @Test
+    fun `the screen knows each page row before it changes`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to EMPTY))
+        val ink = FakeOpenInk()
+        device.app.openNotebooks.open(NOTEBOOK.id, ink)
+        val moved = PAGE.copy(updatedAt = 9_000, orderKey = FractionalIndex("a5"))
+        val seen = mutableListOf<List<Page>>()
+        device.dao.beforeUpdatePage = { seen += ink.expected.toList() }
+        device.dao.beforeInsertPage = { seen += ink.expected.toList() }
+
+        device.merge(state(NOTEBOOK, moved to EMPTY, otherPage to EMPTY))
+
+        assertEquals(listOf(listOf(moved), listOf(moved, otherPage)), seen)
+    }
+
+    @Test
     fun `a rename during the merge is not lost`() = runTest {
         val device = Device()
         device.put(state(NOTEBOOK))
@@ -462,6 +478,11 @@ class NotebookMergerTest {
     private class FakeOpenInk : OpenInk {
         val settled = mutableListOf<UUID>()
         val shown = mutableMapOf<UUID, PageStrokes>()
+        val expected = mutableListOf<Page>()
+
+        override fun expectPage(page: Page) {
+            expected += page
+        }
 
         override suspend fun awaitSettled(pageId: UUID) {
             settled += pageId

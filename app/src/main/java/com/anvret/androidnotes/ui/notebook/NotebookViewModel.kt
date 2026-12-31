@@ -135,6 +135,7 @@ class NotebookViewModel(
                 refreshReadOnly()
             }
         }
+        session.onPagesUpdated = ::onPagesUpdated
         session.ink.onStrokeRefused = ::onReadOnlyPageTouched
         viewModelScope.launch { session.ink.readOnlyPages.collect { refreshReadOnly() } }
         viewModelScope.launch {
@@ -167,18 +168,20 @@ class NotebookViewModel(
         loading = viewModelScope.launch {
             openNotebooks.awaitCleanup(notebookId)
             try {
-                repository.pages(notebookId).collect { pages ->
-                    session.setPages(pages)
-                    _uiState.update {
-                        it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
-                    }
-                    refreshPageOverview()
-                    refreshReadOnly()
-                }
+                repository.pages(notebookId).collect { session.updatePages(it) }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true, pageOverview = null) }
             }
         }
+    }
+
+    private fun onPagesUpdated() {
+        val pages = session.pages
+        _uiState.update {
+            it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
+        }
+        refreshPageOverview()
+        refreshReadOnly()
     }
 
     private fun refreshReadOnly() {

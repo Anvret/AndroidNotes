@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.data
 
+import com.anvret.androidnotes.model.Page
 import java.io.IOException
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
@@ -20,6 +21,12 @@ interface OpenInk {
      * touches the screen.
      */
     suspend fun awaitSettled(pageId: UUID)
+
+    /**
+     * To call just before a merge writes the row of a page: the list of the pages then changes only
+     * once nothing touches the screen.
+     */
+    fun expectPage(page: Page)
 
     /**
      * Shows what a merge changed on a page, as soon as nothing touches the screen. It cannot be

@@ -189,6 +189,7 @@ class RoomNotebookMerger(
 
         if (row == null) {
             onInkSaved(strokeRepository.merge(page, copyContent))
+            expectOnScreen(page)
             dao.insertPage(page.toEntity(), hashes.map { PageAssetEntity(page.id, it.value) })
             return SavedPage(PageOutcome.Merged, assets.addAllToPage(page.id, hashes))
         }
@@ -213,10 +214,16 @@ class RoomNotebookMerger(
     }
 
     private suspend fun replacePage(row: Page, new: Page) {
-        if (new != row && dao.updatePage(new.toEntity()) == 0) {
-            throw IOException("Page ${row.id} is gone")
-        }
+        if (new == row) return
+        expectOnScreen(new)
+        if (dao.updatePage(new.toEntity()) == 0) throw IOException("Page ${row.id} is gone")
     }
+
+    /** The screens must know it before the list of the pages changes. */
+    private suspend fun expectOnScreen(page: Page) =
+        withContext(main) {
+            openNotebooks.inks(page.notebookId).forEach { it.expectPage(page) }
+        }
 
     /**
      * @param isAllRead whether all the ink of the copy is now on this device: ink that could not be

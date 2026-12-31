@@ -12,6 +12,9 @@ class ScreenTouches {
     var isDown = false
         private set
 
+    /** Called at each [end], before those who wait. Set by the [EditorSession]. */
+    internal var onEnd: (() -> Unit)? = null
+
     /** Null if nobody waits. */
     private var ended: CompletableDeferred<Unit>? = null
 
@@ -23,6 +26,7 @@ class ScreenTouches {
     /** The last pointer is lifted, or its end will never come. To call once it is handled. */
     fun end() {
         isDown = false
+        onEnd?.invoke()
         ended?.complete(Unit)
         ended = null
     }

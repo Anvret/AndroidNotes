@@ -60,6 +60,9 @@ class NotebookInk(
     /** Told by the view. A merge waits for the end of a touch. */
     val touches = ScreenTouches()
 
+    /** For the [EditorSession], which has the list of the pages. */
+    internal val mergedPages = MergedPages()
+
     private class LoadedPage(var page: Page) {
         /** Null while the page is being read. */
         var ink: PageInk? = null
@@ -203,6 +206,7 @@ class NotebookInk(
     fun close() {
         // The view may go away later: its end of the gesture would come after the compaction.
         erasing?.finish()
+        touches.onEnd = null
         touches.end()
         lastDrafts = drafts
         drafts = emptyList()
@@ -578,6 +582,8 @@ class NotebookInk(
             // The touch may have scrolled away and back: the page is then read again.
         } while (loadedPages[pageId]?.loading?.isActive == true)
     }
+
+    override fun expectPage(page: Page) = mergedPages.expect(page)
 
     override suspend fun showMerged(pageId: UUID, content: PageStrokes) {
         while (true) {
