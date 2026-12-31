@@ -8,9 +8,13 @@ import android.graphics.Path
 import android.view.MotionEvent
 import android.view.View
 import com.anvret.androidnotes.R
+import com.anvret.androidnotes.model.PageTheme
 
-/** An indigo between those of the light and of the dark theme: it shows on both papers. */
-const val SELECTION_COLOR = 0xFF5C6BC0.toInt()
+/** An indigo. */
+private const val SELECTION_COLOR = 0xFF5C6BC0.toInt()
+
+/** The color of the loop, of the frame, and of the tint of the strokes. Lighter on dark pages. */
+fun selectionColor(theme: PageTheme): Int = theme.shown(SELECTION_COLOR)
 
 private val HANDLES = SelectionHandle.entries.toTypedArray()
 
@@ -47,7 +51,6 @@ class StylusLasso(
             style = Paint.Style.STROKE
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
-            color = SELECTION_COLOR
             strokeWidth = resources.getDimension(R.dimen.lasso_stroke)
         }
     private val framePaint =
@@ -56,8 +59,25 @@ class StylusLasso(
             val dash = resources.getDimension(R.dimen.selection_dash)
             pathEffect = DashPathEffect(floatArrayOf(dash, dash), 0f)
         }
-    private val turnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SELECTION_COLOR }
+    private val turnPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+    var theme = PageTheme.LIGHT
+        set(value) {
+            field = value
+            setColors()
+        }
+
+    init {
+        setColors()
+    }
+
+    private fun setColors() {
+        val color = selectionColor(theme)
+        loopPaint.color = color
+        framePaint.color = color
+        turnPaint.color = color
+    }
 
     /** Used again for each frame. */
     private val path = Path()

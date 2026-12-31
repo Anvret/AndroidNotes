@@ -27,6 +27,8 @@ import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.ui.label
 import com.anvret.androidnotes.ui.theme.AppTheme
+import com.anvret.androidnotes.ui.theme.shownPaper
+import com.anvret.androidnotes.ui.theme.shownPattern
 
 @Composable
 internal fun BackgroundPicker(
@@ -87,7 +89,7 @@ private fun BackgroundOption(
 private fun PaperPreview(background: PageBackground, pageSize: PageSize, selected: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(dimensionResource(R.dimen.radius_page))
-    val lineColor = AppTheme.colors.coverSlate.copy(alpha = 0.3f)
+    val lineColor = AppTheme.colors.shownPattern
     val spacing = dimensionResource(R.dimen.paper_preview_line_spacing)
     val dotRadius = dimensionResource(R.dimen.paper_preview_dot_radius)
     val borderWidth =
@@ -95,7 +97,7 @@ private fun PaperPreview(background: PageBackground, pageSize: PageSize, selecte
     Canvas(
         Modifier.aspectRatio(pageSize.widthMm / pageSize.heightMm)
             .clip(shape)
-            .background(AppTheme.colors.paperCream)
+            .background(AppTheme.colors.shownPaper)
             .border(borderWidth, if (selected) scheme.primary else scheme.outline, shape),
     ) {
         val step = spacing.toPx()

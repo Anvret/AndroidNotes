@@ -24,6 +24,8 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageTheme
+import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.export.PdfExport
@@ -204,7 +206,8 @@ class NotebookViewModel(
     }
 
     /** The picture of a page, as the bytes of a WebP image. */
-    fun thumbnail(page: Page): Flow<ByteArray> = thumbnailRepository.thumbnail(page)
+    fun thumbnail(page: Page, theme: PageTheme): Flow<ByteArray> =
+        thumbnailRepository.thumbnail(page, theme)
 
     /** Moves a page right after another, or to the start. Shown at once, taken back if it fails. */
     fun movePage(pageId: UUID, afterPageId: UUID?) {
@@ -244,6 +247,10 @@ class NotebookViewModel(
     /** The color of the selected strokes, to start from when choosing another one. */
     val selectionColor: Int?
         get() = session.selection.color
+
+    /** Those of the selected strokes: they do not show the same color alike on a dark page. */
+    val selectionTools: Set<StrokeTool>
+        get() = session.selection.tools
 
     fun deleteSelection() = session.selection.delete()
 

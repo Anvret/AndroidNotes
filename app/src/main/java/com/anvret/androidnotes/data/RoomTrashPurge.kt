@@ -1,5 +1,7 @@
 package com.anvret.androidnotes.data
 
+import com.anvret.androidnotes.data.thumbnails.thumbnailFile
+import com.anvret.androidnotes.model.PageTheme
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -49,7 +51,9 @@ class RoomTrashPurge(
     private suspend fun purgeNotebook(id: UUID) {
         strokeRepository.deleteNotebook(id)
         for (pageId in withIOExceptions { dao.pageIds(id) }) {
-            Files.deleteIfExists(File(thumbnailsDirectory, "$pageId.webp").toPath())
+            for (theme in PageTheme.entries) {
+                Files.deleteIfExists(thumbnailFile(thumbnailsDirectory, pageId, theme).toPath())
+            }
         }
         withIOExceptions { dao.deleteNotebook(id) }
     }

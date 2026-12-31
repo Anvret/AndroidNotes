@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.export.PdfExportDialog
 import java.util.UUID
@@ -42,7 +43,7 @@ fun LibraryScreen(
 
     LibraryContent(
         uiState = uiState,
-        thumbnail = { viewModel.thumbnail(it.id) },
+        thumbnail = { notebook, theme -> viewModel.thumbnail(notebook.id, theme) },
         onNew = { creating = true },
         onOpenSettings = onOpenSettings,
         onRetry = viewModel::load,
@@ -81,7 +82,7 @@ fun LibraryScreen(
 @Composable
 internal fun LibraryContent(
     uiState: LibraryUiState,
-    thumbnail: (Notebook) -> Flow<ByteArray?>,
+    thumbnail: (Notebook, PageTheme) -> Flow<ByteArray?>,
     onNew: () -> Unit,
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,

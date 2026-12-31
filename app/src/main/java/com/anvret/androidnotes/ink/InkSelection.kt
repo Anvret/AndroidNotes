@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokeTool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -141,7 +142,11 @@ class InkSelection(private val ink: NotebookInk) {
     val color: Int?
         get() = selected?.strokes?.first()?.stroke?.color
 
-    /** Gives an opaque [color] to all the strokes, which keep their tool. */
+    /** The tools the selected strokes were drawn with. */
+    val tools: Set<StrokeTool>
+        get() = selected?.strokes.orEmpty().mapTo(LinkedHashSet()) { it.stroke.tool }
+
+    /** Gives an opaque real [color] to all the strokes, which keep their tool. */
     fun recolor(color: Int) {
         val selected = selected ?: return
         if (selected.strokes.all { it.stroke.color == color }) return

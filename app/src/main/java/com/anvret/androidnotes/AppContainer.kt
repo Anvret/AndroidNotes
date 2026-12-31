@@ -70,7 +70,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
         FileThumbnailRepository(
             File(context.cacheDir, "thumbnails"),
             strokeRepository,
-            // Thumbnails are light in both modes for now.
+            // The paper is the same in both modes: the painter shows it in the right theme.
             WebpThumbnailPainter(appColorsFor(dark = false).pageColors),
         )
 
