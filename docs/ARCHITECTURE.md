@@ -404,6 +404,10 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - Repositories report storage failures as `IOException`, SQLite ones included. A ViewModel catches
   only those, and shows them in its `uiState`. A refused page action (missing page, page with ink)
   is a `PageActionException`, an `IOException` too, with its reason.
+- **Test notebook**, only in the debug build (`app/src/debug`, package `debug`, tests in
+  `app/src/testDebug`): a shortcut of the app icon opens `TestNotebookActivity`, which makes a
+  notebook of 100 pages of dense ink through the repositories, to measure the app with. The release
+  build has none of it, and nothing in `main` knows about it.
 
 **Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
 Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,

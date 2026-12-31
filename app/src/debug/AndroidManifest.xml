@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the debug build: the generator of a test notebook. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <!-- Adds a shortcut to the menu of the app icon (long press on the home screen). -->
+        <activity android:name=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/debug_shortcuts" />
+        </activity>
+
+        <!-- Not exported: a shortcut may open it all the same, other apps may not. -->
+        <activity
+            android:name=".debug.TestNotebookActivity"
+            android:exported="false"
+            android:label="@string/test_notebook_title" />
+
+    </application>
+
+</manifest>
