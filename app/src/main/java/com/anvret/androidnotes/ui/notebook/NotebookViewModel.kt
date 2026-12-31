@@ -127,7 +127,7 @@ class NotebookViewModel(
     private var pageCreation: Job? = null
 
     init {
-        openNotebooks.open(notebookId)
+        openNotebooks.open(notebookId, session.ink)
         viewModelScope.launch {
             session.currentPage.collect { index ->
                 _uiState.update { it.copy(currentPage = index + 1) }
@@ -504,6 +504,6 @@ class NotebookViewModel(
      */
     override fun onCleared() {
         session.ink.close()
-        openNotebooks.close(notebookId, session.ink::saveLastDrafts)
+        openNotebooks.close(notebookId, session.ink, session.ink::saveLastDrafts)
     }
 }

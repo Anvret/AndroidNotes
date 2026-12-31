@@ -6,6 +6,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
@@ -423,6 +424,144 @@ class NotebookInkTest {
         assertEquals(POINTS, reopened.points)
         assertEquals(stroke, reopened)
     }
+
+    // Merge of another copy.
+
+    @Test
+    fun `a merge shows on an open page, apart from the undo history`() = runBlocking {
+        val mine = write()
+        waiting.add(1, mine.id)
+        waiting.handOver(setOf(1))
+        val before = checkNotNull(ink.pageInk(page.id))
+        var changes = 0
+        ink.onInkChanged = { changes++ }
+        val other = elsewhere(UUID(0, 1))
+
+        ink.showMerged(page.id, PageStrokes(listOf(other, mine)))
+
+        val after = checkNotNull(ink.pageInk(page.id))
+        assertEquals(setOf(mine.id, other.id), shown().toSet())
+        assertEquals(1, changes)
+        assertSame("its pictures are completed, not drawn again", before.origin, after.origin)
+        assertEquals(
+            listOf(other.id),
+            after.changesSince(before.version, MmBox(-1e6f, -1e6f, 1e6f, 1e6f))?.added?.map {
+                it.stroke.id
+            },
+        )
+        // The only edit to undo is the one of the user.
+        storage.strokes[page.id] = listOf(other, mine)
+        undo()
+        assertEquals(listOf(other.id), shown())
+        assertFalse(history.state.value.canUndo)
+
+        ink.showMerged(page.id, PageStrokes(listOf(other)))
+        assertEquals("nothing new", 2, changes)
+    }
+
+    @Test
+    fun `undo and redo still work on a stroke that a merge erased`() = runBlocking {
+        val stroke = write()
+        waiting.add(1, stroke.id)
+        waiting.handOver(setOf(1))
+        // Erased elsewhere, by a clock that is ahead.
+        val erased = stroke.withDeletedAt(9_000, now = 9_000)
+        storage.strokes[page.id] = listOf(erased)
+        ink.showMerged(page.id, PageStrokes(listOf(erased)))
+        assertEquals(emptyList<UUID>(), shown())
+
+        undo()
+        assertEquals(emptyList<UUID>(), shown())
+        history.redo { ink.apply(it as InkEdit) }
+
+        assertEquals(listOf(stroke.id), shown())
+        assertEquals(listOf(null), saved().map { it.deletedAt })
+        assertTrue(saved().single().updatedAt > erased.updatedAt)
+    }
+
+    @Test
+    fun `a merge waits for the end of the touch, and keeps the stroke then written`() {
+        val other = elsewhere(UUID(0, 1))
+        ink.touches.start()
+        val settled = scope.launch { ink.awaitSettled(page.id) }
+        val showing = scope.launch { ink.showMerged(page.id, PageStrokes(listOf(other))) }
+        assertFalse(settled.isCompleted)
+        assertEquals(emptyList<UUID>(), shown())
+
+        val mine = write()
+        waiting.add(1, mine.id)
+        assertFalse(showing.isCompleted)
+        ink.touches.end()
+
+        assertTrue(settled.isCompleted)
+        assertTrue(showing.isCompleted)
+        assertEquals(listOf(other.id), shown())
+        assertTrue("still wet", ink.pageInk(page.id)!!.strokes.single { it.isWet }.stroke == mine)
+        waiting.handOver(setOf(1))
+        assertEquals(setOf(other.id, mine.id), shown().toSet())
+    }
+
+    @Test
+    fun `a merge during the read of a page waits for its drafts, and is not lost`() {
+        ink.keepLoaded(emptyList())
+        val gate = holdLoads()
+        ink.keepLoaded(pages.take(1))
+        val draft = write()
+        waiting.add(1, draft.id)
+        val settled = scope.launch { ink.awaitSettled(page.id) }
+        val other = elsewhere(UUID(0, 1))
+        // The merge of an earlier attempt: what is being read does not have it.
+        scope.launch { ink.showMerged(page.id, PageStrokes(listOf(other))) }
+        assertFalse(settled.isCompleted)
+
+        gate.complete(Unit)
+
+        assertTrue(settled.isCompleted)
+        assertEquals(listOf(draft.id), saved().map { it.id })
+        waiting.handOver(setOf(1))
+        assertEquals(setOf(other.id, draft.id), shown().toSet())
+    }
+
+    @Test
+    fun `nobody waits for a touch once the notebook is closed`() {
+        ink.touches.start()
+        val showing = scope.launch {
+            ink.showMerged(page.id, PageStrokes(listOf(elsewhere(UUID(0, 1)))))
+        }
+        ink.close()
+        assertTrue(showing.isCompleted)
+    }
+
+    @Test
+    fun `other ink with the same ID replaces the pictures of the page`() = runBlocking {
+        val stroke = write()
+        waiting.add(1, stroke.id)
+        waiting.handOver(setOf(1))
+        val before = checkNotNull(ink.pageInk(page.id))
+        val longer = StrokePoints(IntArray(9) { it }, IntArray(9), IntArray(9) { it })
+
+        ink.showMerged(page.id, PageStrokes(listOf(stroke.copy(points = longer))))
+
+        val after = checkNotNull(ink.pageInk(page.id))
+        assertEquals(longer, after.strokes.single().shape.stroke.points)
+        assertFalse(before.origin === after.origin)
+    }
+
+    /** A stroke written on another device. */
+    private fun elsewhere(id: UUID) =
+        Stroke(
+            id = id,
+            deviceId = UUID(0, 7),
+            createdAt = 500,
+            updatedAt = 500,
+            deletedAt = null,
+            orderKey = FractionalIndex("a0"),
+            tool = StrokeTool.PEN,
+            brushVersion = 1,
+            color = INK_COLOR,
+            width = 500,
+            points = POINTS,
+        )
 
     /**
      * Like `Dispatchers.Main.immediate`: what resumes during a task runs at once, inside it. The
