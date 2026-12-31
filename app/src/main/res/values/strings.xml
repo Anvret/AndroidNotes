@@ -246,8 +246,8 @@
         <item quantity="other">%d carnets étaient en cours de suppression définitive. Restaurez à nouveau la sauvegarde pour les retrouver.</item>
     </plurals>
     <plurals name="backup_note_still_deleted">
-        <item quantity="one">%d page que vous avez supprimée depuis la sauvegarde reste supprimée. Pour la retrouver, mettez son carnet à la corbeille, puis restaurez à nouveau : il reviendra en copie, avec cette page.</item>
-        <item quantity="other">%d pages que vous avez supprimées depuis la sauvegarde restent supprimées. Pour les retrouver, mettez leur carnet à la corbeille, puis restaurez à nouveau : il reviendra en copie, avec ces pages.</item>
+        <item quantity="one">%d page que vous avez supprimée depuis la sauvegarde reste supprimée.</item>
+        <item quantity="other">%d pages que vous avez supprimées depuis la sauvegarde restent supprimées.</item>
     </plurals>
     <plurals name="backup_note_cut">
         <item quantity="one">%d page a changé de format depuis la sauvegarde : une partie de son écriture dépasse du papier. Elle est gardée, mais ne se voit pas.</item>
@@ -258,8 +258,8 @@
         <item quantity="other">%d carnets étaient ouverts : ce que la sauvegarde y supprime a été laissé en place.</item>
     </plurals>
     <plurals name="backup_note_repaired">
-        <item quantity="one">%d page endommagée a été réparée avec la sauvegarde.</item>
-        <item quantity="other">%d pages endommagées ont été réparées avec la sauvegarde.</item>
+        <item quantity="one">%d page endommagée a été remplacée par celle de la sauvegarde. Ce que vous y avez écrit depuis peut manquer. Le fichier endommagé est gardé.</item>
+        <item quantity="other">%d pages endommagées ont été remplacées par celles de la sauvegarde. Ce que vous y avez écrit depuis peut manquer. Les fichiers endommagés sont gardés.</item>
     </plurals>
     <plurals name="backup_note_back_as_copy">
         <item quantity="one">%d carnet mis à la corbeille depuis la sauvegarde est revenu en copie dans vos documents.</item>
