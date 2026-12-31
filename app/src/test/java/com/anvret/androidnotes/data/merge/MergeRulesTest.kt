@@ -1,0 +1,236 @@
+package com.anvret.androidnotes.data.merge
+
+import com.anvret.androidnotes.data.strokes.PAGE
+import com.anvret.androidnotes.data.strokes.PageContent
+import com.anvret.androidnotes.data.strokes.image
+import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageImage
+import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokePoints
+import java.util.UUID
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val CASES = 20_000
+
+class MergeRulesTest {
+    // Properties, on many generated copies.
+
+    @Test
+    fun `copies of a page merge the same in any order, any grouping, and again`() {
+        val copies = RandomCopies(Random(87))
+        repeat(CASES) {
+            val isDamaged = it % 2 == 0
+            assertSameInAnyOrder(
+                copies.pageState(isDamaged = isDamaged),
+                copies.pageState(isDamaged = isDamaged),
+                copies.pageState(isDamaged = isDamaged),
+                ::mergePages,
+            )
+        }
+    }
+
+    @Test
+    fun `rows of a notebook merge the same in any order, any grouping, and again`() {
+        val copies = RandomCopies(Random(88))
+        val random = Random(89)
+        repeat(CASES) {
+            // The ink that each copy knows only grows when they are merged.
+            fun state() = copies.notebook() to random.nextLong(8).takeIf { it > 0 }
+            assertSameInAnyOrder(state(), state(), state()) { a, b ->
+                val lastInkAt = listOfNotNull(a.second, b.second).maxOrNull()
+                mergeNotebooks(a.first, b.first, lastInkAt) to lastInkAt
+            }
+        }
+    }
+
+    @Test
+    fun `no stroke is lost, nor hidden without a newer deletion`() {
+        val copies = RandomCopies(Random(90))
+        repeat(CASES) {
+            val a = copies.pageState()
+            val b = copies.pageState()
+            val merged = mergePages(a, b)
+            val strokes = merged.content.strokes.associateBy { it.id }
+            for ((one, other) in listOf(a to b, b to a)) {
+                val others = other.content.strokes.associateBy { it.id }
+                for (stroke in one.content.strokes) {
+                    val result = assertNotNullStroke(strokes[stroke.id])
+                    if (stroke.deletedAt != null || result.deletedAt == null) continue
+                    val winner = assertNotNullStroke(others[stroke.id])
+                    assertTrue(winner.deletedAt != null && winner.updatedAt > stroke.updatedAt)
+                }
+                if (one.page.deletedAt == null && merged.page.deletedAt != null) {
+                    assertTrue(other.page.updatedAt > one.page.updatedAt)
+                    val ink = one.content.lastChangeAt ?: continue
+                    assertTrue(checkNotNull(other.page.deletedAt) >= ink)
+                    assertTrue(!other.content.isEmpty)
+                }
+            }
+        }
+    }
+
+    private fun <T> assertSameInAnyOrder(a: T, b: T, c: T, merge: (T, T) -> T) {
+        val ab = merge(a, b)
+        assertEquals("commutative: $a, $b", ab, merge(b, a))
+        assertEquals("associative: $a, $b, $c", merge(ab, c), merge(a, merge(b, c)))
+        assertEquals("idempotent: $a, $b", ab, merge(ab, ab))
+        assertEquals("repeated: $a, $b", ab, merge(ab, a))
+        assertEquals("repeated: $a, $b", ab, merge(ab, b))
+    }
+
+    private fun assertNotNullStroke(stroke: Stroke?): Stroke {
+        assertNotNull(stroke)
+        return checkNotNull(stroke)
+    }
+
+    // Strokes and images.
+
+    @Test
+    fun `the strokes of both copies are kept, in drawing order`() {
+        assertEquals(
+            listOf(stroke(0), stroke(1), stroke(2)),
+            mergeStrokes(listOf(stroke(2), stroke(0)), listOf(stroke(1), stroke(0))),
+        )
+    }
+
+    @Test
+    fun `the newest deletion or restoration of a stroke wins`() {
+        val erased = stroke(0).withDeletedAt(5_000, now = 5_000)
+        val restored = erased.withDeletedAt(null, now = 6_000)
+
+        assertEquals(erased, mergeStrokes(listOf(stroke(0)), listOf(erased)).single())
+        assertEquals(restored, mergeStrokes(listOf(restored), listOf(erased)).single())
+    }
+
+    @Test
+    fun `a stroke deleted and restored at the same time stays visible`() {
+        val erased = stroke(0).copy(updatedAt = 5_000, deletedAt = 5_000)
+        val restored = erased.copy(deletedAt = null)
+
+        assertEquals(restored, mergeStrokes(listOf(erased), listOf(restored)).single())
+    }
+
+    @Test
+    fun `if the ink of a stroke differs, the most complete is kept with the newest deletion`() {
+        val full = stroke(0)
+        val cut =
+            full.copy(
+                points =
+                    StrokePoints(
+                        IntArray(0),
+                        IntArray(0),
+                        IntArray(0),
+                    ),
+                updatedAt = 9_000,
+                deletedAt = 9_000,
+            )
+
+        val expected = full.copy(updatedAt = 9_000, deletedAt = 9_000)
+        assertEquals(expected, mergeStrokes(listOf(full), listOf(cut)).single())
+        assertEquals(expected, mergeStrokes(listOf(cut), listOf(full)).single())
+    }
+
+    @Test
+    fun `the newest state of an image wins, then the greater device`() {
+        val old = image(0)
+        val moved = old.copy(updatedAt = 2_000, centerX = 1)
+        val movedElsewhere = moved.copy(deviceId = UUID(-1, -1), centerX = 2)
+
+        fun merge(a: PageImage, b: PageImage) =
+            mergeContents(
+                    PageContent(emptyList(), listOf(a)),
+                    PageContent(emptyList(), listOf(b)),
+                )
+                .images
+                .single()
+
+        assertEquals(moved, merge(old, moved))
+        assertEquals(movedElsewhere, merge(moved, movedElsewhere))
+        assertEquals(movedElsewhere, merge(movedElsewhere, moved))
+    }
+
+    // Pages.
+
+    @Test
+    fun `a page moved here and deleted there follows the last of the two`() {
+        val moved = PAGE.copy(orderKey = FractionalIndex("a5"), updatedAt = 5_000)
+        val deleted = PAGE.copy(updatedAt = 6_000, deletedAt = 6_000)
+        val ink = PageContent(listOf(stroke(0)))
+
+        assertEquals(deleted, merge(moved, ink, deleted, ink))
+        val movedLater = moved.copy(updatedAt = 7_000)
+        assertEquals(movedLater, merge(movedLater, ink, deleted, ink))
+    }
+
+    @Test
+    fun `any change of the ink newer than the deletion brings the page back`() {
+        val deleted = PAGE.copy(updatedAt = 5_000, deletedAt = 5_000)
+        val before = PageContent(listOf(stroke(0)))
+        val drawn = PageContent(listOf(stroke(0), stroke(1).copy(updatedAt = 5_001)))
+        val erased = PageContent(listOf(stroke(0).withDeletedAt(5_001, now = 5_001)))
+        val image = image(0).copy(updatedAt = 5_001)
+        val changed = PageContent(listOf(stroke(0)), listOf(image))
+
+        for (after in listOf(drawn, erased, changed)) {
+            assertEquals(deleted.copy(deletedAt = null), merge(deleted, before, PAGE, after))
+        }
+        val sameTime = PageContent(listOf(stroke(0), stroke(1).copy(updatedAt = 5_000)))
+        assertEquals("not newer", deleted, merge(deleted, before, PAGE, sameTime))
+    }
+
+    @Test
+    fun `the deletion of a page that was empty there does not take the ink of here`() {
+        // An empty last page, removed by the app when its notebook was left.
+        val removed = PAGE.copy(updatedAt = 9_000, deletedAt = 9_000)
+        val ink = PageContent(listOf(stroke(0)))
+
+        assertNull(merge(PAGE, ink, removed, PageContent(emptyList())).deletedAt)
+        assertEquals(9_000L, merge(PAGE, ink, removed, ink).deletedAt)
+        val stillEmpty = PageContent(emptyList())
+        assertEquals(9_000L, merge(PAGE, stillEmpty, removed, stillEmpty).deletedAt)
+    }
+
+    @Test
+    fun `a new format chosen without ink does not cut the ink of the other copy`() {
+        val smaller =
+            PAGE.withFormat(PageFormat.A5).copy(updatedAt = 9_000, background = PageBackground.GRID)
+        val empty = PageContent(emptyList())
+
+        val merged = merge(PAGE, PageContent(listOf(stroke(0))), smaller, empty)
+
+        assertEquals(PAGE.size, merged.size)
+        assertEquals(PageFormat.A4, merged.format)
+        assertEquals(PageBackground.GRID, merged.background)
+        assertEquals(smaller, merge(PAGE, empty, smaller, empty))
+    }
+
+    // Notebooks.
+
+    @Test
+    fun `the last title wins, and newer ink takes the notebook out of the trash`() {
+        val renamed = NOTEBOOK.copy(title = "Physics", updatedAt = 3)
+        val deleted = NOTEBOOK.copy(updatedAt = 5, deletedAt = 5)
+
+        assertEquals(renamed, mergeNotebooks(NOTEBOOK, renamed, lastInkAt = null))
+        assertEquals(deleted, mergeNotebooks(renamed, deleted, lastInkAt = 5))
+        assertEquals(
+            deleted.copy(deletedAt = null),
+            mergeNotebooks(renamed, deleted, lastInkAt = 6),
+        )
+    }
+
+    private fun merge(a: Page, inkOfA: PageContent, b: Page, inkOfB: PageContent): Page {
+        val merged = mergePages(PageState(a, inkOfA), PageState(b, inkOfB)).page
+        assertEquals(merged, mergePages(PageState(b, inkOfB), PageState(a, inkOfA)).page)
+        return merged
+    }
+}
