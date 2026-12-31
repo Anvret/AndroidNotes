@@ -12,8 +12,11 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.OverScroller
 import com.anvret.androidnotes.R
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageTheme
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -31,11 +34,14 @@ fun interface CoveredArea {
 /**
  * Shows the pages of a [session] and moves them with the fingers. Only fingers scroll and zoom: the
  * stylus is for ink. It is a [FrameLayout] so that the wet strokes get their own view on top: see
- * [StylusWriter] for them, and [DryLayer] for the finished ones.
+ * [StylusWriter] for them, and [DryLayer] for the finished ones. The images are under both, in
+ * their own [ImageLayer].
  *
  * A pointer that lands in the [coveredArea] is ignored until it is lifted. Compose does not send it
  * alone, but does send it along with a pointer that is already on the canvas. The [toolbarArea], a
  * part of it, does not follow the selection: its handles avoid it.
+ *
+ * @param findAsset the file of an image, or null if it is missing
  */
 @SuppressLint("ViewConstructor") // Only created from Compose, never from XML.
 class InkCanvasView(
@@ -43,6 +49,7 @@ class InkCanvasView(
     private val session: EditorSession,
     private val coveredArea: CoveredArea,
     toolbarArea: CoveredArea,
+    findAsset: suspend (AssetHash) -> File?,
 ) : FrameLayout(context) {
     private val viewport = session.viewport
 
@@ -56,6 +63,7 @@ class InkCanvasView(
     /** The loaded pages, in the order of [shownRange]. */
     private var backgrounds: List<BackgroundNode> = emptyList()
     private val shadowPaint = Paint()
+    private val imageLayer = ImageLayer(findAsset, requestFrame = ::postInvalidateOnAnimation)
     private val dryLayer = DryLayer(requestFrame = ::postInvalidateOnAnimation)
 
     // Stylus.
@@ -104,6 +112,18 @@ class InkCanvasView(
     /** Called when a finger is held on a page, with its place in view pixels. */
     var onPageLongPress: ((page: Page, xPx: Float, yPx: Float) -> Unit)? = null
 
+    private val imageHandles = ImageHandles(resources, session, toolbarArea)
+    private val imageTouch =
+        ImageTouch(
+            session,
+            imageHandles.frame,
+            configuration.scaledTouchSlop.toFloat(),
+            minTouchPx = resources.getDimension(R.dimen.selection_min_grab),
+        )
+
+    /** Like [onPageLongPress], when the finger is held on an image. */
+    var onImageLongPress: ((page: Page, image: PageImage, xPx: Float, yPx: Float) -> Unit)? = null
+
     private val ruler = RulerLayer(resources, session, configuration.scaledTouchSlop.toFloat())
 
     private val doubleTaps =
@@ -136,6 +156,8 @@ class InkCanvasView(
         this.theme = theme
         renderer = PageRenderer(colors, theme)
         dryLayer.setTheme(theme)
+        imageLayer.setTheme(theme)
+        imageHandles.setTheme(theme)
         stylus.theme = theme
         shadowPaint.color = theme.shown(colors.paper)
         shadowPaint.setShadowLayer(
@@ -161,6 +183,7 @@ class InkCanvasView(
         session.ink.onInkChanged = ::invalidate
         session.onRulerChanged = ::invalidate
         session.selection.onChanged = ::invalidate
+        session.images.onChanged = ::invalidate
         stylus.open()
         surfaceControl = rootSurfaceControl?.also {
             it.addOnBufferTransformHintChangedListener(onSurfaceTurned)
@@ -179,12 +202,15 @@ class InkCanvasView(
         session.ink.onInkChanged = null
         session.onRulerChanged = null
         session.selection.onChanged = null
+        imageTouch.cancel()
+        session.images.onChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
         removeCallbacks(longPressTimeout)
         resetNewPageSwipe()
         for (background in backgrounds) background.release()
         dryLayer.release()
+        imageLayer.release()
         super.onDetachedFromWindow()
     }
 
@@ -195,6 +221,7 @@ class InkCanvasView(
             stylus.open()
         } else {
             stylus.stopGestures()
+            imageTouch.cancel()
             stylus.onSurfaceLost()
         }
     }
@@ -224,13 +251,18 @@ class InkCanvasView(
         if (session.pages !== shownPages || session.loadedPages !== shownRange) loadPages()
         val scale = viewport.pixelsPerMm.toFloat()
         dryLayer.beginFrame(scale, stylus.isErasing)
+        imageLayer.beginFrame()
         // Those off screen too: a scroll must not pay for the first drawing of a page.
         for (index in backgrounds.indices) {
             val background = backgrounds[index]
             background.record(renderer)
             val pageId = background.page.id
-            session.ink.pageInk(pageId)?.let { dryLayer.prepare(pageId, background.size, it) }
+            session.ink.pageInk(pageId)?.let {
+                dryLayer.prepare(pageId, background.size, it)
+                imageLayer.prepare(it.images)
+            }
         }
+        showImages(scale)
 
         for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
             val background = backgrounds[index - shownRange.first]
@@ -242,20 +274,43 @@ class InkCanvasView(
             canvas.drawRect(0f, 0f, size.widthMm * scale, size.heightMm * scale, shadowPaint)
             canvas.scale(scale, scale)
             background.draw(canvas)
-            canvas.restore()
             val pageId = background.page.id
+            imageLayer.drawPage(canvas, pageId, size)
+            canvas.restore()
             val drafts = session.ink.dryDrafts(pageId)
             val selected = session.selection.selected?.takeIf { it.pageId == pageId }
             dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts, selected)
         }
         dryLayer.endFrame()
+        imageLayer.endFrame()
         stylus.prepareTool()
         ruler.draw(canvas)
+        imageHandles.draw(canvas)
         // Over the ruler: the stylus grabs them there too.
         val frame = stylus.drawSelection(canvas)
         val isMoving = session.selection.selected?.isMoving == true
         onSelectionFrame?.invoke(frame.takeIf { !isMoving })
         stylus.drawCursor(canvas)
+    }
+
+    /** All of them before any is drawn: together, they share the memory. */
+    private fun showImages(scale: Float) {
+        for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
+            val background = backgrounds[index - shownRange.first]
+            val pageId = background.page.id
+            val images = session.ink.pageInk(pageId)?.images ?: continue
+            // Nothing is allocated for a page without images.
+            if (images.isEmpty()) continue
+            imageLayer.show(
+                pageId,
+                background.size,
+                images,
+                viewport.visiblePart(index),
+                scale,
+                session.images.selected,
+            )
+        }
+        imageLayer.request()
     }
 
     /** Follows the pages to keep loaded. Those already recorded and unchanged are kept. */
@@ -281,6 +336,8 @@ class InkCanvasView(
     @SuppressLint("ClickableViewAccessibility") // Scroll and zoom only, nothing to click.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        // A touch that stops the pages is not a tap.
+        val stopsScroll = action == MotionEvent.ACTION_DOWN && !scroller.isFinished
         if (action == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
@@ -291,6 +348,7 @@ class InkCanvasView(
         }
         val isIgnored = isIgnoredChange(event)
         stylus.onTouchEvent(event, isIgnored)
+        followImageTouch(event, isIgnored, stopsScroll)
         followLongPress(event, isIgnored)
         val doubleTapFingers = followDoubleTaps(event, isIgnored)
         // After a long press, the fingers neither scroll nor fling.
@@ -358,6 +416,39 @@ class InkCanvasView(
         }
     }
 
+    /** Before the pages: they do not move while an image does. */
+    private fun followImageTouch(event: MotionEvent, isIgnored: Boolean, stopsScroll: Boolean) {
+        val index = event.actionIndex
+        val isFinger = event.getToolType(index) == MotionEvent.TOOL_TYPE_FINGER
+        val isCanceled = event.flags and MotionEvent.FLAG_CANCELED != 0
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN ->
+                if (isFinger && !isIgnored) {
+                    // Nor is the palm of a hand that writes.
+                    val canTap = !stopsScroll && !stylus.holdsPages(event.eventTime)
+                    imageTouch.land(event.getPointerId(0), event.x, event.y, canTap)
+                } else {
+                    imageTouch.cancel()
+                }
+            MotionEvent.ACTION_POINTER_DOWN ->
+                if (isFinger) imageTouch.landOther() else imageTouch.cancel()
+            // The first pointer moves the images. It can no longer be there once it is lifted.
+            MotionEvent.ACTION_MOVE ->
+                event.findPointerIndex(imageTouch.pointerId).let {
+                    if (it >= 0) imageTouch.moveTo(event.getX(it), event.getY(it))
+                }
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_UP ->
+                imageTouch.lift(
+                    event.getPointerId(index),
+                    event.getX(index),
+                    event.getY(index),
+                    isCanceled,
+                )
+            MotionEvent.ACTION_CANCEL -> imageTouch.cancel()
+        }
+    }
+
     /** Any other pointer cancels the long press, even an ignored one. */
     private fun followLongPress(event: MotionEvent, isIgnored: Boolean) {
         val wasPending = longPress.isPending
@@ -384,7 +475,13 @@ class InkCanvasView(
         newPageSwipe.cancel()
         animateOverscroll()
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        onPageLongPress?.invoke(session.pages[index], longPress.x, longPress.y)
+        val touched = imageTouch.imageToPress(longPress.x, longPress.y)
+        imageTouch.cancel()
+        if (touched == null) {
+            onPageLongPress?.invoke(session.pages[index], longPress.x, longPress.y)
+        } else {
+            onImageLongPress?.invoke(touched.page, touched.image, longPress.x, longPress.y)
+        }
     }
 
     /**
@@ -463,7 +560,7 @@ class InkCanvasView(
     }
 
     private fun onFingersMoved(event: MotionEvent) {
-        if (stylus.holdsPages(event.eventTime)) {
+        if (stylus.holdsPages(event.eventTime) || imageTouch.holdsPages) {
             // The scroll will start from here, not from where the fingers were before.
             gesture.changeFingers(centerX, centerY, span)
             velocityTracker.clear()

@@ -45,7 +45,10 @@ class ImageTouch(
 
     /** What is grabbed. Null: the image itself. */
     private var handle: SelectionHandle? = null
-    private var pointerId = 0
+    /** The first pointer of the last touch. */
+    var pointerId = 0
+        private set
+
     private var canTap = false
 
     // Where the finger landed, then where the change started.

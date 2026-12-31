@@ -1,0 +1,113 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.model.ImageCrop
+import kotlin.math.ceil
+
+/** The longest side of the small picture kept of each image, in pixels. At most 1 MB. */
+const val BASE_SIDE_PX = 512
+
+/** The side of a tile of a large image, in pixels. */
+private const val IMAGE_TILE_PX = 1024
+
+/**
+ * Under this many pixels, the image is one tile. A PNG can only be decoded from its top: each tile
+ * costs all that is above it.
+ */
+private const val MAX_WHOLE_PIXELS = 4_000_000L
+private const val MAX_WHOLE_SIDE_PX = 4096
+
+private const val BYTES_PER_PIXEL = 4L
+
+/** At least this many pixels of the image for one of the screen, in each direction. */
+private const val MIN_DENSITY = 0.75f
+
+/** A part of an image, in its own pixels. */
+data class PixelRegion(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/**
+ * The tiles of an image of [width] x [height] pixels, of which only one pixel out of [sample] is
+ * kept in each direction, as Android decodes them. [sample] is a power of 2.
+ */
+class ImageLevel(val width: Int, val height: Int, val sample: Int) {
+    private val isWhole =
+        sampled(width).toLong() * sampled(height) <= MAX_WHOLE_PIXELS &&
+            maxOf(sampled(width), sampled(height)) <= MAX_WHOLE_SIDE_PX
+
+    /** The side of a tile in pixels of the image. */
+    private val side = if (isWhole) maxOf(width, height) else IMAGE_TILE_PX * sample
+    val columns = (width + side - 1) / side
+    val rows = (height + side - 1) / side
+
+    fun region(column: Int, row: Int) =
+        PixelRegion(
+            column * side,
+            row * side,
+            minOf(width, (column + 1) * side),
+            minOf(height, (row + 1) * side),
+        )
+
+    fun columnsIn(part: ImageCrop): IntRange = tiles(part.left, part.right, width, columns)
+
+    fun rowsIn(part: ImageCrop): IntRange = tiles(part.top, part.bottom, height, rows)
+
+    private fun tiles(from: Float, to: Float, length: Int, count: Int): IntRange {
+        val first = (from * length / side).toInt().coerceIn(0, count - 1)
+        val last = (ceil(to * length / side).toInt() - 1).coerceIn(first, count - 1)
+        return first..last
+    }
+
+    /** The memory of a tile. */
+    fun bytes(region: PixelRegion): Long =
+        BYTES_PER_PIXEL * sampled(region.right - region.left) * sampled(region.bottom - region.top)
+
+    /** The memory of all the tiles that show this [part]. */
+    fun bytes(part: ImageCrop): Long {
+        var bytes = 0L
+        for (row in rowsIn(part)) for (column in columnsIn(part)) bytes +=
+            bytes(region(column, row))
+        return bytes
+    }
+
+    private fun sampled(length: Int) = (length + sample - 1) / sample
+}
+
+/** The sample of the small picture of an image, whose longest side is at most [maxSide]. */
+fun sampleToFit(widthPx: Int, heightPx: Int, maxSide: Int): Int {
+    var sample = 1
+    while ((maxOf(widthPx, heightPx) + sample - 1) / sample > maxSide) sample *= 2
+    return sample
+}
+
+/** The sample for an image of [widthPx] that is [shownWidthPx] wide on screen. */
+fun sampleToShow(widthPx: Int, shownWidthPx: Float): Int {
+    val most = (widthPx / (shownWidthPx * MIN_DENSITY)).toInt()
+    return if (most < 1) 1 else Integer.highestOneBit(most)
+}
+
+/** An image on screen: its size in pixels, what shows of it, and how large. */
+class ImageNeed(
+    val width: Int,
+    val height: Int,
+    val part: ImageCrop,
+    val shownWidthPx: Float,
+)
+
+/**
+ * The sample of each image on screen so that all their tiles take at most [maxBytes]: the sharpest
+ * one that is useful, then coarser for the images that take the most. From [BASE_SIDE_PX] on, the
+ * small picture is enough and there is no tile.
+ */
+fun planSamples(needs: List<ImageNeed>, maxBytes: Long): IntArray {
+    val samples = IntArray(needs.size) { sampleToShow(needs[it].width, needs[it].shownWidthPx) }
+    val bytes = LongArray(needs.size) { tileBytes(needs[it], samples[it]) }
+    while (bytes.sum() > maxBytes) {
+        val largest = bytes.indices.maxBy { bytes[it] }
+        samples[largest] *= 2
+        bytes[largest] = tileBytes(needs[largest], samples[largest])
+    }
+    return samples
+}
+
+private fun tileBytes(need: ImageNeed, sample: Int): Long =
+    if (sample >= sampleToFit(need.width, need.height, BASE_SIDE_PX)) 0
+    else ImageLevel(need.width, need.height, sample).bytes(need.part)

@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ui.notebook
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.Edit
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.InkEdits
@@ -20,6 +21,7 @@ import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.NotebookInk
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
@@ -30,6 +32,7 @@ import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.export.PdfExport
 import com.anvret.androidnotes.ui.export.PdfExportUiState
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -94,6 +97,7 @@ class NotebookViewModel(
     private val toolbarRepository: ToolbarRepository,
     private val toolSettingsRepository: ToolSettingsRepository,
     private val strokeRepository: StrokeRepository,
+    private val assetRepository: AssetRepository,
     private val openNotebooks: OpenNotebooks,
     private val exporter: NotebookExporter,
     deviceId: suspend () -> UUID,
@@ -353,6 +357,11 @@ class NotebookViewModel(
             }
         updateToolbar { it.copy(position = position) }
     }
+
+    // Images
+
+    /** The file of an image, or null if it is missing. */
+    suspend fun findAsset(hash: AssetHash): File? = assetRepository.find(hash)
 
     // Page menu
 

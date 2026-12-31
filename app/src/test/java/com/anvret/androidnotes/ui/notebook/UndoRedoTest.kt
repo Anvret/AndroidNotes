@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ui.notebook
 
 import com.anvret.androidnotes.MainDispatcherRule
+import com.anvret.androidnotes.data.FakeAssetRepository
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
@@ -75,6 +76,7 @@ class UndoRedoTest {
                 FakeToolbarRepository(),
                 FakeToolSettingsRepository(),
                 strokes,
+                FakeAssetRepository(),
                 OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined)),
                 FakeNotebookExporter(),
                 deviceId = { TEST_DEVICE_ID },

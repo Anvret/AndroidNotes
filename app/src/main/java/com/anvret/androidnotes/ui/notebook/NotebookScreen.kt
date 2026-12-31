@@ -163,15 +163,22 @@ private fun PageCanvas(
             val covered = CoveredArea { x, y ->
                 toolbarPlacement.covers(x, y) || selectionPlacement.covers(x, y)
             }
-            InkCanvasView(context, viewModel.session, covered, toolbarPlacement::covers).apply {
-                onSelectionFrame = selectionPlacement::follow
-                onNewPageInvitation = viewModel::showNewPageInvitation
-                onNewPage = viewModel::createPage
-                onPageLongPress = viewModel::openPageMenu
-                onUndo = viewModel::undo
-                onRedo = viewModel::redo
-                onReadOnlyPage = viewModel::onReadOnlyPageTouched
-            }
+            InkCanvasView(
+                    context,
+                    viewModel.session,
+                    covered,
+                    toolbarPlacement::covers,
+                    viewModel::findAsset,
+                )
+                .apply {
+                    onSelectionFrame = selectionPlacement::follow
+                    onNewPageInvitation = viewModel::showNewPageInvitation
+                    onNewPage = viewModel::createPage
+                    onPageLongPress = viewModel::openPageMenu
+                    onUndo = viewModel::undo
+                    onRedo = viewModel::redo
+                    onReadOnlyPage = viewModel::onReadOnlyPageTouched
+                }
         },
         update = {
             it.setColors(colors, theme)

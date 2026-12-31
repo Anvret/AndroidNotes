@@ -1,0 +1,253 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.model.AssetHash
+import com.anvret.androidnotes.model.ImageCrop
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** For the tiles on screen. Above this, the largest images are shown less sharp. */
+private const val MAX_SHOWN_TILE_BYTES = 64L * 1024 * 1024
+
+/** With the tiles kept in case they come back on screen. */
+private const val MAX_TILE_BYTES = 96L * 1024 * 1024
+
+/** For the small pictures. Those on screen are always kept. */
+private const val MAX_BASE_BYTES = 48L * 1024 * 1024
+private const val BASE_BYTES = BASE_SIDE_PX * BASE_SIDE_PX * 4L
+
+/** The small picture of a whole image of [width] x [height] pixels. */
+class BasePicture<B : Any>(
+    val width: Int,
+    val height: Int,
+    val image: B,
+    /** Whether something can be drawn under a tile without showing through it. */
+    val isOpaque: Boolean,
+)
+
+/** Reads the files of the images, away from the main thread. */
+interface ImageLoader<B : Any> {
+    /** Null if the asset is missing or cannot be read. */
+    suspend fun loadBase(hash: AssetHash): BasePicture<B>?
+
+    /** One pixel out of [sample] of a part of the image. Null if it cannot be read. */
+    suspend fun loadTile(hash: AssetHash, region: PixelRegion, sample: Int): B?
+}
+
+/** An image on screen: what shows of it, and the width of the whole image in screen pixels. */
+class ShownImage(val hash: AssetHash, val part: ImageCrop, val widthPx: Float) {
+    /** Set by [ImagePictures.request]. */
+    internal var sample = 1
+}
+
+/**
+ * The decoded images of the loaded pages: a small picture of each, and tiles of those on screen at
+ * the resolution they need. Moving, turning or zooming an image only draws them elsewhere. Their
+ * memory is bounded, whatever the number of images and the zoom.
+ *
+ * For each frame: [beginFrame], [prepare] the images of every loaded page, [request] those on
+ * screen, [draw] them, then [endFrame]. Main thread only, like [scope]. The type of the bitmaps is
+ * a parameter to test this without Android.
+ *
+ * @param requestFrame called when there is something new to draw
+ */
+class ImagePictures<B : Any>(
+    private val loader: ImageLoader<B>,
+    private val scope: CoroutineScope,
+    private val maxShownTileBytes: Long = MAX_SHOWN_TILE_BYTES,
+    private val maxTileBytes: Long = MAX_TILE_BYTES,
+    private val maxBaseBytes: Long = MAX_BASE_BYTES,
+    private val requestFrame: () -> Unit,
+) {
+    private class Tile<B>(val region: PixelRegion, val bytes: Long) {
+        var image: B? = null
+        var job: Job? = null
+
+        /** It cannot be read: it is not tried again. */
+        var isFailed = false
+        var lastFrame = 0
+    }
+
+    private class Level<B>(val size: ImageLevel) {
+        private val tiles = arrayOfNulls<Tile<B>>(size.columns * size.rows)
+
+        fun tile(column: Int, row: Int): Tile<B> {
+            val index = row * size.columns + column
+            return tiles[index]
+                ?: size.region(column, row).let { region ->
+                    Tile<B>(region, size.bytes(region)).also { tiles[index] = it }
+                }
+        }
+
+        inline fun forEach(part: ImageCrop, action: (Tile<B>) -> Unit) {
+            for (row in size.rowsIn(part)) {
+                for (column in size.columnsIn(part)) action(tile(column, row))
+            }
+        }
+
+        fun isReady(part: ImageCrop): Boolean {
+            forEach(part) { if (it.image == null) return false }
+            return true
+        }
+
+        fun known(): List<Tile<B>> = tiles.filterNotNull()
+    }
+
+    private class Asset<B : Any> {
+        var isLoading = false
+        var base: BasePicture<B>? = null
+        var isMissing = false
+        val levels = ArrayList<Level<B>>()
+
+        /** The last frame that drew it, and the last one where its page was loaded. */
+        var lastFrame = 0
+        var lastPrepared = 0
+
+        fun level(sample: Int): Level<B>? {
+            val base = base ?: return null
+            if (sample >= sampleToFit(base.width, base.height, BASE_SIDE_PX)) return null
+            return levels.find { it.size.sample == sample }
+                ?: Level<B>(ImageLevel(base.width, base.height, sample)).also { levels += it }
+        }
+    }
+
+    private val assets = HashMap<AssetHash, Asset<B>>()
+    private var frame = 0
+
+    fun beginFrame() {
+        frame++
+    }
+
+    /** An image of a loaded page, on screen or not: its small picture must be ready before. */
+    fun prepare(hash: AssetHash) {
+        val asset = asset(hash)
+        if (asset.base != null) return
+        // One that would be dropped at once is not loaded.
+        val count = assets.values.count { it.base != null || it.isLoading }
+        if ((count + 1) * BASE_BYTES <= maxBaseBytes) loadBase(hash, asset)
+    }
+
+    private fun asset(hash: AssetHash) =
+        assets.getOrPut(hash) { Asset() }.also { it.lastPrepared = frame }
+
+    private fun loadBase(hash: AssetHash, asset: Asset<B>) {
+        if (asset.isLoading || asset.isMissing || asset.base != null) return
+        asset.isLoading = true
+        scope.launch {
+            val base = loader.loadBase(hash)
+            asset.isLoading = false
+            asset.base = base
+            asset.isMissing = base == null
+            requestFrame()
+        }
+    }
+
+    /** Asks for what [images], all those on screen, still miss. */
+    fun request(images: List<ShownImage>) {
+        val known = ArrayList<ShownImage>()
+        val needs = ArrayList<ImageNeed>()
+        for (image in images) {
+            val asset = asset(image.hash)
+            asset.lastFrame = frame
+            loadBase(image.hash, asset)
+            val base = asset.base ?: continue
+            known += image
+            needs += ImageNeed(base.width, base.height, image.part, image.widthPx)
+        }
+        val samples = planSamples(needs, maxShownTileBytes)
+        known.forEachIndexed { index, image ->
+            image.sample = samples[index]
+            assets.getValue(image.hash).level(image.sample)?.forEach(image.part) {
+                it.lastFrame = frame
+                if (it.image == null && it.job == null && !it.isFailed) {
+                    loadTile(image.hash, image.sample, it)
+                }
+            }
+        }
+    }
+
+    private fun loadTile(hash: AssetHash, sample: Int, tile: Tile<B>) {
+        val job = scope.launch {
+            val image = loader.loadTile(hash, tile.region, sample)
+            tile.job = null
+            tile.image = image
+            tile.isFailed = image == null
+            requestFrame()
+        }
+        // It may already be over.
+        if (job.isActive) tile.job = job
+    }
+
+    fun isMissing(hash: AssetHash): Boolean = assets[hash]?.isMissing == true
+
+    /**
+     * Gives what to draw for an image, from the bottom to the top, with its place in the image:
+     * [drawBase] for the whole of it, [drawTile] for a part of an image of this width and height.
+     * The tiles of another zoom stay until all the new ones are there. Under a transparent image,
+     * nothing else shows. Nothing at all until the small picture is loaded.
+     */
+    fun draw(
+        image: ShownImage,
+        drawBase: (B) -> Unit,
+        drawTile: (B, PixelRegion, width: Int, height: Int) -> Unit,
+    ) {
+        val asset = assets[image.hash] ?: return
+        val base = asset.base ?: return
+        val wanted = asset.level(image.sample)
+        val ready =
+            if (wanted == null || wanted.isReady(image.part)) wanted
+            else asset.levels.filter { it.isReady(image.part) }.minByOrNull { it.size.sample }
+        if (base.isOpaque || ready == null) drawBase(base.image)
+        if (ready != null) drawTiles(ready, image.part, base, drawTile)
+        if (wanted != null && wanted !== ready && base.isOpaque) {
+            drawTiles(wanted, image.part, base, drawTile)
+        }
+    }
+
+    private fun drawTiles(
+        level: Level<B>,
+        part: ImageCrop,
+        base: BasePicture<B>,
+        drawTile: (B, PixelRegion, width: Int, height: Int) -> Unit,
+    ) =
+        level.forEach(part) { tile ->
+            val image = tile.image ?: return@forEach
+            tile.lastFrame = frame
+            drawTile(image, tile.region, base.width, base.height)
+        }
+
+    /** Gives up what is no longer needed, and gives its memory back. */
+    fun endFrame() {
+        if (assets.isEmpty()) return
+        val tiles = assets.values.flatMap { asset -> asset.levels.flatMap { it.known() } }
+        for (tile in tiles) {
+            if (tile.lastFrame == frame) continue
+            tile.job?.cancel()
+            tile.job = null
+        }
+        val old = tiles.filter { it.image != null && it.lastFrame != frame }
+        var excess = tiles.sumOf { if (it.image == null) 0 else it.bytes } - maxTileBytes
+        for (tile in old.sortedBy { it.lastFrame }) {
+            if (excess <= 0) break
+            tile.image = null
+            excess -= tile.bytes
+        }
+        trimAssets()
+    }
+
+    private fun trimAssets() {
+        // Read again when their page comes back: a missing file may be there by then.
+        assets.values.removeIf { it.lastPrepared != frame && it.isMissing }
+        val excess = (assets.values.count { it.base != null } * BASE_BYTES - maxBaseBytes)
+        if (excess <= 0) return
+        val dropped = (excess + BASE_BYTES - 1) / BASE_BYTES
+        assets.entries
+            .filter { it.value.base != null && it.value.lastFrame != frame }
+            .sortedWith(compareBy({ it.value.lastPrepared }, { it.value.lastFrame }))
+            .take(dropped.toInt())
+            .forEach { assets.remove(it.key) }
+    }
+
+    /** Forgets everything. The [scope] must cancel what is running. */
+    fun release() = assets.clear()
+}
