@@ -270,6 +270,28 @@ class StrokeEraserTest {
     }
 
     @Test
+    fun `with a slop, a tap erases nothing but a gesture erases from its start`() {
+        write(at = 40)
+        val eraser = StrokeEraser(session, PolylineHitTest)
+        eraser.start(PEN, 50f, 40f, slopPx = 3f)
+        eraser.moveTo(51f, 41f)
+        eraser.lift(PEN, 51f, 41f, isCanceled = false)
+        assertFalse(eraser.isErasing)
+        assertEquals(1, shown().size)
+
+        eraser.start(PEN, 50f, 40f, slopPx = 3f)
+        eraser.moveTo(50f, 42f)
+        assertEquals(1, shown().size)
+        eraser.moveTo(50f, 70f)
+        assertEquals(0, shown().size)
+        eraser.lift(PEN, 50f, 70f, isCanceled = false)
+
+        write(at = 40)
+        eraser.start(PEN, 50f, 40f)
+        assertEquals("the next gesture has no slop", 0, shown().size)
+    }
+
+    @Test
     fun `a page is prepared once, and again only when its ink changed`() {
         val prepared = mutableListOf<HitPreparation>()
         val eraser = eraserPreparing(prepared)

@@ -21,6 +21,7 @@ import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.StrokeTool
+import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
@@ -110,6 +111,26 @@ class NotebookViewModelTest {
         assertEquals(Tool.PEN, viewModel.session.tool)
         viewModel.selectTool(Tool.HIGHLIGHTER)
         assertEquals(Tool.HIGHLIGHTER, viewModel.session.tool)
+    }
+
+    @Test
+    fun `the toolbar shows the tool of a button, then the last one chosen`() {
+        viewModel.session.tools.updateButtons(eraser = true, lasso = false)
+        assertEquals(Tool.ERASER, state.toolbar.tool)
+        viewModel.selectTool(Tool.HIGHLIGHTER)
+        assertEquals("still held", Tool.ERASER, state.toolbar.tool)
+        viewModel.session.tools.updateButtons(eraser = false, lasso = false)
+        assertEquals(Tool.HIGHLIGHTER, state.toolbar.tool)
+    }
+
+    @Test
+    fun `the buttons follow their setting, even while the notebook is open`() {
+        val tools = viewModel.session.tools
+        assertEquals(StylusButtonMode.HOLD, tools.mode)
+        settings.saved.value = AppSettings(stylusButtonMode = StylusButtonMode.PRESS)
+        tools.updateButtons(eraser = true, lasso = false)
+        tools.updateButtons(eraser = false, lasso = false)
+        assertEquals(Tool.ERASER, state.toolbar.tool)
     }
 
     @Test

@@ -23,6 +23,9 @@ class InkSelection(private val ink: NotebookInk) {
     /** Whether there is a selection, for what Compose shows. */
     val isActive: StateFlow<Boolean> = _isActive.asStateFlow()
 
+    /** Called when there is a selection, or none any more. Set by the [EditorSession]. */
+    internal var onActiveChanged: ((isActive: Boolean) -> Unit)? = null
+
     /** Called when the selection is no longer the same. Set by the view while it is on screen. */
     var onChanged: (() -> Unit)? = null
 
@@ -207,8 +210,10 @@ class InkSelection(private val ink: NotebookInk) {
 
     private fun set(selected: SelectedStrokes?) {
         if (selected === this.selected) return
+        val changesActive = (selected != null) != (this.selected != null)
         this.selected = selected
         _isActive.value = selected != null
+        if (changesActive) onActiveChanged?.invoke(selected != null)
         onChanged?.invoke()
     }
 }

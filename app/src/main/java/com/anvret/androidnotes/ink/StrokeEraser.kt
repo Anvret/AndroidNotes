@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.StrokeTool
+import kotlin.math.hypot
 
 private const val NO_POINTER = -1
 
@@ -18,6 +19,9 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     /** The pointer that erases. Without a gesture, no pointer has this ID. */
     var pointerId = NO_POINTER
         private set
+
+    /** Nothing is erased before the pointer went this far. */
+    private var slopPx = 0f
 
     /** On the page, so it follows the zoom. */
     private var radiusMm = 0f
@@ -46,8 +50,12 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     val yPx: Float
         get() = ys[size - 1]
 
-    /** The eraser lands. Returns false if the place is not a number: nothing starts. */
-    fun start(pointerId: Int, xPx: Float, yPx: Float): Boolean {
+    /**
+     * The eraser lands. Returns false if the place is not a number: nothing starts.
+     *
+     * @param slopPx how far it must go to erase, from where it landed: a tap then erases nothing
+     */
+    fun start(pointerId: Int, xPx: Float, yPx: Float, slopPx: Float = 0f): Boolean {
         finish()
         if (!xPx.isFinite() || !yPx.isFinite()) return false
         prepare()
@@ -55,6 +63,7 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
         onlyTool = eraserTool()
         erasing = session.ink.startErasing()
         this.pointerId = pointerId
+        this.slopPx = slopPx
         size = 0
         addPoint(xPx, yPx)
         erase()
@@ -86,6 +95,10 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
     /** Deletes what the eraser touched since the last call. */
     fun erase() {
         val erasing = erasing ?: return
+        if (slopPx > 0f) {
+            if (!isFar()) return
+            slopPx = 0f
+        }
         val viewport = session.viewport
         val scale = viewport.pixelsPerMm.toFloat()
         for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
@@ -107,6 +120,14 @@ class StrokeEraser(private val session: EditorSession, private val hitTest: Stro
         xs[0] = xs[size - 1]
         ys[0] = ys[size - 1]
         size = 1
+    }
+
+    /** Whether a point is far enough from the first one. They are all kept until then. */
+    private fun isFar(): Boolean {
+        for (point in 1 until size) {
+            if (hypot(xs[point] - xs[0], ys[point] - ys[0]) >= slopPx) return true
+        }
+        return false
     }
 
     /**

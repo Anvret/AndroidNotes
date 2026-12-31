@@ -64,7 +64,7 @@ data class NotebookUiState(
 
 /** Apart from the rest, so that the toolbar does not recompose when a scroll changes the page. */
 data class ToolbarUiState(
-    /** What the stylus does. */
+    /** What the stylus does: the tool chosen here, or the one its buttons give. */
     val tool: Tool = Tool.PEN,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
@@ -137,6 +137,9 @@ class NotebookViewModel(
             session.selection.isActive.collect { isActive ->
                 _uiState.update { it.copy(hasSelection = isActive) }
             }
+        }
+        viewModelScope.launch {
+            session.tools.tool.collect { tool -> updateToolbar { it.copy(tool = tool) } }
         }
         viewModelScope.launch { followSettings() }
         viewModelScope.launch { loadToolbar() }
@@ -222,7 +225,6 @@ class NotebookViewModel(
 
     fun selectTool(tool: Tool) {
         session.tool = tool
-        updateToolbar { it.copy(tool = tool) }
     }
 
     // Strokes selected with the lasso. Nothing happens if there are none any more.
@@ -295,6 +297,7 @@ class NotebookViewModel(
     private suspend fun followSettings() {
         try {
             settingsRepository.settings.collect { settings ->
+                session.tools.mode = settings.stylusButtonMode
                 updateToolbar {
                     it.copy(
                         showRulerButton = settings.showRulerButton,

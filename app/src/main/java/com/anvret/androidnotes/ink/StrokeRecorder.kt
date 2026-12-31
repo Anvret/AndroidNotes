@@ -87,6 +87,25 @@ class StrokeRecorder(initialCapacity: Int = INITIAL_CAPACITY) {
 
     fun t(index: Int): Int = ts[index]
 
+    /** Whether the stroke is only a tap: at most [timeMs] long, in a box smaller than [slopPx]. */
+    fun isTap(slopPx: Float, timeMs: Int): Boolean =
+        size == 0 || (ts[size - 1] <= timeMs && extentPx() < slopPx)
+
+    /** The longest side of the box around the points, in view pixels. */
+    private fun extentPx(): Float {
+        var left = xs[0]
+        var right = left
+        var top = ys[0]
+        var bottom = top
+        for (index in 1 until size) {
+            left = minOf(left, xs[index])
+            right = maxOf(right, xs[index])
+            top = minOf(top, ys[index])
+            bottom = maxOf(bottom, ys[index])
+        }
+        return (maxOf(right - left, bottom - top) / micrometersPerPx).toFloat()
+    }
+
     private fun isNew(x: Int, y: Int, t: Int) =
         size == 0 || x != xs[size - 1] || y != ys[size - 1] || t != ts[size - 1]
 

@@ -223,8 +223,20 @@ hand-over    → the stroke is not wet any more → dry stroke
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
   inside, as the option says. A tap selects nothing. Landing on a handle of the selection resizes or
   turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
+- **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
+  `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
+  (held, or pressed once, as the setting says), else the lasso while strokes are selected, else the
+  one chosen in the toolbar (`EditorSession.tool`). `StylusButtonReader`
+  reads the buttons in every event of the stylus, so a missed press or release is found at the next
+  one. Compose sends old hover events again when the layout changes, so once the stylus sent button
+  events, a hover event counts only if it comes back in range, or moved well after them. A gesture
+  keeps its tool until pen up. The toolbar shows `ToolSwitch.tool`, which only changes with the tool.
+- **After the lasso button**: the selection can still be changed without the button. A gesture outside
+  it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
+  and the gesture is a tap: short and in place for the pen, in place for the eraser.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
-  deleted), with any of its strokes (undo, redo) and with another tool. A rotation of the
+  deleted), with any of its strokes (undo, redo), when another tool is chosen in the toolbar and when
+  a gesture starts with another tool. A rotation of the
   tablet keeps it. The strokes that an action makes become the selection. New actions on it go through
   `InkSelection.replace`, which is `NotebookInk.replace`: one edit, one journal record.
 - **Moving, resizing or turning a selection** saves nothing before pen up, and nothing at all if it
