@@ -137,18 +137,24 @@ class NotebookInk(
         loadedPages[page.id] = loaded
         loaded.loading = scope.launch {
             val content = read(page)
-            val ink = withContext(computing) { PageInk(content) }
+            var ink = withContext(computing) { PageInk(content) }
+            // Others can come while these ones are computed.
+            while (loaded.missedMerges.isNotEmpty()) {
+                val copies = loaded.missedMerges.toList()
+                loaded.missedMerges.clear()
+                val older = ink
+                ink =
+                    withContext(computing) {
+                        copies.fold(older) { result, copy -> result.mergedWith(copy.strokes) }
+                    }
+            }
+            // From here on nothing suspends until the page has its ink.
             val unsaved = if (ink.readOnly == null) erasing?.unsavedEdit(page.id) else null
-            val merged =
-                loaded.missedMerges.fold(ink) { result, copy ->
-                    result.mergedWith(copy.strokes)
-                }
             loaded.ink =
-                (loaded.missedEdits + listOfNotNull(unsaved)).fold(merged) { result, edit ->
+                (loaded.missedEdits + listOfNotNull(unsaved)).fold(ink) { result, edit ->
                     result.with(edit, wetIds)
                 }
             loaded.missedEdits.clear()
-            loaded.missedMerges.clear()
             content.readOnly?.let { _readOnlyPages.value += page.id to it }
             settleDrafts(page.id)
             // An undo that waited for the drafts may already have unloaded it.

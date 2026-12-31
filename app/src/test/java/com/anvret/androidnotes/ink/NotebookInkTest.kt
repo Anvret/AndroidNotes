@@ -523,6 +523,25 @@ class NotebookInkTest {
     }
 
     @Test
+    fun `what merges gave during a read is computed off the main thread, without losing any`() {
+        val worker = MainLikeDispatcher()
+        val gate = holdLoads()
+        val ink = inkOn(storage, computing = worker).apply { keepLoaded(pages.take(1)) }
+        val others = (1L..2L).map { elsewhere(UUID(0, it)) }
+        scope.launch { ink.showMerged(page.id, PageStrokes(others.take(1))) }
+        gate.complete(Unit)
+        worker.runNext()
+        assertNull("the first merge is still to compute", ink.pageInk(page.id))
+        scope.launch { ink.showMerged(page.id, PageStrokes(others.drop(1))) }
+
+        worker.runNext()
+        assertNull("the second one too", ink.pageInk(page.id))
+        worker.runNext()
+
+        assertEquals(others, ink.pageInk(page.id)?.strokes?.map { it.stroke })
+    }
+
+    @Test
     fun `nobody waits for a touch once the notebook is closed`() {
         ink.touches.start()
         val showing = scope.launch {
@@ -577,6 +596,8 @@ class NotebookInkTest {
             tasks += block
         }
 
+        fun runNext() = tasks.removeFirst().run()
+
         fun runAll() {
             isRunning = true
             while (tasks.isNotEmpty()) tasks.removeFirst().run()
@@ -600,6 +621,7 @@ class NotebookInkTest {
         repository: StrokeRepository,
         scope: CoroutineScope = this.scope,
         deviceId: suspend () -> UUID = { TEST_DEVICE_ID },
+        computing: CoroutineDispatcher = Dispatchers.Unconfined,
     ) =
         NotebookInk(
             repository,
@@ -607,7 +629,7 @@ class NotebookInkTest {
             history,
             deviceId,
             now = { 1_000 },
-            computing = Dispatchers.Unconfined,
+            computing = computing,
         )
 
     private fun write(
