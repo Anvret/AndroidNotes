@@ -291,6 +291,7 @@ class InkCanvasView(
             val selected = session.selection.selected?.takeIf { it.pageId == pageId }
             dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts, selected)
         }
+        drawCropBeyondPage(canvas, scale)
         dryLayer.endFrame()
         imageLayer.endFrame()
         stylus.prepareTool()
@@ -303,6 +304,19 @@ class InkCanvasView(
         val isMoving = session.selection.selected?.isMoving == true
         onSelectionFrame?.invoke(frame.takeIf { !isMoving })
         stylus.drawCursor(canvas)
+    }
+
+    /** The whole image shows while it is cropped, even where the page cuts it. */
+    private fun drawCropBeyondPage(canvas: Canvas, scale: Float) {
+        if (session.images.crop == null) return
+        val page = session.images.selected?.page ?: return
+        val index = session.visiblePageIndex(page.id)
+        if (index == PageLayout.NO_PAGE) return
+        canvas.save()
+        canvas.translate(viewport.pageLeftPx(index), viewport.pageTopPx(index))
+        canvas.scale(scale, scale)
+        imageLayer.drawBeyondPage(canvas, page.size)
+        canvas.restore()
     }
 
     /** All of them before any is drawn: together, they share the memory. */
@@ -320,6 +334,7 @@ class InkCanvasView(
                 viewport.visiblePart(index),
                 scale,
                 session.images.selected,
+                isCropping = session.images.crop != null,
             )
         }
         imageLayer.request()

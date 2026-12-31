@@ -20,7 +20,9 @@ import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.export.FakeNotebookExporter
+import com.anvret.androidnotes.ink.SelectionHandle
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
+import com.anvret.androidnotes.ink.resizedBy
 import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.PageBackground
@@ -304,6 +306,32 @@ class NotebookImagesTest {
         viewModel.undo()
         assertEquals(ImageCrop.WHOLE, saved().single().crop)
         assertEquals(1, shown().size)
+    }
+
+    @Test
+    fun `the whole image comes back in one step, even far larger than its page`() {
+        viewModel.importImage("uri", page.id)
+        val images = viewModel.session.images
+        images.startCrop()
+        images.previewCrop(ImageCrop(0.4f, 0.4f, 0.5f, 0.5f))
+        viewModel.confirmImageCrop()
+        images.preview {
+            it.resizedBy(SelectionHandle.BOTTOM_RIGHT, 100_000.0, 100_000.0, page.size)
+        }
+        images.finishChange()
+        val enlarged = saved().single()
+        assertTrue(enlarged.width > 1_000_000)
+
+        openMenu(enlarged.id)
+        viewModel.cropImage()
+        viewModel.cropToWholeImage()
+        assertEquals("not confirmed yet", enlarged, saved().single())
+        viewModel.confirmImageCrop()
+        assertEquals(ImageCrop.WHOLE, saved().single().crop)
+        viewModel.undo()
+        assertEquals(enlarged.copy(updatedAt = 0), saved().single().copy(updatedAt = 0))
+        viewModel.cropToWholeImage()
+        assertEquals("nothing without a crop", enlarged.crop, saved().single().crop)
     }
 
     @Test

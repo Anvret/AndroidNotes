@@ -48,6 +48,7 @@ internal fun ImageModeBar(
             when (mode) {
                 ImageMode.CROP -> {
                     ModeText(stringResource(R.string.image_crop_title))
+                    ModeButton(R.string.image_crop_whole, viewModel::cropToWholeImage)
                     ModeButton(R.string.action_cancel, viewModel::closeImageMode)
                     ModeButton(R.string.action_confirm, viewModel::confirmImageCrop)
                 }

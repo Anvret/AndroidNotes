@@ -30,6 +30,7 @@ import com.anvret.androidnotes.ink.sentBackward
 import com.anvret.androidnotes.ink.unlockImage
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.AssetHash
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
@@ -518,6 +519,9 @@ class NotebookViewModel(
         }
         if (session.images.selected?.image?.id == menu.imageId) session.images.startCrop()
     }
+
+    /** Still to confirm. The handles alone could not get there: they stay on screen. */
+    fun cropToWholeImage() = session.images.previewCrop(ImageCrop.WHOLE)
 
     fun confirmImageCrop() = session.images.finishCrop()
 

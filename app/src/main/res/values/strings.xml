@@ -139,6 +139,7 @@
     <string name="image_menu_backward">Reculer</string>
     <string name="image_menu_delete">Supprimer l\'image</string>
     <string name="image_crop_title">Choisissez la partie à garder</string>
+    <string name="image_crop_whole">Image entière</string>
     <string name="image_unlock_title">Touchez une image pour la déverrouiller</string>
     <string name="image_unlock_end">Terminer</string>
     <string name="image_importing">Import de l\'image…</string>

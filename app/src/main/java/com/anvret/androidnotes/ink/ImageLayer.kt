@@ -34,6 +34,9 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
     private val pictures = ImagePictures(BitmapLoader(findFile), scope, requestFrame = requestFrame)
     private var renderer = ImageRenderer()
 
+    /** The image being cropped, if its page is on screen. */
+    private var cropped: Shown? = null
+
     /** What is on screen, by page ID, from the bottom to the top. */
     private val shownByPage = HashMap<UUID, List<Shown>>()
 
@@ -43,6 +46,7 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
 
     fun beginFrame() {
         shownByPage.clear()
+        cropped = null
         pictures.beginFrame()
     }
 
@@ -56,6 +60,8 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
      *
      * @param visible the part of the page on screen
      * @param selected the selected image, drawn where a finger holds it
+     * @param isCropping whether it is being cropped: it then also shows beyond the page, with
+     *   [drawBeyondPage]
      */
     fun show(
         pageId: UUID,
@@ -64,15 +70,20 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
         visible: MmBox,
         pixelsPerMm: Float,
         selected: SelectedImage?,
+        isCropping: Boolean,
     ) {
         if (images.isEmpty()) return
         val area = visible.intersection(size.toBox()) ?: return
         shownByPage[pageId] = images.mapNotNull { saved ->
             if (saved.deletedAt != null) return@mapNotNull null
-            val image = if (saved.id == selected?.image?.id) selected.shown else saved
-            val part = image.partIn(area) ?: return@mapNotNull null
+            val isSelected = saved.id == selected?.image?.id
+            val image = if (selected != null && isSelected) selected.shown else saved
+            val isCropped = isSelected && isCropping
+            val part = image.partIn(if (isCropped) visible else area) ?: return@mapNotNull null
             val widthPx = image.width / MICROMETERS_PER_MM * pixelsPerMm
-            Shown(image, ShownImage(image.assetHash, part, widthPx, image.crop))
+            Shown(image, ShownImage(image.assetHash, part, widthPx, image.crop)).also {
+                if (isCropped) cropped = it
+            }
         }
     }
 
@@ -88,6 +99,18 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
         canvas.save()
         canvas.clipRect(0f, 0f, size.widthMm, size.heightMm)
         for (shown in images) drawImage(canvas, shown)
+        canvas.restore()
+    }
+
+    /**
+     * Draws what the image being cropped has beyond its page, of this [size]. To call after all the
+     * pages, which it can cover. The [canvas] is scaled to the units of its page (mm).
+     */
+    fun drawBeyondPage(canvas: Canvas, size: PageSize) {
+        val shown = cropped ?: return
+        canvas.save()
+        canvas.clipOutRect(0f, 0f, size.widthMm, size.heightMm)
+        drawImage(canvas, shown)
         canvas.restore()
     }
 
@@ -109,6 +132,7 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
     fun release() {
         scope.coroutineContext.cancelChildren()
         shownByPage.clear()
+        cropped = null
         pictures.release()
     }
 }
