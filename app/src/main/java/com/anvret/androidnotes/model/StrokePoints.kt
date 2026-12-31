@@ -80,6 +80,17 @@ class StrokePoints(
     /** Fails unless [hasOrientation]. */
     fun orientation(index: Int): Float = checkNotNull(orientations) { "No orientation" }[index]
 
+    /** The same points, all moved by this distance in micrometers. */
+    fun movedBy(dx: Int, dy: Int): StrokePoints =
+        StrokePoints(
+            IntArray(size) { xs[it] + dx },
+            IntArray(size) { ys[it] + dy },
+            ts,
+            pressures,
+            tilts,
+            orientations,
+        )
+
     operator fun get(index: Int): InputPoint =
         InputPoint(
             x = xs[index],

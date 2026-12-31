@@ -2,6 +2,8 @@ package com.anvret.androidnotes.ink
 
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.model.LassoMode
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.StrokeTool
 import org.junit.Assert.assertFalse
@@ -64,6 +66,21 @@ class InkHitTestTest {
             )
         assertTrue(touches(highlighter, 25f, 14f, 25f, 14f, radius = 1f))
         assertFalse(touches(highlighter, 25f, 16f, 25f, 16f, radius = 1f))
+    }
+
+    @Test
+    fun theLineOfTheLassoTouchesTheRealInk() {
+        val ink = PageInk(PageStrokes(listOf(line.stroke)))
+        val page = PageSize(148f, 210f)
+        // Its lower side goes along the line, 0.5 mm inside the ink, then 0.5 mm below it.
+        for ((bottom, isEnclosed) in listOf(10.5f to false, 11.5f to true)) {
+            val loop = LassoLoop().apply { start(stepMm = 0.1f) }
+            for ((x, y) in listOf(5f to 5f, 45f to 5f, 45f to bottom, 5f to bottom)) loop.add(x, y)
+            val touched = loop.findStrokes(ink, page, LassoMode.TOUCHED, hitTest)
+            val enclosed = loop.findStrokes(ink, page, LassoMode.ENCLOSED, hitTest)
+            assertTrue(touched.size == 1)
+            assertTrue(enclosed.size == if (isEnclosed) 1 else 0)
+        }
     }
 
     private fun touches(

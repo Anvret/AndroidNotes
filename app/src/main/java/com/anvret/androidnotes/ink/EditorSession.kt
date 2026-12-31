@@ -12,15 +12,19 @@ private const val LOADED_AROUND = 2
 
 /**
  * An open notebook: its pages, their [ink], which of them are loaded, the part on screen and the
- * undo [history]. It outlives the [InkCanvasView], which is created again when the tablet rotates.
- * Main thread only.
+ * undo [history], and the [selection]. It outlives the [InkCanvasView], which is created again when
+ * the tablet rotates. Main thread only.
  */
 class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     val viewport = Viewport()
 
+    /** The strokes chosen with the lasso. */
+    val selection = InkSelection(ink)
+
     /** What the stylus does, to read when it lands. Set by the ViewModel. */
     var tool = Tool.PEN
         set(value) {
+            if (value != field) selection.clear()
             field = value
             onToolChanged?.invoke()
         }
@@ -56,6 +60,10 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
     var onPageShown: (() -> Unit)? = null
 
+    init {
+        ink.onStrokesChanged = selection::follow
+    }
+
     /** The page being read stays in place when others are added, removed or moved around it. */
     fun setPages(pages: List<Page>) {
         val oldIndex = viewport.currentPage
@@ -70,6 +78,14 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         // The same places can now be other pages.
         loadInk()
         onPagesChanged?.invoke()
+    }
+
+    /** The index in [pages] of a page on screen, or [PageLayout.NO_PAGE]. Does not allocate. */
+    fun visiblePageIndex(id: UUID): Int {
+        for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
+            if (pages[index].id == id) return index
+        }
+        return PageLayout.NO_PAGE
     }
 
     /** Scrolls to a page, now or when it arrives: the list follows a page action a bit later. */
@@ -118,7 +134,10 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         }
     }
 
-    private fun loadInk() = ink.keepLoaded(pages.slice(loadedPages))
+    private fun loadInk() {
+        ink.keepLoaded(pages.slice(loadedPages))
+        selection.follow()
+    }
 
     private class PageToShow(val id: UUID, val updatedAt: Long, val evenOnScreen: Boolean)
 }

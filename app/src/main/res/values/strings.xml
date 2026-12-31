@@ -97,6 +97,9 @@
     <string name="lasso_touched">Traits touchés par le lasso</string>
     <string name="lasso_enclosed">Traits entièrement entourés</string>
 
+    <!-- Strokes selected with the lasso -->
+    <string name="selection_delete">Supprimer la sélection</string>
+
     <!-- Page menu -->
     <string name="page_menu_title">Page %1$d</string>
     <string name="page_menu_format">Changer de format</string>

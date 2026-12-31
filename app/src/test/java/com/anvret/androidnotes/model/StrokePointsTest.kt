@@ -51,4 +51,18 @@ class StrokePointsTest {
             StrokePoints(two, two, two, pressure = floatArrayOf(1f))
         }
     }
+
+    @Test
+    fun `moved points keep everything but their place`() {
+        val points =
+            StrokePoints(
+                intArrayOf(1, 2),
+                intArrayOf(3, 4),
+                intArrayOf(0, 8),
+                pressure = floatArrayOf(0.1f, 0.2f),
+            )
+        val moved = points.movedBy(10, -20)
+        assertEquals(InputPoint(x = 12, y = -16, t = 8, pressure = 0.2f), moved[1])
+        assertEquals(points, moved.movedBy(-10, 20))
+    }
 }
