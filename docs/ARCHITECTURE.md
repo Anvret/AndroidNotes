@@ -31,6 +31,9 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Scribble | A zigzag of the pen, tight or not, that erases the ink it touches, and itself. | Scratch, Gesture |
 | Ruler | The on-page straight edge. Not a tool: it is used with the pen or highlighter. | Guide |
 | Viewport | The part of the pages on screen: position and zoom. | Camera, Window |
+| Copy (of a notebook) | The same notebook, with the same IDs, as a backup or another device has it. | Version, Duplicate |
+| Merge | Making one notebook of two copies. | Import, Sync |
+| Purge mark | Says that a notebook was purged somewhere. It beats everything (ADR 0007). | Tombstone |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
 
 ## Data model
@@ -148,7 +151,7 @@ cache/thumbnails/<pageId>-dark.webp the same page in dark mode
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
   "Empty the trash" is the same purge, for every notebook of the trash. A purge first sets
   `deletedAt` to 0: the notebook leaves the trash and can no longer be restored, whatever happens
-  next. `RoomTrashPurge` is the only code that deletes rows or whole folders, and that has assets deleted.
+  next. `purgeNotebook` does the same for a notebook with a purge mark. `RoomTrashPurge` is the only code that deletes rows or whole folders, and that has assets deleted.
 - **Backup**: `allowBackup="false"`, because Android's backup would send the notes to Google Drive.
 
 ## Ink pipeline
@@ -368,6 +371,49 @@ hand-over    → the stroke is not wet any more → dry stroke
   priority.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
 
+## Merging two copies of a notebook
+
+Rules: ADR 0001, 0005 and 0007. `NotebookMerger.merge` puts a `NotebookCopy` (rows, page contents,
+purge mark) into this device and says what became of each page. It is the only entry for the backup
+and the sync: no network, no ZIP, no UI there.
+
+**Rules** (`data/merge/MergeRules.kt`, pure functions, tested on thousands of generated copies): the
+order, the grouping and the repetition of the merges never change the result.
+
+- **Union by ID.** For the same ID the newest `updatedAt` wins. For two changes at the same time:
+  - an image follows its `deviceId`, that of the device of its last change;
+  - the `deviceId` of a stroke or a row is its creator, the same in both copies. So a state that is
+    not deleted wins, then the first deletion, then the greatest values.
+- **A stroke** only changes by its deletion. If its ink differs, one copy is damaged: the ink with the
+  most points is kept, with the newest deletion.
+- **Ink newer than a deletion** (the `updatedAt` of any stroke or image of the page: drawn, erased,
+  restored, changed) brings back the page, and its notebook. `updatedAt` of the row stays as it is.
+- **A page deleted while it had no ink** in that copy (an empty last page removed by the app) comes
+  back if the other copy has ink, whatever the dates.
+- **The paper** (format, orientation, size) of a copy without ink never replaces that of a copy with
+  ink. If both have ink, the larger one is kept.
+- **Purge**: a purge mark beats everything. Once a purge has started (`deletedAt` = 0), here or in the
+  copy, nothing is merged.
+- Two pages can get the same `orderKey`: their ID then gives their order.
+
+**Writes** (`RoomNotebookMerger`), so that the app can be killed at any step and the same merge run
+again: the row of a new notebook; then for each page its ink and its row, in the order explained in
+the class; the row of the notebook last, only if it did not change meanwhile.
+
+- The ink goes through the page writer (`StrokeRepository.merge`), after the edits still waiting: a
+  new page file, then the journal is deleted, as in a compaction. Nothing new: nothing is written.
+- Page rows are written inside `RoomNotebookRepository.pageAction`, like any page action.
+- `page_asset` rows are added even if the file is missing: it never stops the ink. The result lists
+  the missing assets.
+- A page that one side cannot read, or from a newer version, keeps its files and its row. The
+  deletion of its notebook is then refused: its ink may be newer.
+- **On screen** (`OpenInk`, implemented by `NotebookInk`): the merge waits until the drafts of the
+  page are saved and nothing touches the screen (`ScreenTouches`, one field written when the first
+  pointer lands and the last one leaves). It shows the result at such a moment too, computed on a
+  worker. It is not in the undo history, whose edits only hold IDs: they work on the merged strokes.
+  Deletions and purges of what is on screen wait for the first merge after it is closed.
+- A notebook purged earlier in the same run of the app can come back: `StrokeRepository.allowNotebook`.
+
 ## Undo and redo
 
 - An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted, or one of these
@@ -401,7 +447,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | --- | --- | --- |
 | `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`, `PageTheme`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, assets, thumbnail files, settings, repositories (interface + implementation) | `model` |
-| `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
+| `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces, merge rules of `data/merge` |
 | `export` | PDF export: `NotebookExporter`, and how a stroke becomes a path (`PdfStrokeRenderer`) | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
@@ -410,7 +456,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
   eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
   `replace` or `delete`, a paste with `add`, an undo or a redo with `apply`. It keeps the memory, the
-  files and the screen equal, and never saves on a read-only page.
+  files and the screen equal, and never saves on a read-only page. A merge writes the files itself, then
+  shows its result with `showMerged`.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
