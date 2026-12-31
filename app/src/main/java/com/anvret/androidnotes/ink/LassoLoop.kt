@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.LassoMode
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
 import kotlin.math.hypot
 
@@ -111,6 +112,36 @@ class LassoLoop {
                 ) &&
                 selects(it.shape, page, mode, hitTest)
         }
+    }
+
+    /**
+     * Those of the [images] of a page that the loop selects, in the same order. As for the strokes,
+     * only what shows counts: neither what is cropped out, nor what is beyond the page. A loop
+     * drawn inside an image touches it, and does not enclose it. A locked image is never selected.
+     */
+    fun findImages(images: List<PageImage>, page: PageSize, mode: LassoMode): List<PageImage> {
+        if (size == 0) return emptyList()
+        return images.filter {
+            it.deletedAt == null && !it.isLocked && selects(VisibleImage(it, page), mode)
+        }
+    }
+
+    private fun selects(image: VisibleImage, mode: LassoMode): Boolean {
+        if (image.isEmpty) return false
+        // Where the line does not touch it, it is entirely inside or entirely outside.
+        val isTouched = touches(image)
+        return when (mode) {
+            LassoMode.TOUCHED -> isTouched || contains(image.insideX, image.insideY)
+            LassoMode.ENCLOSED -> !isTouched && contains(image.insideX, image.insideY)
+        }
+    }
+
+    private fun touches(image: VisibleImage): Boolean {
+        for (to in 0 until size) {
+            val from = if (to == 0) size - 1 else to - 1
+            if (image.touches(xs[from], ys[from], xs[to], ys[to])) return true
+        }
+        return false
     }
 
     /**

@@ -3,6 +3,7 @@ package com.anvret.androidnotes.ink
 import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.Similarity
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -29,6 +30,9 @@ private const val MAX_WHOLE_SIDE_UM = 100_000_000.0
 
 /** What shows of an image is at least this wide and high once cropped, or half of a small one. */
 private const val MIN_CROP_SIDE_UM = 5_000.0
+
+/** This near a quarter turn, in radians, an image is straight: the rest is only rounding. */
+private const val STRAIGHT_ANGLE = 1e-5
 
 /** A new image takes at most this share of the page in each direction. */
 private const val NEW_IMAGE_SHARE = 0.6f
@@ -74,6 +78,20 @@ val PageImage.visibleCenterX: Double
 
 val PageImage.visibleCenterY: Double
     get() = centerY + turnedY(rotation.toDouble(), cropOffsetX(width), cropOffsetY(height))
+
+/** Around what shows, even beyond the page, in millimeters. */
+fun PageImage.visibleBounds(): MmBox {
+    val cos = abs(cos(rotation.toDouble()))
+    val sin = abs(sin(rotation.toDouble()))
+    val halfWidth = (cos * visibleWidth + sin * visibleHeight) / 2
+    val halfHeight = (sin * visibleWidth + cos * visibleHeight) / 2
+    return MmBox(
+        ((visibleCenterX - halfWidth) / MICROMETERS_PER_MM).toFloat(),
+        ((visibleCenterY - halfHeight) / MICROMETERS_PER_MM).toFloat(),
+        ((visibleCenterX + halfWidth) / MICROMETERS_PER_MM).toFloat(),
+        ((visibleCenterY + halfHeight) / MICROMETERS_PER_MM).toFloat(),
+    )
+}
 
 /** From the center of the whole image to that of its crop, before the rotation. */
 private fun PageImage.cropOffsetX(width: Int) = ((crop.left + crop.right) / 2.0 - 0.5) * width
@@ -136,7 +154,8 @@ fun PageImage.resizedBy(
     val diagonalX = turnedX(radians, sideX, sideY)
     val diagonalY = turnedY(radians, sideX, sideY)
     val square = diagonalX * diagonalX + diagonalY * diagonalY
-    val scale = limitedScale(1 + (dx * diagonalX + dy * diagonalY) / square, page)
+    val scale =
+        (1 + (dx * diagonalX + dy * diagonalY) / square).coerceIn(smallestScale, largestScale(page))
     return placedAt(
         visibleCenterX + diagonalX * (scale - 1) / 2,
         visibleCenterY + diagonalY * (scale - 1) / 2,
@@ -146,17 +165,46 @@ fun PageImage.resizedBy(
     )
 }
 
-private fun PageImage.limitedScale(scale: Double, page: PageSize): Double {
-    val long = maxOf(visibleWidth, visibleHeight)
-    val short = minOf(visibleWidth, visibleHeight)
-    val smallest = maxOf(MIN_LONG_SIDE_UM / long, MIN_SHORT_SIDE_UM / short)
+// How much an image can be resized. One that is already beyond a limit does not jump back to it.
+
+/** At most 1. */
+internal val PageImage.smallestScale: Double
+    get() {
+        val long = maxOf(visibleWidth, visibleHeight)
+        val short = minOf(visibleWidth, visibleHeight)
+        return minOf(maxOf(MIN_LONG_SIDE_UM / long, MIN_SHORT_SIDE_UM / short), 1.0)
+    }
+
+/** At least 1. */
+internal fun PageImage.largestScale(page: PageSize): Double {
+    val pageSide = maxOf(page.widthMm, page.heightMm) * MICROMETERS_PER_MM * MAX_PAGE_SIDES
     val largest =
         minOf(
-            maxOf(page.widthMm, page.heightMm) * MICROMETERS_PER_MM * MAX_PAGE_SIDES / long,
+            pageSide / maxOf(visibleWidth, visibleHeight),
             MAX_WHOLE_SIDE_UM / maxOf(width, height),
         )
-    // One that is already beyond a limit does not jump back to it.
-    return scale.coerceIn(minOf(smallest, 1.0), maxOf(largest, 1.0))
+    return maxOf(largest, 1.0)
+}
+
+/** Moved, resized and turned by [change], which is in micrometers, like the strokes around it. */
+fun PageImage.changedBy(change: Similarity): PageImage {
+    val scale = change.scale
+    return copy(
+        centerX = change.mapX(centerX.toDouble(), centerY.toDouble()).roundToInt(),
+        centerY = change.mapY(centerX.toDouble(), centerY.toDouble()).roundToInt(),
+        width = (width * scale).roundToInt().coerceAtLeast(1),
+        height = (height * scale).roundToInt().coerceAtLeast(1),
+        rotation = rotation.turnedBy(change.radians),
+    )
+}
+
+/** An angle in radians, exactly a quarter turn when only rounding makes the difference. */
+private fun Float.turnedBy(radians: Double): Float {
+    if (radians == 0.0) return this
+    val angle = this + radians
+    val quarter = (angle / (PI / 2)).roundToInt() * (PI / 2)
+    val turned = if (abs(angle - quarter) < STRAIGHT_ANGLE) quarter else angle
+    return turned.mod(2 * PI).toFloat()
 }
 
 /** Turned by [degrees], clockwise, around its middle. Straight when it is nearly so. */

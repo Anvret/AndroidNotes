@@ -1,12 +1,16 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.LassoMode
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
@@ -123,6 +127,91 @@ class LassoLoopTest {
         assertTrue(loop.contains(100f, 145f))
         assertFalse(loop.contains(100f, 155f))
     }
+
+    // Images. This one is 80 x 60 mm, in the middle at (100, 150): from 60 to 140, and 120 to 180.
+
+    @Test
+    fun `an image is touched by the line or inside, and enclosed only when it is all inside`() {
+        draw(50 to 110, 150 to 110, 150 to 190, 50 to 190)
+        for (mode in LassoMode.entries) assertTrue("$mode, around it", selects(mode, image(0)))
+        draw(50 to 110, 100 to 110, 100 to 190, 50 to 190)
+        assertTrue(selects(LassoMode.TOUCHED, image(0)))
+        assertFalse("half of it", selects(LassoMode.ENCLOSED, image(0)))
+        draw(10 to 10, 50 to 10, 50 to 190, 10 to 190)
+        for (mode in LassoMode.entries) assertFalse("$mode, beside", selects(mode, image(0)))
+        // Its box is around the image, but not the loop itself.
+        draw(20 to 20, 20 to 280, 190 to 280, 190 to 270, 30 to 270, 30 to 20)
+        for (mode in LassoMode.entries) assertFalse("$mode, an L", selects(mode, image(0)))
+    }
+
+    @Test
+    fun `a loop drawn inside an image touches it but does not enclose it`() {
+        draw(90 to 140, 110 to 140, 110 to 160, 90 to 160)
+        assertTrue(selects(LassoMode.TOUCHED, image(0)))
+        assertFalse(selects(LassoMode.ENCLOSED, image(0)))
+        // Even around its middle and over none of its edges, on an image that fills the page.
+        val page = image(0).copy(width = 400_000, height = 600_000)
+        assertTrue(selects(LassoMode.TOUCHED, page))
+        assertFalse(selects(LassoMode.ENCLOSED, page))
+    }
+
+    @Test
+    fun `what is cropped out of an image does not count`() {
+        // Only its right half shows, from 100 to 140.
+        val cropped = image(0).copy(crop = ImageCrop(0.5f, 0f, 1f, 1f))
+        draw(90 to 110, 150 to 110, 150 to 190, 90 to 190)
+        assertTrue(selects(LassoMode.ENCLOSED, cropped))
+        assertFalse(selects(LassoMode.ENCLOSED, image(0)))
+        draw(50 to 110, 90 to 110, 90 to 190, 50 to 190)
+        assertFalse(selects(LassoMode.TOUCHED, cropped))
+        // Upside down, it is the left half that shows.
+        val turned = cropped.copy(rotation = PI.toFloat())
+        assertTrue(selects(LassoMode.TOUCHED, turned))
+        assertFalse("from 60 to 100", selects(LassoMode.ENCLOSED, turned))
+    }
+
+    @Test
+    fun `the corners of a turned image count, not the box around it`() {
+        // A square of 40 mm on its corner: 28.3 mm from its middle to each corner.
+        val turned = image(0).copy(width = 40_000, height = 40_000, rotation = (PI / 4).toFloat())
+        draw(75 to 125, 85 to 125, 85 to 135, 75 to 135)
+        assertFalse("in a corner of its box", selects(LassoMode.TOUCHED, turned))
+        draw(79 to 129, 121 to 129, 121 to 171, 79 to 171)
+        assertFalse("its corners are outside", selects(LassoMode.ENCLOSED, turned))
+        draw(71 to 121, 129 to 121, 129 to 179, 71 to 179)
+        assertTrue(selects(LassoMode.ENCLOSED, turned))
+    }
+
+    @Test
+    fun `the part of an image beyond the edge is neither touched nor left out`() {
+        // From 160 to 240: 50 mm show.
+        val cut = image(0).copy(centerX = 200_000)
+        draw(150 to 110, 220 to 110, 220 to 190, 150 to 190)
+        assertTrue(selects(LassoMode.ENCLOSED, cut))
+        draw(215 to 110, 260 to 110, 260 to 190, 215 to 190)
+        assertFalse(selects(LassoMode.TOUCHED, cut))
+        val hidden = image(0).copy(centerX = 251_000)
+        draw(150 to 110, 300 to 110, 300 to 190, 150 to 190)
+        for (mode in LassoMode.entries) assertFalse(selects(mode, hidden))
+    }
+
+    @Test
+    fun `locked and deleted images are never selected, the others keep their order`() {
+        val images =
+            listOf(
+                image(0),
+                image(1).copy(isLocked = true),
+                image(2).copy(deletedAt = 1),
+                image(3),
+            )
+        draw(50 to 110, 150 to 110, 150 to 190, 50 to 190)
+        for (mode in LassoMode.entries) {
+            assertEquals(listOf(images[0], images[3]), loop.findImages(images, page, mode))
+        }
+    }
+
+    private fun selects(mode: LassoMode, image: PageImage) =
+        loop.findImages(listOf(image), page, mode).isNotEmpty()
 
     private fun draw(vararg pointsMm: Pair<Int, Int>) {
         loop.start(stepMm = 0.1f)

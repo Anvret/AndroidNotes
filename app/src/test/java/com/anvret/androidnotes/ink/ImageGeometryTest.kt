@@ -5,6 +5,7 @@ import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.Similarity
 import kotlin.math.PI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -239,6 +240,47 @@ class ImageGeometryTest {
         assertEquals(PixelRegion(400, 750, 2_800, 1_502), crop.toPixels(4_000, 3_000))
         val sliver = ImageCrop(0.99999f, 0f, 1f, 0.00001f)
         assertEquals(PixelRegion(9, 0, 10, 1), sliver.toPixels(10, 10))
+    }
+
+    // With strokes
+
+    @Test
+    fun `a change of strokes moves, resizes and turns what shows of an image the same way`() {
+        val cropped = image.copy(crop = ImageCrop(0.5f, 0f, 1f, 1f), rotation = 0.3f)
+        val change = Similarity()
+        change.setScale(1.5, 20_000.0, 30_000.0)
+        change.setBoth(change, Similarity().apply { setTurn(40.0, 90_000.0, 80_000.0) })
+        val changed = cropped.changedBy(change)
+        val (x, y) = cropped.visibleCenterX to cropped.visibleCenterY
+        assertEquals(change.mapX(x, y), changed.visibleCenterX, 1.0)
+        assertEquals(change.mapY(x, y), changed.visibleCenterY, 1.0)
+        assertEquals(120_000, changed.width)
+        assertEquals("the proportions stay", 90_000, changed.height)
+        assertEquals(0.3 + 40 * PI / 180, changed.rotation.toDouble(), 1e-6)
+        assertEquals(cropped.crop, changed.crop)
+    }
+
+    @Test
+    fun `turns that add up to a whole one leave an image exactly straight`() {
+        val turned =
+            listOf(37.0, 120.0, 203.0).fold(image) { result, degrees ->
+                result.changedBy(Similarity().apply { setTurn(degrees, 100_000.0, 150_000.0) })
+            }
+        assertEquals(0f, turned.rotation, 0f)
+        val quarter = image.changedBy(Similarity().apply { setTurn(90.0, 0.0, 0.0) })
+        assertEquals(QUARTER, quarter.rotation, 0f)
+    }
+
+    @Test
+    fun `the box around an image follows its crop and its rotation`() {
+        assertEquals(MmBox(60f, 120f, 140f, 180f), image.visibleBounds())
+        val half = image.copy(crop = ImageCrop(0.5f, 0f, 1f, 1f))
+        assertEquals(MmBox(100f, 120f, 140f, 180f), half.visibleBounds())
+        val box = image.copy(rotation = QUARTER).visibleBounds()
+        assertEquals(70f, box.left, 0.001f)
+        assertEquals(110f, box.top, 0.001f)
+        assertEquals(130f, box.right, 0.001f)
+        assertEquals(190f, box.bottom, 0.001f)
     }
 
     // Order
