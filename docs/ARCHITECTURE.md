@@ -138,7 +138,9 @@ hand-over    → the stroke is not wet any more → dry stroke
 5. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
    the dry layer and leaves the wet layer **in the same frame**. This only changes who draws it.
 
-- **Predicted points** are only displayed, never stored.
+- **Predicted points** are only displayed, never stored. While the pressure drops quickly the stylus is
+  about to be lifted: they are brought closer to the last real point, down to none
+  (`StrokeRecorder.predictionShare`), so that the stroke does not run past its end.
 - **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
   tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
   worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
