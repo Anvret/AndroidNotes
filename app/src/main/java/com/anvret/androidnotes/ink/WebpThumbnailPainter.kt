@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import com.anvret.androidnotes.data.ImageFile
 import com.anvret.androidnotes.data.thumbnails.ThumbnailPainter
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageTheme
@@ -19,10 +20,16 @@ private const val QUALITY = 90
 /** Draws thumbnails with a [PageRenderer]. Not thread-safe: one call at a time. */
 class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
     private val renderers = PageTheme.entries.associateWith { PageRenderer(colors, it) }
+    private val imageRenderers = PageTheme.entries.associateWith(::ImageRenderer)
 
     override val version = "$LOOK_VERSION $LONG_SIDE_PX $QUALITY ${colors.paper} ${colors.pattern}"
 
-    override fun draw(page: Page, strokes: List<Stroke>, theme: PageTheme): ByteArray {
+    override fun draw(
+        page: Page,
+        images: List<ImageFile>,
+        strokes: List<Stroke>,
+        theme: PageTheme,
+    ): ByteArray {
         val size = page.size
         val pixelsPerMm = LONG_SIDE_PX / maxOf(size.widthMm, size.heightMm)
         val bitmap =
@@ -32,7 +39,9 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
                 Bitmap.Config.ARGB_8888,
             )
         try {
-            renderers.getValue(theme).draw(Canvas(bitmap), page, strokes, pixelsPerMm)
+            renderers.getValue(theme).draw(Canvas(bitmap), page, strokes, pixelsPerMm) {
+                drawImages(it, images, imageRenderers.getValue(theme), pixelsPerMm)
+            }
             val output = ByteArrayOutputStream()
             check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, output)) {
                 "Could not encode the thumbnail"
@@ -41,6 +50,21 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
         } finally {
             // Gives the memory back now rather than at the next garbage collection.
             bitmap.recycle()
+        }
+    }
+
+    /** One at a time in memory. */
+    private fun drawImages(
+        canvas: Canvas,
+        images: List<ImageFile>,
+        renderer: ImageRenderer,
+        pixelsPerMm: Float,
+    ) {
+        for ((image, file) in images.map { it.image to it.file }) {
+            val scale = pixelsPerMm / MICROMETERS_PER_MM
+            val picture = file?.let { decodeAtMost(it, image.width * scale, image.height * scale) }
+            renderer.draw(canvas, image, picture)
+            picture?.recycle()
         }
     }
 }

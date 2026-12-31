@@ -92,6 +92,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
         FileThumbnailRepository(
             File(context.cacheDir, "thumbnails"),
             strokeRepository,
+            assetRepository,
             // The paper is the same in both modes: the painter shows it in the right theme.
             WebpThumbnailPainter(appColorsFor(dark = false).pageColors),
         )
@@ -109,6 +110,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             DownloadsFolder(context.contentResolver),
             notebookRepository,
             strokeRepository,
+            assetRepository,
             settingsRepository,
             ExportNames(
                 untitled = context.getString(R.string.notebook_untitled),
@@ -116,11 +118,12 @@ class AppContainer(context: Context, scope: CoroutineScope) {
                     context.getString(R.string.export_page_file_name, title, number)
                 },
             ),
-        ) { strokeStyle ->
+        ) { strokeStyle, pageCount ->
             // Always light, whatever the theme.
             PdfExportDocument(
                 appColorsFor(dark = false).pageColors,
                 pdfStrokeRenderer(strokeStyle),
+                pageCount,
             )
         }
 

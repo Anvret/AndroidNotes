@@ -8,7 +8,12 @@ import android.graphics.Path
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
+import com.anvret.androidnotes.data.ImageFile
 import com.anvret.androidnotes.ink.PageColors
+import com.anvret.androidnotes.ink.cacheFile
+import com.anvret.androidnotes.ink.halvesBitmap
+import com.anvret.androidnotes.ink.saveTo
+import com.anvret.androidnotes.ink.testImage
 import com.anvret.androidnotes.ink.testPage
 import com.anvret.androidnotes.ink.testStroke
 import com.anvret.androidnotes.model.Page
@@ -165,6 +170,23 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
         assertColor(Color.WHITE, draw(stroke.withDeletedAt(1, now = 1)), 75f, 50f)
     }
 
+    @Test
+    fun imagesAreUnderTheInkAndAMissingOneIsShown() {
+        val file = halvesBitmap(400, 200).saveTo(cacheFile("export.png"))
+        val missing = testImage().copy(centerY = 150_000)
+        val bitmap =
+            draw(
+                testStroke(70 to 60, 70 to 140, color = Color.GREEN),
+                images = listOf(ImageFile(testImage(), file), ImageFile(missing, null)),
+            )
+
+        assertColor(Color.RED, bitmap, 55f, 95f)
+        assertColor(Color.BLUE, bitmap, 85f, 95f)
+        assertColor(Color.GREEN, bitmap, 70f, 95f)
+        assertColor(Color.WHITE, bitmap, 45f, 95f)
+        assertColor(Color.rgb(0xE0, 0xE0, 0xE0), bitmap, 70f, 143f)
+    }
+
     /** Colors can be a bit off, because the renderer converts them. */
     private fun assertColor(expected: Int, bitmap: Bitmap, xMm: Float, yMm: Float) {
         val pixel = bitmap.getPixel((xMm * PIXELS_PER_MM).toInt(), (yMm * PIXELS_PER_MM).toInt())
@@ -176,8 +198,9 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
     private fun draw(
         vararg strokes: Stroke,
         page: Page = testPage(PageBackground.BLANK),
+        images: List<ImageFile> = emptyList(),
     ): Bitmap =
-        export(page to strokes.sortedWith(Stroke.DRAWING_ORDER)) { renderer ->
+        export(page to strokes.sortedWith(Stroke.DRAWING_ORDER), images = images) { renderer ->
             val bitmap =
                 Bitmap.createBitmap(
                     (page.size.widthMm * PIXELS_PER_MM).toInt(),
@@ -192,11 +215,12 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
 
     private fun <T> export(
         vararg pages: Pair<Page, List<Stroke>>,
+        images: List<ImageFile> = emptyList(),
         read: (PdfRenderer) -> T,
     ): T {
         val colors = PageColors(paper = Color.WHITE, pattern = Color.BLACK)
-        PdfExportDocument(colors, pdfStrokeRenderer(strokeStyle)).use { document ->
-            for ((page, strokes) in pages) document.addPage(page, strokes)
+        PdfExportDocument(colors, pdfStrokeRenderer(strokeStyle), pages.size).use { document ->
+            for ((page, strokes) in pages) document.addPage(page, images, strokes)
             file.outputStream().use { document.writeTo(it) }
         }
         val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
