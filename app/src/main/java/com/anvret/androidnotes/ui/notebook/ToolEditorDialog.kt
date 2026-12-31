@@ -39,6 +39,7 @@ import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.BrushSettings
 import com.anvret.androidnotes.model.EraserSettings
 import com.anvret.androidnotes.model.LassoMode
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
 import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.ui.theme.AppTheme
@@ -168,8 +169,9 @@ private fun BrushDialog(
 ) {
     var color by rememberSaveable { mutableStateOf(initialColor?.let { HsvColor.of(it) }) }
     var width by rememberSaveable { mutableStateOf(initialWidth) }
+    val theme = AppTheme.colors.pageTheme
     EditorFrame(title, onConfirm = { onConfirm(color?.toArgb(), width) }, onDismiss = onDismiss) {
-        color?.let { shown -> ColorPicker(shown, onChange = { color = it }) }
+        color?.let { real -> RealColorPicker(real, setOf(tool), onChange = { color = it }) }
         width?.let { shown ->
             SizeSlider(
                 label = R.string.option_width,
@@ -177,7 +179,7 @@ private fun BrushDialog(
                 range = BrushSettings.widthRange(tool),
                 onChange = { width = it },
             ) {
-                val ink = color?.let { Color(it.toArgb()) }
+                val ink = color?.let { Color(theme.shown(tool, it.toArgb())) }
                 WidthMark(tool, shown, ink ?: MaterialTheme.colorScheme.onSurface)
             }
         }
@@ -256,10 +258,11 @@ private fun LassoDialog(
     }
 }
 
-/** Chooses one color for the selected strokes. */
+/** Chooses one color for the selected strokes, drawn with these [tools]. */
 @Composable
 internal fun SelectionColorDialog(
     initialColor: Int,
+    tools: Set<StrokeTool>,
     onConfirm: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -269,7 +272,31 @@ internal fun SelectionColorDialog(
         onConfirm = { onConfirm(color.toArgb()) },
         onDismiss = onDismiss,
     ) {
-        ColorPicker(color, onChange = { color = it })
+        RealColorPicker(color, tools, onChange = { color = it })
+    }
+}
+
+/**
+ * Chooses a real color: the wheel would make no sense with the inverted ones. On dark pages, shows
+ * below what it becomes with each of the [tools].
+ */
+@Composable
+private fun RealColorPicker(
+    color: HsvColor,
+    tools: Set<StrokeTool>,
+    onChange: (HsvColor) -> Unit,
+) {
+    ColorPicker(color, onChange)
+    val theme = AppTheme.colors.pageTheme
+    if (theme == PageTheme.LIGHT) return
+    for (tool in tools) {
+        val label =
+            when {
+                tools.size == 1 -> R.string.option_dark_color
+                tool == StrokeTool.PEN -> R.string.option_dark_color_pen
+                else -> R.string.option_dark_color_highlighter
+            }
+        OptionRow(label) { ColorSwatch(theme.shown(tool, color.toArgb())) }
     }
 }
 

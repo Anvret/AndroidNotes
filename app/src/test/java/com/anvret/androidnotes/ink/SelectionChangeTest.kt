@@ -479,6 +479,7 @@ class SelectionChangeTest {
         val pen = write(60 to 100, 100 to 130)
         val highlighter = write(60 to 110, 100 to 140, tool = StrokeTool.HIGHLIGHTER)
         select(pen, highlighter)
+        assertEquals(StrokeTool.entries.toSet(), selection.tools)
         selection.recolor(RED)
         val colored = shown()
         assertEquals(setOf(RED), colored.map { it.color }.toSet())

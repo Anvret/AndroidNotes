@@ -25,7 +25,7 @@ class PageSceneTest {
 
     private val a = write(at = 40)
     private val b = write(at = 80)
-    private val scene = PageScene<Set<UUID>>(area, ink, 1f)
+    private var scene = PageScene<Set<UUID>>(area, ink, 1f)
 
     @Test
     fun `a moved stroke shows at its new place until the page shows it, then once`() {
@@ -349,6 +349,59 @@ class PageSceneTest {
         moveA()
         scene.leave()
         assertEquals(setOf(b at 0, copyOfA() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `a theme change during a move does not interrupt it`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.moveTo(10_000, 0)
+        frame()
+
+        changeTheme()
+        assertEquals("nothing of the old theme", emptySet<Shown>(), frame())
+        assertEquals(setOf(b at 0, a at 10), frame(drawn = true))
+        session.selection.moveTo(20_000, 0)
+        assertEquals(setOf(b at 0, a at 20), frame())
+        session.selection.finishMove()
+        assertEquals(setOf(b at 0, a at 20), frame())
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `a theme change during a turn keeps the turn`() {
+        frame(drawn = true)
+        select(a)
+        frame(drawn = true)
+        session.selection.turnBy(90.0)
+        frame()
+
+        changeTheme()
+        frame()
+        frame(drawn = true)
+        val change = lastView.layers.last().change
+        assertEquals(60.0, change.mapY(60.0, 40.0), 1e-6)
+        assertNull("of the old theme", lastView.layers.last().livePicture)
+        session.selection.finishMove()
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+    }
+
+    @Test
+    fun `a theme change while a move is held shows the page once drawn`() {
+        moveA()
+        changeTheme()
+
+        assertEquals("nothing of the old theme", emptySet<Shown>(), frame())
+        assertEquals(setOf(b at 0, selected() at 0), frame(drawn = true))
+        assertNotNull("still selected", mark())
+        session.selection.moveTo(5_000, 0)
+        assertEquals(setOf(b at 0, a at 15), frame())
+    }
+
+    /** As [DryLayer.setTheme] does: everything is drawn again. */
+    private fun changeTheme() {
+        scene = PageScene(area, ink, 1f)
     }
 
     @Test

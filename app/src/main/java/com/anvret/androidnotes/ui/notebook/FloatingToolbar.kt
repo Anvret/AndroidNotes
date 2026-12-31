@@ -149,7 +149,7 @@ private fun Favorites(
         }
     }
     Separator()
-    FavoriteColors(brush, uiState.favoriteCount) { index, color ->
+    FavoriteColors(tool, brush, uiState.favoriteCount) { index, color ->
         actions.onChangeSettings { all -> all.withBrush(tool) { it.copy(color = color) } }
         taps.onTap(SystemClock.uptimeMillis()) {
             actions.onEdit(ToolEditor.FavoriteColor(tool, index))

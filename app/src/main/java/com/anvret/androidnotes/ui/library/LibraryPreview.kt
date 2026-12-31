@@ -36,7 +36,7 @@ private fun LibraryPreview(notebooks: List<Notebook>) {
     AppTheme {
         LibraryContent(
             uiState = LibraryUiState(notebooks),
-            thumbnail = { emptyFlow() },
+            thumbnail = { _, _ -> emptyFlow() },
             onNew = {},
             onOpenSettings = {},
             onRetry = {},

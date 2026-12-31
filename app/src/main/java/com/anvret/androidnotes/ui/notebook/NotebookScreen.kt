@@ -156,6 +156,7 @@ private fun PageCanvas(
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
+    val theme = AppTheme.colors.pageTheme
     val rulerColors = MaterialTheme.colorScheme.rulerColors
     AndroidView(
         factory = { context ->
@@ -173,7 +174,7 @@ private fun PageCanvas(
             }
         },
         update = {
-            it.setColors(colors)
+            it.setColors(colors, theme)
             it.setRulerColors(rulerColors)
         },
         modifier = modifier.clipToBounds(),

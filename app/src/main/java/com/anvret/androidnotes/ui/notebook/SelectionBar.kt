@@ -61,6 +61,7 @@ internal fun SelectionBar(
     if (isChoosingColor && color != null) {
         SelectionColorDialog(
             initialColor = color,
+            tools = viewModel.selectionTools,
             onConfirm = viewModel::recolorSelection,
             onDismiss = { isChoosingColor = false },
         )

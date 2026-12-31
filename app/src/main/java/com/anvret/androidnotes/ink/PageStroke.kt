@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import androidx.ink.geometry.PartitionedMesh
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Stroke
 
 /** Added around the points of a stroke, on top of its width: more than the brush needs. */
@@ -49,11 +50,27 @@ class StrokeShape(val stroke: Stroke) {
 
     /**
      * The outline computed by ink. The first thread that asks for it computes it, off the main
-     * thread as far as possible.
+     * thread as far as possible. In its real color.
      */
     val ink: androidx.ink.strokes.Stroke by lazy { stroke.toInkStroke() }
 
-    /** The outline to measure. Like [ink], better computed off the main thread, before its use. */
+    /** Shares the outline of [ink]. */
+    private val darkInk by lazy {
+        val color = drawnColor(stroke.tool, stroke.color, PageTheme.DARK)
+        ink.copy(ink.brush.copyWithColorIntArgb(color))
+    }
+
+    /** [ink] as it is shown in this [theme]. Both are kept: a theme change computes no outline. */
+    fun ink(theme: PageTheme): androidx.ink.strokes.Stroke =
+        when (theme) {
+            PageTheme.LIGHT -> ink
+            PageTheme.DARK -> darkInk
+        }
+
+    /**
+     * The outline to measure, the same in both themes. Like [ink], better computed off the main
+     * thread, before its use.
+     */
     val hitMesh: PartitionedMesh by lazy {
         // Otherwise the first measure pays for it, and two threads could do it at once.
         ink.shape.apply { initializeSpatialIndex() }

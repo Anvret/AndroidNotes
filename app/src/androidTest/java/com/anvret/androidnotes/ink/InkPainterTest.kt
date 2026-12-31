@@ -5,6 +5,8 @@ import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.model.PageTheme
+import com.anvret.androidnotes.model.PageTheme.LIGHT
 import com.anvret.androidnotes.model.Similarity
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
@@ -12,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -66,7 +69,7 @@ class InkPainterTest {
         val ink = pageInk(testStroke(100 to 200, 140 to 200, color = Color.RED, widthMm = 4))
         val request = Picture<Bitmap>(MmBox(0f, 0f, 148f, 210f)).request(ink)
 
-        val bitmap = checkNotNull(InkPainter().paintPreview(request))
+        val bitmap = checkNotNull(InkPainter().paintPreview(request, LIGHT))
 
         assertEquals(222, bitmap.width)
         assertEquals(315, bitmap.height)
@@ -79,11 +82,13 @@ class InkPainterTest {
         val area = MmBox(-40f, 0f, 0f, 20f)
 
         val tile = Picture<Bitmap>(area).request(ink)
-        val bitmap = checkNotNull(InkPainter().paintTile(tile, -400f, 0f, TILE_PX, TILE_PX, 10f))
+        val bitmap =
+            checkNotNull(InkPainter().paintTile(tile, -400f, 0f, TILE_PX, TILE_PX, 10f, LIGHT))
         assertEquals(Color.RED, bitmap.getPixel(200, 100))
         assertEquals(Color.TRANSPARENT, bitmap.getPixel(350, 100))
 
-        val preview = checkNotNull(InkPainter().paintPreview(Picture<Bitmap>(area).request(ink)))
+        val preview =
+            checkNotNull(InkPainter().paintPreview(Picture<Bitmap>(area).request(ink), LIGHT))
         assertEquals(60, preview.width)
         assertEquals(Color.RED, preview.getPixel(30, 15))
     }
@@ -114,10 +119,32 @@ class InkPainterTest {
         }
     }
 
-    private fun live(change: Similarity, keepsWidths: Boolean, stroke: Stroke): Bitmap? {
+    @Test
+    fun aLivePictureHasTheColorsOfTheTheme() {
+        // The highlighter is drawn again. The pen too, as a line, when its width is kept.
+        val change = Similarity().apply { setScale(1.5, 10.0, 10.0) }
+        for (keepsWidths in listOf(true, false)) {
+            for (tool in StrokeTool.entries) {
+                val stroke =
+                    testStroke(10 to 10, 30 to 10, color = Color.BLACK, widthMm = 4, tool = tool)
+                val dark = live(change, keepsWidths, stroke, PageTheme.DARK)
+                val expected = drawnColor(tool, Color.BLACK, PageTheme.DARK)
+                val pixel = checkNotNull(dark).getPixel(250, 100)
+                // Transparency loses a bit of precision.
+                assertEquals("$tool", Color.red(expected).toFloat(), Color.red(pixel).toFloat(), 3f)
+            }
+        }
+    }
+
+    private fun live(
+        change: Similarity,
+        keepsWidths: Boolean,
+        stroke: Stroke,
+        theme: PageTheme = LIGHT,
+    ): Bitmap? {
         val area = MmBox(0f, 0f, 51.2f, 51.2f)
         val request = LiveRequest(pageInk(stroke), change, keepsWidths, area)
-        return InkPainter().paintLive(request, pixelsPerMm = 10f)
+        return InkPainter().paintLive(request, pixelsPerMm = 10f, theme)
     }
 
     @Test
@@ -128,10 +155,32 @@ class InkPainterTest {
 
     private fun pageInk(vararg strokes: Stroke) = PageInk(PageStrokes(strokes.toList()))
 
+    @Test
+    fun aDarkTileAndPreviewShowTheSameInvertedColor() {
+        val ink = pageInk(testStroke(100 to 10, 10 to 10, color = Color.BLACK, widthMm = 4))
+        val request = Picture<Bitmap>(MmBox(0f, 0f, 148f, 210f)).request(ink)
+
+        val preview = InkPainter().paintPreview(request, PageTheme.DARK)
+
+        assertEquals(Color.WHITE, checkNotNull(tile(ink, PageTheme.DARK)).getPixel(250, 100))
+        assertEquals(Color.WHITE, checkNotNull(preview).getPixel(75, 15))
+        assertEquals(Color.BLACK, checkNotNull(tile(ink)).getPixel(250, 100))
+    }
+
+    @Test
+    fun aDarkStrokeHasTheColorOfTheWetOneAndTheRealOneStays() {
+        val shape = StrokeShape(testStroke(10 to 10, 40 to 10, color = Color.BLACK))
+
+        val wet = inkBrush(StrokeTool.PEN, Color.BLACK, 2_000, PageTheme.DARK)
+        assertEquals(wet.colorIntArgb, shape.ink(PageTheme.DARK).brush.colorIntArgb)
+        assertEquals(Color.BLACK, shape.ink.brush.colorIntArgb)
+        assertSame("nothing to measure again", shape.ink.shape, shape.ink(PageTheme.DARK).shape)
+    }
+
     private fun tile(vararg strokes: Stroke) = tile(pageInk(*strokes))
 
-    private fun tile(ink: PageInk): Bitmap? {
+    private fun tile(ink: PageInk, theme: PageTheme = LIGHT): Bitmap? {
         val picture = Picture<Bitmap>(MmBox(0f, 0f, 51.2f, 51.2f))
-        return InkPainter().paintTile(picture.request(ink), 0f, 0f, TILE_PX, TILE_PX, 10f)
+        return InkPainter().paintTile(picture.request(ink), 0f, 0f, TILE_PX, TILE_PX, 10f, theme)
     }
 }

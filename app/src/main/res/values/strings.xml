@@ -94,6 +94,9 @@
     <string name="favorite_width_title">Épaisseur favorite</string>
     <string name="color_wheel">Roue des couleurs</string>
     <string name="color_lightness">Luminosité</string>
+    <string name="option_dark_color">Affichée sur la page en mode sombre</string>
+    <string name="option_dark_color_pen">Stylo, sur la page en mode sombre</string>
+    <string name="option_dark_color_highlighter">Surligneur, sur la page en mode sombre</string>
     <string name="option_width">Épaisseur</string>
     <string name="option_eraser_size">Taille</string>
     <string name="option_millimeters">%1$.2f mm</string>

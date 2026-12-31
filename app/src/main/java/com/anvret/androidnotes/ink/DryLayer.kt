@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.Process
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Similarity
 import java.util.UUID
 import java.util.concurrent.Executor
@@ -37,7 +38,7 @@ private const val MAX_DIRECT_STROKES = 64
 private const val MAX_LIFTED_TILES = 48
 
 /** The selected strokes must keep something of their color. */
-private const val MARK_ALPHA = 0x70
+const val MARK_ALPHA = 0x70
 
 /** The ink being written and the frames come first: a late tile is hidden by the preview. */
 const val WORKER_PRIORITY =
@@ -99,6 +100,9 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private val directStrokes = DirectStrokes(MAX_DIRECT_STROKES)
     private var scale = 0f
 
+    /** Each job keeps the one it was made for: a worker must not see it change. */
+    private var theme = PageTheme.LIGHT
+
     /** The zoom changed since the last frame: tiles for this one would be useless at the next. */
     private var isZooming = false
 
@@ -120,12 +124,31 @@ class DryLayer(private val requestFrame: () -> Unit) {
     /** Colors the selected strokes, over themselves. */
     private val markPaint =
         Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = PorterDuffColorFilter(SELECTION_COLOR, PorterDuff.Mode.SRC_IN)
             alpha = MARK_ALPHA
         }
     private val strokeToScreen = Matrix()
     private val destination = RectF()
     private val view = RectF()
+
+    init {
+        setMarkColor()
+    }
+
+    /**
+     * Shows the ink in another theme from the next frame on. Every picture is forgotten, those that
+     * stay on screen during or after a move too, and those the workers are still drawing in the old
+     * theme will be refused. A selection being moved goes on as soon as its new pictures are drawn.
+     */
+    fun setTheme(theme: PageTheme) {
+        if (theme == this.theme) return
+        this.theme = theme
+        setMarkColor()
+        release()
+    }
+
+    private fun setMarkColor() {
+        markPaint.colorFilter = PorterDuffColorFilter(selectionColor(theme), PorterDuff.Mode.SRC_IN)
+    }
 
     fun beginFrame(pixelsPerMm: Float, isErasing: Boolean) {
         frame++
@@ -169,7 +192,9 @@ class DryLayer(private val requestFrame: () -> Unit) {
         val isTooOld = preview.isWrong || preview.missing.size > MAX_MISSING_IN_PREVIEW
         if ((!preview.isDrawn || (isTooOld && !isErasing)) && !preview.isRequested) {
             val request = preview.request(page.latestInk)
-            submit(previewWorkers, Job(request) { painter.paintPreview(request) }, onDelivered)
+            val theme = theme
+            val job = Job(request) { painter.paintPreview(request, theme) }
+            submit(previewWorkers, job, onDelivered)
         }
     }
 
@@ -318,9 +343,10 @@ class DryLayer(private val requestFrame: () -> Unit) {
         val request =
             parts.live.request(parts.source.strokes, change, selected.keepsWidths, area) ?: return
         val pixelsPerMm = scale
+        val theme = theme
         tileWorkers.execute {
             if (request.isCanceled) return@execute
-            val image = painter.paintLive(request, pixelsPerMm)
+            val image = painter.paintLive(request, pixelsPerMm, theme)
             mainHandler.post { if (parts.live.deliver(request, image)) requestFrame() }
         }
     }
@@ -516,7 +542,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
     ) {
         canvas.scale(pixelsPerMm, pixelsPerMm)
         directStrokes.draw(strokes, area, isLimited) {
-            renderer.draw(canvas, it.ink, strokeToScreen)
+            renderer.draw(canvas, it.ink(theme), strokeToScreen)
         }
     }
 
@@ -545,6 +571,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
         val width = page.tiles.tileWidth(column)
         val height = page.tiles.tileHeight(row)
         val pixelsPerMm = scale
+        val theme = theme
         return Job(request) {
             painter.paintTile(
                 request,
@@ -553,6 +580,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
                 width,
                 height,
                 pixelsPerMm,
+                theme,
             )
         }
     }
@@ -634,11 +662,16 @@ class DryLayer(private val requestFrame: () -> Unit) {
     }
 
     /** Computes the outline of a new stroke before the frame that needs it. */
-    fun warmUp(stroke: PageStroke) = tileWorkers.execute { stroke.shape.ink }
+    fun warmUp(stroke: PageStroke) {
+        val theme = theme
+        tileWorkers.execute { stroke.shape.ink(theme) }
+    }
 
-    /** Forgets everything: the view is gone. */
+    /** Forgets everything drawn so far. */
     fun release() {
         for (request in running) request.isCanceled = true
+        // The pictures of a resize or a rotation are not among those running.
+        for (scene in scenes.values) scene.pictures.parts?.live?.cancel()
         scenes.clear()
         oldPreviews.clear()
         running.clear()

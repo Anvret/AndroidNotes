@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
+import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Similarity
 import com.anvret.androidnotes.model.StrokeTool
 import kotlin.math.ceil
@@ -38,6 +39,7 @@ class InkPainter {
         widthPx: Int,
         heightPx: Int,
         pixelsPerMm: Float,
+        theme: PageTheme,
     ): Bitmap? {
         val renderer = strokeRenderers.get()!!
         val toPixels = Matrix().apply { setScale(pixelsPerMm, pixelsPerMm) }
@@ -52,7 +54,7 @@ class InkPainter {
                 canvas.translate(-leftPx, -topPx)
                 canvas.scale(pixelsPerMm, pixelsPerMm)
             }
-            renderer.draw(canvas, stroke.shape.ink, toPixels)
+            renderer.draw(canvas, stroke.shape.ink(theme), toPixels)
         }
         // Sent to the GPU now, rather than in the frame that shows it.
         bitmap?.prepareToDraw()
@@ -64,7 +66,7 @@ class InkPainter {
      * drawn as in the tiles. The other pen strokes are plain lines, much quicker than computing
      * their outline at each step.
      */
-    fun paintLive(request: LiveRequest, pixelsPerMm: Float): Bitmap? {
+    fun paintLive(request: LiveRequest, pixelsPerMm: Float, theme: PageTheme): Bitmap? {
         val area = request.area
         val bitmap =
             Bitmap.createBitmap(
@@ -94,14 +96,14 @@ class InkPainter {
             if (isPen && !request.keepsWidths) {
                 canvas.save()
                 canvas.concat(change)
-                inkRenderer.draw(canvas, stroke.shape.ink, changeToPixels)
+                inkRenderer.draw(canvas, stroke.shape.ink(theme), changeToPixels)
                 canvas.restore()
                 continue
             }
             // The same as what will be saved.
             val changed = stroke.stroke.changedBy(changeInMicrometers, request.keepsWidths)
-            if (isPen) pathRenderer.draw(canvas, changed)
-            else inkRenderer.draw(canvas, changed.toInkStroke(), toPixels)
+            if (isPen) pathRenderer.draw(canvas, changed, theme)
+            else inkRenderer.draw(canvas, changed.toInkStroke(theme), toPixels)
         }
         bitmap.prepareToDraw()
         return bitmap
@@ -111,7 +113,7 @@ class InkPainter {
      * Draws the whole page, or the whole area of the picture. The pen strokes are plain lines: ink
      * would first have to compute the outline of all of them, and at this size they look the same.
      */
-    fun paintPreview(request: PictureRequest<Bitmap>): Bitmap? {
+    fun paintPreview(request: PictureRequest<Bitmap>, theme: PageTheme): Bitmap? {
         if (request.ink.strokes.none { it.isShown }) return null
         val area = request.picture.area
         val widthMm = area.right - area.left
@@ -136,8 +138,9 @@ class InkPainter {
             if (!stroke.isShown) continue
             when (stroke.stroke.tool) {
                 // Its tip is not round, which shows even at this size.
-                StrokeTool.HIGHLIGHTER -> inkRenderer.draw(canvas, stroke.shape.ink, toPixels)
-                StrokeTool.PEN -> pathRenderer.draw(canvas, stroke.stroke)
+                StrokeTool.HIGHLIGHTER ->
+                    inkRenderer.draw(canvas, stroke.shape.ink(theme), toPixels)
+                StrokeTool.PEN -> pathRenderer.draw(canvas, stroke.stroke, theme)
             }
         }
         bitmap.prepareToDraw()
