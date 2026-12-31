@@ -402,6 +402,9 @@ class NotebookViewModel(
     /**
      * Adds the image at [uri] in the middle of a page, over the others, and selects it. Does
      * nothing while another one is being imported.
+     *
+     * Android can close this screen while the picker is over it. That removes the page if it was an
+     * empty last one: the image then goes on a new page at the end.
      */
     fun importImage(uri: String, pageId: UUID) {
         if (imageImport?.isActive == true) return
@@ -409,11 +412,12 @@ class NotebookViewModel(
         _uiState.update { it.copy(isImportingImage = true) }
         imageImport = viewModelScope.launch {
             try {
+                val target = pageId.takeIf { hasPage(it) }
                 imageImporter.import(uri) { image ->
                     // Once started, it goes to its end, even if the notebook is left.
                     withContext(Dispatchers.Main.immediate) {
                         withContext(NonCancellable) {
-                            imagePlacement.withLock { placeImage(image, pageId) }
+                            imagePlacement.withLock { placeImage(image, target) }
                         }
                     }
                 }
@@ -429,7 +433,14 @@ class NotebookViewModel(
         }
     }
 
-    private suspend fun placeImage(image: ImportedImage, pageId: UUID) {
+    private suspend fun hasPage(pageId: UUID): Boolean {
+        openNotebooks.awaitCleanup(notebookId)
+        return repository.pages(notebookId).first().any { it.id == pageId }
+    }
+
+    /** On a new page at the end if [target] is null. */
+    private suspend fun placeImage(image: ImportedImage, target: UUID?) {
+        val pageId = target ?: newPageForImage()
         val page =
             repository.pages(notebookId).first().find { it.id == pageId }
                 ?: throw PageActionException(PageActionException.Reason.PAGE_MISSING)
@@ -443,6 +454,11 @@ class NotebookViewModel(
         }
         session.revealPage(pageId)
         session.images.select(page, added.id)
+    }
+
+    private suspend fun newPageForImage(): UUID {
+        val edit = session.history.perform { repository.appendPage(notebookId) }
+        return checkNotNull(edit).pageId
     }
 
     /** Another one can start at once, even if this one takes a while to stop. */

@@ -189,6 +189,34 @@ class NotebookImagesTest {
     }
 
     @Test
+    fun `an empty last page removed while the picker was open is replaced`() {
+        val lastPage = pages[8].id
+        // Android closed the screen, then opened it again.
+        val first = open()
+        assertEquals(9, first.uiState.value.pageCount)
+        screen.clear()
+        assertEquals(1, livePages())
+        viewModel.importImage("uri", lastPage)
+
+        assertNull(state.pageError)
+        assertEquals(2, livePages())
+        val newPage = storage.allPages.value.last { it.deletedAt == null }
+        assertEquals(1, strokes.images.getValue(newPage.id).size)
+        assertEquals(2, state.currentPage)
+        viewModel.undo()
+        viewModel.undo()
+        assertEquals("the image, then its page", 1, livePages())
+    }
+
+    @Test
+    fun `a failed import makes no page`() {
+        importer.failure = ImageImportException(ImageImportException.Reason.DAMAGED)
+        viewModel.importImage("uri", UUID.randomUUID())
+        assertEquals(PageError.IMAGE_DAMAGED, state.pageError)
+        assertEquals(9, livePages())
+    }
+
+    @Test
     fun `a read-only page gets no image`() {
         strokes.readOnlyPages[page.id] = ReadOnlyReason.UNREADABLE
         assertNull(viewModel.pageForImage())
