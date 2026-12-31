@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.IntSize
 import com.anvret.androidnotes.R
 
 /**
- * What can be done with the selected strokes, next to them. To place over the canvas, in the same
- * area. [placement] moves it without recomposition.
+ * What can be done with the selected strokes and images, next to them. To place over the canvas, in
+ * the same area. [placement] moves it without recomposition.
  */
 @Composable
 internal fun SelectionBar(
@@ -42,13 +42,21 @@ internal fun SelectionBar(
     viewModel: NotebookViewModel,
 ) {
     val isShown by remember(uiState) { derivedStateOf { uiState.value.hasSelection } }
+    val canRecolor by remember(uiState) { derivedStateOf { uiState.value.canRecolorSelection } }
     if (!isShown) return
     DisposableEffect(placement) { onDispose { placement.remove() } }
     var isChoosingColor by rememberSaveable { mutableStateOf(false) }
     FloatingPanel(MaterialTheme.shapes.large, Modifier.placedBy(placement)) {
         Row(Modifier.padding(dimensionResource(R.dimen.spacing_6))) {
             BarButton(R.drawable.ic_copy, R.string.selection_copy, viewModel::copySelection)
-            BarButton(R.drawable.ic_palette, R.string.selection_color, { isChoosingColor = true })
+            // Images have no color.
+            if (canRecolor) {
+                BarButton(
+                    icon = R.drawable.ic_palette,
+                    label = R.string.selection_color,
+                    onClick = { isChoosingColor = true },
+                )
+            }
             BarButton(
                 icon = R.drawable.ic_trash,
                 label = R.string.selection_delete,

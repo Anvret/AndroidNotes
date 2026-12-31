@@ -1,7 +1,9 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Similarity
+import kotlin.math.roundToInt
 
 /** The longest side of the points cannot be made shorter than this, in micrometers. */
 private const val MIN_SIDE = 2_000.0
@@ -11,18 +13,20 @@ private const val SEARCH_STEPS = 20
 
 /**
  * A resize that leaves the widths of the strokes as they are: only their points are scaled, so the
- * ink is not. The opposite corner of the ink stays in place all the same. All is in micrometers.
- * Nothing allocates, except the creation. Main thread only.
+ * ink is not. The opposite corner of the ink stays in place all the same. The images have no width
+ * to keep: all of them is scaled. All is in micrometers. Nothing allocates, except the creation.
+ * Main thread only.
  */
 internal class FixedWidths(
     strokes: List<PageStroke>,
+    images: List<PageImage>,
     page: PageSize,
     private val limits: PageLimits,
 ) {
     private val pageWidth = (page.widthMm * MICROMETERS_PER_MM).toDouble()
     private val pageHeight = (page.heightMm * MICROMETERS_PER_MM).toDouble()
 
-    // By stroke: around its points, and half of its width.
+    // By stroke: around its points, and half of its width. Then by image, without a width.
     private val lefts: IntArray
     private val tops: IntArray
     private val rights: IntArray
@@ -51,17 +55,28 @@ internal class FixedWidths(
     init {
         val inked = strokes.map { it.stroke }.filter { it.points.size > 0 }
         val points = inked.map { it.points }
-        lefts = IntArray(points.size) { i -> points[i].run { (0 until size).minOf { x(it) } } }
-        tops = IntArray(points.size) { i -> points[i].run { (0 until size).minOf { y(it) } } }
-        rights = IntArray(points.size) { i -> points[i].run { (0 until size).maxOf { x(it) } } }
-        bottoms = IntArray(points.size) { i -> points[i].run { (0 until size).maxOf { y(it) } } }
-        margins = DoubleArray(inked.size) { inked[it].width / 2.0 }
+        val boxes = images.map { it.visibleBounds() }
+        lefts =
+            IntArray(points.size) { i -> points[i].run { (0 until size).minOf { x(it) } } } +
+                boxes.map { it.left.toMicrometers() }
+        tops =
+            IntArray(points.size) { i -> points[i].run { (0 until size).minOf { y(it) } } } +
+                boxes.map { it.top.toMicrometers() }
+        rights =
+            IntArray(points.size) { i -> points[i].run { (0 until size).maxOf { x(it) } } } +
+                boxes.map { it.right.toMicrometers() }
+        bottoms =
+            IntArray(points.size) { i -> points[i].run { (0 until size).maxOf { y(it) } } } +
+                boxes.map { it.bottom.toMicrometers() }
+        margins = DoubleArray(lefts.size) { if (it < inked.size) inked[it].width / 2.0 else 0.0 }
         show(Similarity())
         firstLeft = left
         firstTop = top
         firstRight = right
         firstBottom = bottom
     }
+
+    private fun Float.toMicrometers() = (this * MICROMETERS_PER_MM).roundToInt()
 
     /** Computes the place of the ink after a [change] without a turn. */
     fun show(change: Similarity) {
@@ -102,7 +117,7 @@ internal class FixedWidths(
         var scale = if (square == 0.0) 1.0 else 1 + (dx * diagonalX + dy * diagonalY) / square
         val longest = maxOf(pointsRight - pointsLeft, pointsBottom - pointsTop)
         val min = if (longest <= MIN_SIDE) 1.0 else MIN_SIDE / longest
-        scale = scale.coerceAtLeast(min)
+        scale = scale.coerceIn(maxOf(min, limits.minImageScale), limits.maxImageScale)
         set(change, scale, corner)
         // Making them smaller hides none of them.
         if (scale <= 1 || fits(change, corner)) return

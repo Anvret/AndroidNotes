@@ -1,26 +1,37 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.AssetHash
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Similarity
 import com.anvret.androidnotes.model.Stroke
+import java.util.UUID
 
 /**
- * What was copied, ready to be pasted any number of times on any page of the notebook. The strokes
- * are immutable: whatever happens to the first ones changes nothing here.
+ * The strokes and images that were copied, ready to be pasted any number of times on any page of
+ * the notebook. They are immutable: whatever happens to the first ones changes nothing here.
  */
 class CopiedStrokes
 internal constructor(
     /** In drawing order. */
     private val strokes: List<Stroke>,
-    /** Around their ink that shows on their page, in millimeters. */
+    /** In drawing order too. */
+    private val images: List<PageImage>,
+    /** Around what shows of them on their page, in millimeters. */
     private val box: MmBox,
 ) {
+    /** What a page must be registered as a user of before it gets the [images] (ADR 0004). */
+    val assets: Set<AssetHash> = images.mapTo(LinkedHashSet()) { it.assetHash }
+
+    /** Ready for [NotebookInk.add]. */
+    internal class Placed(val strokes: List<Stroke>, val images: List<PageImage>)
+
     /**
-     * The ink to add to a page of this [size], with its middle at ([xMm], [yMm]) or as near as it
-     * can be: the copy is entirely on the page. It is made smaller only if it is larger than the
-     * page, which is then of another format.
+     * What to add to a page of this [size], with its middle at ([xMm], [yMm]) or as near as it can
+     * be: the copy is entirely on the page. It is made smaller only if it is larger than the page,
+     * which is then of another format.
      */
-    internal fun placedOn(size: PageSize, xMm: Float, yMm: Float): List<Stroke> {
+    internal fun placedOn(size: PageSize, xMm: Float, yMm: Float): Placed {
         val width = box.right - box.left
         val height = box.bottom - box.top
         val scale = minOf(1f, size.widthMm / width, size.heightMm / height)
@@ -36,7 +47,10 @@ internal constructor(
             ((left - box.left) * MICROMETERS_PER_MM).toDouble(),
             ((top - box.top) * MICROMETERS_PER_MM).toDouble(),
         )
-        return strokes.map { it.changedBy(change) }
+        return Placed(
+            strokes.map { it.changedBy(change) },
+            images.map { it.changedBy(change).copy(id = UUID.randomUUID()) },
+        )
     }
 
     private fun placed(middle: Float, length: Float, room: Float) =

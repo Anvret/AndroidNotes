@@ -33,7 +33,7 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when the ruler appears or disappears. Set by the view while it is on screen. */
     var onRulerChanged: (() -> Unit)? = null
 
-    /** The strokes chosen with the lasso. */
+    /** The strokes and images chosen with the lasso. */
     val selection = InkSelection(ink)
 
     /** The image chosen with a finger. Never together with [selection]. */

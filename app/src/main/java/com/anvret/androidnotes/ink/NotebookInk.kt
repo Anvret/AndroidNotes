@@ -405,35 +405,21 @@ class NotebookInk(
     // Actions on several strokes
 
     /**
-     * Replaces [strokes] of a page by changed copies, in one edit. The copies are new strokes (ADR
-     * 0001), at the same place in the stacking order.
-     *
-     * @param change gives the ink of a copy. Its ID, its dates and its order are set here.
-     * @return the copies, in the order of [strokes], or null if nothing was done: the page is not
-     *   loaded or cannot be written on, or one of the strokes is gone
-     */
-    fun replace(
-        pageId: UUID,
-        strokes: List<PageStroke>,
-        change: (Stroke) -> Stroke,
-    ): List<PageStroke>? {
-        val current = editable(pageId, strokes) ?: return null
-        val time = now()
-        val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
-        val copies = current.map { change(it).asNew(device, it.orderKey, time) }
-        return saveChange(pageId, added = copies, deleted = current, time)
-    }
-
-    /**
      * Adds new strokes with the ink of [strokes], in one edit, above all those of the page. They
-     * keep their order.
+     * keep their order. The same for [images], among those of the page.
      *
+     * @param images new ones, which keep their IDs: their dates and their order are set here. The
+     *   page must be registered as a user of their assets before (ADR 0004).
      * @return the new strokes, in the order of [strokes], or null if nothing was done: the page is
      *   not loaded or cannot be written on
      */
-    fun add(pageId: UUID, strokes: List<Stroke>): List<PageStroke>? {
+    fun add(
+        pageId: UUID,
+        strokes: List<Stroke>,
+        images: List<PageImage> = emptyList(),
+    ): List<PageStroke>? {
         val ink = pageInk(pageId) ?: return null
-        if (ink.readOnly != null || strokes.isEmpty()) return null
+        if (ink.readOnly != null || (strokes.isEmpty() && images.isEmpty())) return null
         val time = now()
         val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
         var orderKey = ink.nextOrderKey()
@@ -442,7 +428,20 @@ class NotebookInk(
                 orderKey = FractionalIndex.between(orderKey, null)
             }
         }
-        return saveChange(pageId, added = added, deleted = emptyList(), time)
+        var imageKey = ink.nextImageKey()
+        val addedImages = images.map { image ->
+            val new =
+                image.copy(
+                    deviceId = device,
+                    createdAt = time,
+                    updatedAt = time,
+                    deletedAt = null,
+                    orderKey = imageKey,
+                )
+            imageKey = FractionalIndex.between(imageKey, null)
+            ImageChange(before = new.copy(deletedAt = time), after = new)
+        }
+        return saveChange(pageId, added = added, deleted = emptyList(), time, addedImages)
     }
 
     private fun Stroke.asNew(deviceId: UUID, orderKey: FractionalIndex, time: Long) =
@@ -455,21 +454,31 @@ class NotebookInk(
             deletedAt = null,
         )
 
-    /** Deletes [strokes] of a page, in one edit. Returns false like [replace] returns null. */
-    fun delete(pageId: UUID, strokes: List<PageStroke>): Boolean {
-        val current = editable(pageId, strokes) ?: return false
-        saveChange(pageId, added = emptyList(), deleted = current, now())
-        return true
+    /**
+     * Deletes [strokes] and [images] of a page, in one edit. Returns false like [changeTogether]
+     * returns null.
+     */
+    fun delete(
+        pageId: UUID,
+        strokes: List<PageStroke>,
+        images: List<PageImage> = emptyList(),
+    ): Boolean {
+        val time = now()
+        val deleted = images.map { it.copy(deletedAt = time) }
+        return changeTogether(pageId, strokes, deleted, change = null) != null
     }
 
     /**
      * Changes strokes and images of a page together: one edit, one journal record. One of the lists
-     * can be empty.
+     * can be empty. The strokes are replaced by changed copies, which are new strokes (ADR 0001) at
+     * the same place in the stacking order.
      *
      * @param images the new state of each image, as for [changeImage]: a tombstone deletes it
-     * @param change as for [replace], or null to delete the strokes
-     * @return the copies of [strokes], none if they are deleted, or null if nothing was done: as
-     *   for [replace], or one of the images is gone
+     * @param change gives the ink of a copy, or null to delete the strokes. The ID, the dates and
+     *   the order of the copy are set here.
+     * @return the copies, in the order of [strokes], none if they are deleted, or null if nothing
+     *   was done: the page is not loaded or cannot be written on, or one of the strokes or images
+     *   is gone
      */
     fun changeTogether(
         pageId: UUID,
