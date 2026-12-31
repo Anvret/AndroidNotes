@@ -10,8 +10,13 @@ package com.anvret.androidnotes.ink
 class Viewport {
     /** Pixels per millimeter of paper at 100% zoom, where a page has its real size. */
     private var realScale = 1.0
-    private var widthPx = 0
-    private var heightPx = 0
+
+    /** The size of the screen. */
+    var widthPx = 0
+        private set
+
+    var heightPx = 0
+        private set
 
     /** The distance from the middle of the screen to the axis of the pages. */
     private var centerXMm = 0.0

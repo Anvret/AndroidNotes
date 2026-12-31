@@ -35,6 +35,18 @@ class StrokeShape(val stroke: Stroke) {
     /** Contains all the ink of the stroke, maybe a bit more. */
     val bounds: MmBox = boundsOf(stroke)
 
+    /** Around the points and the width of the stroke, without the margin of [bounds]. */
+    val inkBounds: MmBox
+        get() {
+            val margin = BOUNDS_MARGIN_MM + stroke.width / MICROMETERS_PER_MM / 2
+            return MmBox(
+                bounds.left + margin,
+                bounds.top + margin,
+                bounds.right - margin,
+                bounds.bottom - margin,
+            )
+        }
+
     /**
      * The outline computed by ink. The first thread that asks for it computes it, off the main
      * thread as far as possible.

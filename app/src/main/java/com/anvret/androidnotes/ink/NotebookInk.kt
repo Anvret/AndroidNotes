@@ -8,6 +8,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
@@ -100,6 +101,11 @@ class NotebookInk(
 
     /** The ink of a page, or null if it is not loaded. */
     fun pageInk(pageId: UUID): PageInk? = loadedPages[pageId]?.ink
+
+    /** Waits until a page is read, if it is being read. */
+    suspend fun awaitRead(pageId: UUID) {
+        loadedPages[pageId]?.loading?.join()
+    }
 
     private fun notifyChanged() {
         onStrokesChanged?.invoke()
@@ -411,21 +417,40 @@ class NotebookInk(
         val current = editable(pageId, strokes) ?: return null
         val time = now()
         val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
-        val copies = current.map { stroke ->
-            change(stroke)
-                .copy(
-                    id = UUID.randomUUID(),
-                    deviceId = device,
-                    orderKey = stroke.orderKey,
-                    createdAt = time,
-                    updatedAt = time,
-                    deletedAt = null,
-                )
-        }
-        saveChange(pageId, added = copies, deleted = current, time)
-        val byId = checkNotNull(pageInk(pageId)).strokes.associateBy { it.stroke.id }
-        return copies.map { byId.getValue(it.id) }
+        val copies = current.map { change(it).asNew(device, it.orderKey, time) }
+        return saveChange(pageId, added = copies, deleted = current, time)
     }
+
+    /**
+     * Adds new strokes with the ink of [strokes], in one edit, above all those of the page. They
+     * keep their order.
+     *
+     * @return the new strokes, in the order of [strokes], or null if nothing was done: the page is
+     *   not loaded or cannot be written on
+     */
+    fun add(pageId: UUID, strokes: List<Stroke>): List<PageStroke>? {
+        val ink = pageInk(pageId) ?: return null
+        if (ink.readOnly != null || strokes.isEmpty()) return null
+        val time = now()
+        val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
+        var orderKey = ink.nextOrderKey()
+        val added = strokes.map { stroke ->
+            stroke.asNew(device, orderKey, time).also {
+                orderKey = FractionalIndex.between(orderKey, null)
+            }
+        }
+        return saveChange(pageId, added = added, deleted = emptyList(), time)
+    }
+
+    private fun Stroke.asNew(deviceId: UUID, orderKey: FractionalIndex, time: Long) =
+        copy(
+            id = UUID.randomUUID(),
+            deviceId = deviceId,
+            orderKey = orderKey,
+            createdAt = time,
+            updatedAt = time,
+            deletedAt = null,
+        )
 
     /** Deletes [strokes] of a page, in one edit. Returns false like [replace] returns null. */
     fun delete(pageId: UUID, strokes: List<PageStroke>): Boolean {
@@ -438,17 +463,24 @@ class NotebookInk(
     private fun editable(pageId: UUID, strokes: List<PageStroke>): List<Stroke>? {
         val ink = pageInk(pageId) ?: return null
         if (ink.readOnly != null || strokes.isEmpty()) return null
-        val byId = ink.strokes.associateBy { it.stroke.id }
-        val current = strokes.mapNotNull { byId[it.stroke.id]?.stroke }
-        return current.takeIf { it.size == strokes.size && it.all { s -> s.deletedAt == null } }
+        val current = ink.find(strokes.map { it.stroke.id })?.map { it.stroke }
+        return current?.takeIf { it.all { stroke -> stroke.deletedAt == null } }
     }
 
-    private fun saveChange(pageId: UUID, added: List<Stroke>, deleted: List<Stroke>, time: Long) {
+    /** Returns the strokes [added], as the page now has them. */
+    private fun saveChange(
+        pageId: UUID,
+        added: List<Stroke>,
+        deleted: List<Stroke>,
+        time: Long,
+    ): List<PageStroke> {
         val page = loadedPages.getValue(pageId).page
         val changes = deleted.map { DeletionChange(it.withDeletedAt(time, time)) }
         save(page, StrokeEdit(added = added, deletionChanges = changes))
         val edit = InkEdit(page, added = added.map { it.id }, deleted = deleted.map { it.id })
         scope.launch { history.perform { edit } }
+        if (added.isEmpty()) return emptyList()
+        return checkNotNull(pageInk(pageId)?.find(added.map { it.id }))
     }
 
     // Undo and redo

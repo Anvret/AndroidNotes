@@ -1,5 +1,10 @@
 package com.anvret.androidnotes.model
 
+import kotlin.math.PI
+import kotlin.math.roundToInt
+
+private const val FULL_TURN = 2 * PI
+
 /** One stylus sample. The optional values are null when the stylus did not report them. */
 data class InputPoint(
     /** In micrometers from the left of the page. */
@@ -21,22 +26,32 @@ data class InputPoint(
  * a page can hold thousands of strokes: read them with [x], [y] and [t] in loops, since [get]
  * allocates an [InputPoint].
  *
- * The constructor copies the arrays, which must all have the same size.
+ * The public constructor copies the arrays, which must all have the same size.
  */
-class StrokePoints(
-    x: IntArray,
-    y: IntArray,
-    t: IntArray,
-    pressure: FloatArray? = null,
-    tilt: FloatArray? = null,
-    orientation: FloatArray? = null,
+class StrokePoints
+private constructor(
+    private val pressures: FloatArray?,
+    private val tilts: FloatArray?,
+    private val orientations: FloatArray?,
+    private val xs: IntArray,
+    private val ys: IntArray,
+    private val ts: IntArray,
 ) {
-    private val xs = x.copyOf()
-    private val ys = y.copyOf()
-    private val ts = t.copyOf()
-    private val pressures = pressure?.copyOf()
-    private val tilts = tilt?.copyOf()
-    private val orientations = orientation?.copyOf()
+    constructor(
+        x: IntArray,
+        y: IntArray,
+        t: IntArray,
+        pressure: FloatArray? = null,
+        tilt: FloatArray? = null,
+        orientation: FloatArray? = null,
+    ) : this(
+        pressures = pressure?.copyOf(),
+        tilts = tilt?.copyOf(),
+        orientations = orientation?.copyOf(),
+        xs = x.copyOf(),
+        ys = y.copyOf(),
+        ts = t.copyOf(),
+    )
 
     init {
         require(
@@ -82,14 +97,31 @@ class StrokePoints(
 
     /** The same points, all moved by this distance in micrometers. */
     fun movedBy(dx: Int, dy: Int): StrokePoints =
-        StrokePoints(
-            IntArray(size) { xs[it] + dx },
-            IntArray(size) { ys[it] + dy },
-            ts,
-            pressures,
-            tilts,
-            orientations,
+        with(IntArray(size) { xs[it] + dx }, IntArray(size) { ys[it] + dy })
+
+    /** Other places for the same samples. Nothing is copied: what they share never changes. */
+    private fun with(xs: IntArray, ys: IntArray, orientations: FloatArray? = this.orientations) =
+        StrokePoints(pressures, tilts, orientations, xs, ys, ts)
+
+    /**
+     * The same points after [change], which is in micrometers. The stylus turns with them; its tilt
+     * and its pressure stay the same.
+     */
+    fun changedBy(change: Similarity): StrokePoints {
+        if (change.isMove) return movedBy(change.x.roundToInt(), change.y.roundToInt())
+        val turn = change.radians
+        return with(
+            IntArray(size) { change.mapX(xs[it].toDouble(), ys[it].toDouble()).roundToInt() },
+            IntArray(size) { change.mapY(xs[it].toDouble(), ys[it].toDouble()).roundToInt() },
+            orientations?.let { old -> FloatArray(size) { turned(old[it], turn) } },
         )
+    }
+
+    /** From 0 to 2π, 2π excluded, like the orientations of ink. */
+    private fun turned(orientation: Float, radians: Double): Float {
+        val turned = (orientation + radians).mod(FULL_TURN).toFloat()
+        return if (turned < FULL_TURN.toFloat()) turned else 0f
+    }
 
     operator fun get(index: Int): InputPoint =
         InputPoint(

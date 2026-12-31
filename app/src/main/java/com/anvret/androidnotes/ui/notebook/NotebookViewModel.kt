@@ -225,8 +225,38 @@ class NotebookViewModel(
         updateToolbar { it.copy(tool = tool) }
     }
 
-    /** Deletes the strokes selected with the lasso, if there are still some. */
+    // Strokes selected with the lasso. Nothing happens if there are none any more.
+
+    /** The color of the selected strokes, to start from when choosing another one. */
+    val selectionColor: Int?
+        get() = session.selection.color
+
     fun deleteSelection() = session.selection.delete()
+
+    fun recolorSelection(color: Int) = session.selection.recolor(color)
+
+    fun copySelection() = session.selection.copy()
+
+    /**
+     * Pastes what was copied where the page menu was opened, and selects it: the lasso is then the
+     * tool, to move it.
+     */
+    fun paste() {
+        val menu = _uiState.value.pageMenu ?: return
+        closePageMenu()
+        val pageId = menu.page.id
+        val place = session.pointOnPage(pageId, menu.xPx, menu.yPx) ?: return
+        viewModelScope.launch {
+            session.ink.awaitRead(pageId)
+            if (session.ink.pageInk(pageId)?.readOnly != null) {
+                onReadOnlyPageTouched()
+                return@launch
+            }
+            // First, because another tool drops the selection.
+            selectTool(Tool.LASSO)
+            session.selection.paste(menu.page, place.x, place.y)
+        }
+    }
 
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
@@ -306,6 +336,7 @@ class NotebookViewModel(
                 xPx = xPx,
                 yPx = yPx,
                 canDelete = pages.size > 1,
+                canPaste = session.selection.hasCopy,
             )
         _uiState.update { it.copy(pageMenu = menu) }
         inkCheck?.cancel()

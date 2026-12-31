@@ -88,6 +88,17 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         return PageLayout.NO_PAGE
     }
 
+    /** A point of the view on a page of [pages], in millimeters. Null if the page is not there. */
+    fun pointOnPage(id: UUID, xPx: Float, yPx: Float): MmPoint? {
+        val index = pages.indexOfFirst { it.id == id }
+        if (index < 0) return null
+        val scale = viewport.pixelsPerMm.toFloat()
+        return MmPoint(
+            (xPx - viewport.pageLeftPx(index)) / scale,
+            (yPx - viewport.pageTopPx(index)) / scale,
+        )
+    }
+
     /** Scrolls to a page, now or when it arrives: the list follows a page action a bit later. */
     fun showPage(id: UUID) = show(PageToShow(id, Long.MIN_VALUE, evenOnScreen = true))
 

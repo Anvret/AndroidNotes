@@ -5,9 +5,11 @@ import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.model.Similarity
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -84,6 +86,38 @@ class InkPainterTest {
         val preview = checkNotNull(InkPainter().paintPreview(Picture<Bitmap>(area).request(ink)))
         assertEquals(60, preview.width)
         assertEquals(Color.RED, preview.getPixel(30, 15))
+    }
+
+    @Test
+    fun strokesAreDrawnAsTheyAreTurned() {
+        // From below to the right: a quarter turn around (20, 20) makes it horizontal.
+        val pen = testStroke(20 to 20, 20 to 40, color = Color.RED, widthMm = 4)
+        val change = Similarity().apply { setTurn(-90.0, 20.0, 20.0) }
+
+        val bitmap = checkNotNull(live(change, keepsWidths = false, pen))
+
+        assertEquals(Color.RED, bitmap.getPixel(350, 200))
+        assertEquals(Color.TRANSPARENT, bitmap.getPixel(200, 350))
+    }
+
+    @Test
+    fun aResizeCanKeepTheWidths() {
+        for (tool in StrokeTool.entries) {
+            val stroke = testStroke(10 to 10, 20 to 10, color = Color.RED, widthMm = 4, tool = tool)
+            // From 10 to 50, on the line at 10 mm.
+            val change = Similarity().apply { setScale(4.0, 10.0, 10.0) }
+
+            val bitmap = checkNotNull(live(change, keepsWidths = true, stroke))
+
+            assertNotEquals("$tool", Color.TRANSPARENT, bitmap.getPixel(400, 100))
+            assertEquals("$tool", Color.TRANSPARENT, bitmap.getPixel(400, 150))
+        }
+    }
+
+    private fun live(change: Similarity, keepsWidths: Boolean, stroke: Stroke): Bitmap? {
+        val area = MmBox(0f, 0f, 51.2f, 51.2f)
+        val request = LiveRequest(pageInk(stroke), change, keepsWidths, area)
+        return InkPainter().paintLive(request, pixelsPerMm = 10f)
     }
 
     @Test
