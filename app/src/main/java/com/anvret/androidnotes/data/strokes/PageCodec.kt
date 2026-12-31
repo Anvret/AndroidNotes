@@ -72,7 +72,11 @@ internal fun decodePageFile(bytes: ByteArray, pageId: UUID): PageContent = decod
 internal fun readPageFile(bytes: ByteArray, pageId: UUID): PageStrokes =
     try {
         val content = decodePageFile(bytes, pageId)
-        PageStrokes(content.strokes, images = content.images)
+        // An old file can have them in the order they were written.
+        PageStrokes(
+            content.strokes.sortedWith(Stroke.DRAWING_ORDER),
+            images = content.images.sortedWith(PageImage.DRAWING_ORDER),
+        )
     } catch (e: PageReadOnlyException) {
         PageStrokes(emptyList(), e.reason)
     }
