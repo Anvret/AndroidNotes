@@ -39,6 +39,7 @@ import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.StylusButtonMode
 import com.anvret.androidnotes.model.ThemeMode
 import com.anvret.androidnotes.ui.ChoiceMenu
@@ -82,6 +83,7 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                     onOrientation = viewModel::setDefaultOrientation,
                     onBackground = viewModel::setDefaultBackground,
                 )
+                ExportSettings(settings, viewModel::setPdfStrokeStyle)
             }
         }
     }
@@ -211,6 +213,20 @@ private fun NewNotebookSettings(
 }
 
 @Composable
+private fun ExportSettings(settings: AppSettings, onStrokeStyle: (PdfStrokeStyle) -> Unit) {
+    Section(R.string.settings_export) {
+        SettingRow(R.string.settings_pdf_strokes) {
+            ChoiceMenu(
+                options = PdfStrokeStyle.entries,
+                selected = settings.pdfStrokeStyle,
+                label = { stringResource(it.label) },
+                onSelect = onStrokeStyle,
+            )
+        }
+    }
+}
+
+@Composable
 private fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
     Text(
         text = stringResource(title),
@@ -290,6 +306,14 @@ private val StylusButtonMode.label: Int
             StylusButtonMode.PRESS -> R.string.stylus_button_press
         }
 
+@get:StringRes
+private val PdfStrokeStyle.label: Int
+    get() =
+        when (this) {
+            PdfStrokeStyle.OUTLINE -> R.string.pdf_strokes_outline
+            PdfStrokeStyle.LINE -> R.string.pdf_strokes_line
+        }
+
 @PreviewLightDark
 @Composable
 private fun SettingsPreview() {
@@ -300,6 +324,7 @@ private fun SettingsPreview() {
             ToolbarSettings(settings, onFavoriteCount = {}, onShowRulerButton = {})
             StylusSettings(settings, onButtonMode = {}, onScribbleToErase = {})
             NewNotebookSettings(settings, onFormat = {}, onOrientation = {}, onBackground = {})
+            ExportSettings(settings, onStrokeStyle = {})
         }
     }
 }

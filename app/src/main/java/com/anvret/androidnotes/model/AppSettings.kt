@@ -12,6 +12,7 @@ data class AppSettings(
     val defaultFormat: PageFormat = PageFormat.A4,
     val defaultOrientation: PageOrientation = PageOrientation.PORTRAIT,
     val defaultBackground: PageBackground = PageBackground.BLANK,
+    val pdfStrokeStyle: PdfStrokeStyle = PdfStrokeStyle.OUTLINE,
 ) {
     companion object {
         /** The allowed values of [favoriteCount]. */
@@ -24,6 +25,14 @@ enum class ThemeMode {
     LIGHT,
     DARK,
     SYSTEM,
+}
+
+/** How strokes are written in an exported PDF. Stored by [name], so an entry is never renamed. */
+enum class PdfStrokeStyle {
+    /** The filled outline, exactly as on screen. */
+    OUTLINE,
+    /** A line through the points, with a constant width. */
+    LINE,
 }
 
 /** How the stylus buttons work. Stored by [name], so an entry is never renamed. */
