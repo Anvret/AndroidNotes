@@ -177,6 +177,19 @@ class FileAssetRepositoryTest {
         }
 
     @Test
+    fun `the source of a page is kept even without its row`() = runTest {
+        val repository = repository()
+        repository.import(open("abc")) { dao.sourceHashes += it.value }
+
+        repository.deleteUnused()
+        assertStored(ABC)
+
+        dao.sourceHashes.clear()
+        repository.deleteUnused()
+        assertStored()
+    }
+
+    @Test
     fun `a purge during an import keeps its files, whatever the step`() = runTest {
         val repository = repository()
         val beforeRow = CompletableDeferred<Unit>()

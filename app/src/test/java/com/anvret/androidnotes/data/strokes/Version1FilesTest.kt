@@ -5,6 +5,7 @@ import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.proto.PageFile
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
+import java.nio.ByteBuffer
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -49,8 +50,7 @@ class Version1FilesTest {
             repository.compact(PAGE)
             runCurrent()
             assertEquals(sample.name, expected, repository().load(PAGE))
-            val payload = pageFile.readBytes().let { it.copyOf(it.size - 4) }
-            assertEquals(2, PageFile.ADAPTER.decode(payload).schema_version)
+            assertEquals(2, schemaVersion())
         }
 
     @Test
@@ -77,7 +77,67 @@ class Version1FilesTest {
         assertEquals(sample.name, expected, repository().load(PAGE))
     }
 
+    @Test
+    fun `a crash at any step of the first compaction loses nothing`() = forEachSample { sample ->
+        // Write the version 2 page file, rename it, delete the version 1 journal.
+        val oldFiles = directory.listFiles()!!.associateWith { it.readBytes() }
+        for (crashAt in 0..2) {
+            for (writtenPart in listOf(0.0, 0.5, 1.0)) {
+                directory.listFiles()!!.forEach { it.delete() }
+                oldFiles.forEach { (file, bytes) -> file.writeBytes(bytes) }
+                val files = FailingFileLayer { if (it >= crashAt) writtenPart else null }
+
+                repository(files).compact(PAGE)
+                runCurrent()
+
+                val step = "${sample.name}, crash at $crashAt"
+                if (crashAt == 2 && sample.journal.isNotEmpty()) {
+                    // The state between the two versions: both files, one of each.
+                    assertEquals(step, 2, schemaVersion())
+                    assertArrayEquals(step, oldFiles[journalFile], journalFile.readBytes())
+                }
+                assertEquals(step, PageStrokes(sample.strokes), repository().load(PAGE))
+
+                val restarted = repository()
+                restarted.save(PAGE, StrokeEdit(added = listOf(added), images = listOf(image(0))))
+                restarted.compact(PAGE)
+                runCurrent()
+                assertFalse(step, journalFile.exists())
+                val strokes = (sample.strokes + added).sortedWith(Stroke.DRAWING_ORDER)
+                val expected = PageStrokes(strokes, images = listOf(image(0)))
+                assertEquals(step, expected, repository().load(PAGE))
+            }
+        }
+    }
+
+    @Test
+    fun `an old journal damaged in the middle keeps its first edits and a copy`() = runTest {
+        val damaged = checkNotNull(resource("journal-only.journal"))
+        // The first record adds the first stroke. The second one gets a wrong byte.
+        val firstLength = 8 + ByteBuffer.wrap(damaged).getInt()
+        damaged[firstLength + 20]++
+        directory.mkdirs()
+        journalFile.writeBytes(damaged)
+        val first = VERSION_1_SAMPLES.single { it.name == "journal-only" }.journal.first().added
+
+        assertEquals(PageStrokes(first), repository().load(PAGE))
+        assertArrayEquals(damaged, journalFile.readBytes())
+        val repository = repository()
+        repository.save(PAGE, StrokeEdit(added = listOf(added)))
+        repository.compact(PAGE)
+        runCurrent()
+
+        val expected = (first + added).sortedWith(Stroke.DRAWING_ORDER)
+        assertEquals(PageStrokes(expected), repository().load(PAGE))
+        assertArrayEquals(damaged, File("${journalFile.path}.corrupt").readBytes())
+    }
+
     private val added = stroke(50)
+
+    private fun schemaVersion(): Int {
+        val payload = pageFile.readBytes().let { it.copyOf(it.size - 4) }
+        return PageFile.ADAPTER.decode(payload).schema_version
+    }
 
     private fun forEachSample(block: suspend TestScope.(Version1Sample) -> Unit) = runTest {
         for (sample in VERSION_1_SAMPLES) {
@@ -94,10 +154,11 @@ class Version1FilesTest {
     private fun resource(name: String): ByteArray? =
         javaClass.getResourceAsStream("/page-v1/$name")?.use { it.readBytes() }
 
-    private fun TestScope.repository() =
+    private fun TestScope.repository(files: FileLayer = DiskFileLayer) =
         JournalStrokeRepository(
             folder.root,
             StandardTestDispatcher(testScheduler),
-            scope = backgroundScope,
+            files,
+            backgroundScope,
         )
 }

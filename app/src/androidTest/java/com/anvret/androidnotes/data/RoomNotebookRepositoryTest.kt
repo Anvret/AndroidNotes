@@ -308,6 +308,23 @@ class RoomNotebookRepositoryTest {
     }
 
     @Test
+    fun aSourceIsUsedEvenWithoutItsPageAssetRow() = runTest {
+        val first = dao.allPages(create("Maths").id).single()
+        val hash = "d".repeat(64)
+        val page =
+            first.copy(
+                id = UUID.randomUUID(),
+                sourceHash = hash,
+                sourceKind = PageSourceKind.IMAGE,
+                deletedAt = 2_000,
+            )
+
+        dao.insertPage(page, emptyList())
+
+        assertTrue(database.assetDao().isUsed(hash))
+    }
+
+    @Test
     fun anAssetIsRegisteredOnceAndOnlyForAPageThatExists() = runTest {
         val page = dao.allPages(create("Maths").id).single()
         val assets = database.assetDao()
