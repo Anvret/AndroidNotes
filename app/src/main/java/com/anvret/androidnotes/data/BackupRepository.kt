@@ -53,9 +53,9 @@ interface BackupRepository {
     suspend fun backUp(isAutomatic: Boolean): BackupReport
 
     /**
-     * Whether something changed since the last backup, made by hand or not, or if there is none in
-     * the folder of now. It only looks at the dates of the rows and of the files. It never misses a
-     * change, but can report one after a mere compaction.
+     * Whether something changed since the last backup, made by hand or not, or if that one is not
+     * in the folder any more. It only looks at the dates of the rows and of the files. It never
+     * misses a change, but can report one after a mere compaction.
      */
     suspend fun hasChangedSinceLastBackup(): Boolean
 
@@ -76,6 +76,10 @@ data class BackupStatus(
     val folderName: String? = null,
     /** The folder was removed, or Android does not give access to it any more. */
     val isFolderMissing: Boolean = false,
+    /**
+     * The one that the app remembers if it is still in the folder, else the newest one found there:
+     * the app may have been reinstalled, or the file deleted.
+     */
     val lastBackup: LastBackup? = null,
     /** A restore that was cancelled, that failed, or during which the app was killed. */
     val interruptedRestore: InterruptedRestore? = null,

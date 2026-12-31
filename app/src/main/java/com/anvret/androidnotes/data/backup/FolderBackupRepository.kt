@@ -61,22 +61,34 @@ internal class FolderBackupRepository(
 
     override val status: Flow<BackupStatus> =
         combine(store.memory, folderChecks) { memory, _ ->
-                val folderName =
+                val folder =
                     memory.folderUri?.let { uri ->
                         try {
-                            storage.folder(uri).name
+                            storage.folder(uri)
                         } catch (_: IOException) {
                             null
                         }
                     }
                 BackupStatus(
-                    folderName ?: memory.folderName,
-                    isFolderMissing = memory.folderUri != null && folderName == null,
-                    memory.lastBackup,
+                    folder?.name ?: memory.folderName,
+                    isFolderMissing = memory.folderUri != null && folder == null,
+                    if (folder == null) memory.lastBackup else lastBackup(folder, memory),
                     memory.interruptedRestore,
                 )
             }
             .flowOn(dispatcher)
+
+    private fun lastBackup(folder: BackupFolder, memory: BackupMemory): LastBackup? =
+        try {
+            val files = folder.list()
+            memory.lastBackup?.takeIf { last -> files.any { it.name == last.fileName } }
+                ?: savedBackups(files).firstOrNull()?.let {
+                    LastBackup(it.createdAt, it.fileName, it.isAutomatic)
+                }
+        } catch (_: IOException) {
+            // It cannot be checked now.
+            memory.lastBackup
+        }
 
     override suspend fun chooseFolder(uri: String) =
         withContext(dispatcher) {
@@ -221,12 +233,25 @@ internal class FolderBackupRepository(
         }
 
     override suspend fun hasChangedSinceLastBackup(): Boolean =
-        store.memory.first().lastState.let { it == null || it != creator.currentState() }
+        withContext(dispatcher) {
+            val memory = store.memory.first()
+            val lastState = memory.lastState ?: return@withContext true
+            val isThere =
+                try {
+                    folder().list().any { it.name == memory.lastBackup?.fileName }
+                } catch (_: IOException) {
+                    // A new backup will tell what is wrong with the folder.
+                    false
+                }
+            !isThere || lastState != creator.currentState()
+        }
 
     override suspend fun backups(): List<SavedBackup> =
-        withContext(dispatcher) {
-            folder().list().mapNotNull { savedBackup(it) }.sortedByDescending { it.createdAt }
-        }
+        withContext(dispatcher) { savedBackups(folder().list()) }
+
+    /** The newest first. */
+    private fun savedBackups(files: List<BackupDocument>): List<SavedBackup> =
+        files.mapNotNull { savedBackup(it) }.sortedByDescending { it.createdAt }
 
     private suspend fun folder(): BackupFolder {
         val uri = store.memory.first().folderUri

@@ -233,6 +233,44 @@ class FolderBackupRepositoryTest {
     }
 
     @Test
+    fun `a last backup that was deleted from the folder does not count any more`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        val first = repository.status.first().lastBackup
+        device.now += 5_000
+        val second = repository.backUp(isAutomatic = false).fileName
+        assertEquals(second, repository.status.first().lastBackup?.fileName)
+        assertFalse(repository.hasChangedSinceLastBackup())
+
+        backups.files.remove(second)
+        assertEquals(first, repository.status.first().lastBackup)
+        assertTrue(repository.hasChangedSinceLastBackup())
+        backups.files.clear()
+        assertNull(repository.status.first().lastBackup)
+    }
+
+    @Test
+    fun `the backups made before a reinstall are found in their folder`() = runTest {
+        val before = device("before")
+        before.now = 40_000
+        before.backUp(backups)
+        before.now = 90_000
+        before.backUp(backups)
+        backups.files["AndroidNotes 2099.zip"] = byteArrayOf(1)
+        storage.folders["uri"] = backups
+
+        val repository = repository(TestDevice(this, File(folder.root, "after")))
+        repository.chooseFolder("uri")
+
+        assertEquals(90_000L, repository.status.first().lastBackup?.at)
+        // Nothing says that they have what is on this device now.
+        assertTrue(repository.hasChangedSinceLastBackup())
+    }
+
+    @Test
     fun `after an incomplete backup, another one is never useless`() = runTest {
         val device = device()
         val repository = repository(device)
