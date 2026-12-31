@@ -31,7 +31,8 @@ interface AssetRepository {
 
     /**
      * Says that an existing page uses an asset, before one of its images does. Nothing has to say
-     * when it no longer does: undo can bring the image back.
+     * when it no longer does: undo can bring the image back. Fails if the page or the file of the
+     * asset is missing, for example when the asset comes from a notebook purged since.
      */
     suspend fun addToPage(pageId: UUID, hash: AssetHash)
 

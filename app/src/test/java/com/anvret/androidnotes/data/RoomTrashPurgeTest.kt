@@ -33,7 +33,7 @@ class RoomTrashPurgeTest {
     private val thumbnails by lazy { File(folder.root, "thumbnails") }
     private val assets by lazy { File(folder.root, "assets") }
 
-    /** Used by a page of every notebook. */
+    /** Used by a page of every notebook, except [kept]. */
     private val sharedAsset = assetHash(50).value
 
     private val kept = UUID(0, 1)
@@ -127,22 +127,17 @@ class RoomTrashPurgeTest {
     fun `an asset goes with the last notebook that uses it, even after a failure`() = runTest {
         // Three notebooks of two files and a folder, then their assets.
         files.failure = { if (it >= 9) 0.0 else null }
-        listOf(kept, recent).forEach { dao.deletedAt[it] = 1 }
-        dao.deletedAt.remove(otherExpired)
-        File(notebooks, "$otherExpired").deleteRecursively()
-        File(thumbnails, thumbnailsOf(otherExpired)[0]).delete()
-        File(thumbnails, thumbnailsOf(otherExpired)[1]).delete()
 
         val result = runCatching { purge().emptyTrash() }
 
         assertTrue(result.exceptionOrNull() is IOException)
-        assertTrue(dao.deletedAt.isEmpty())
+        assertEquals(setOf(kept), dao.deletedAt.keys)
         assertTrue(File(assets, sharedAsset).exists())
         files.failure = { null }
 
         purge().purgeExpired()
 
-        assertEquals(emptyList<String>(), assets.list()?.toList())
+        assertOnlyLeft(kept)
     }
 
     /**
@@ -173,7 +168,10 @@ class RoomTrashPurgeTest {
         listOf("${pageOf(notebookId)}.webp", "${pageOf(notebookId)}-dark.webp")
 
     private fun assetsOf(notebookId: UUID) =
-        listOf(assetHash(notebookId.leastSignificantBits.toInt()).value, sharedAsset)
+        listOfNotNull(
+            assetHash(notebookId.leastSignificantBits.toInt()).value,
+            sharedAsset.takeIf { notebookId != kept },
+        )
 
     private fun pageOf(notebookId: UUID) = UUID(1, notebookId.leastSignificantBits)
 

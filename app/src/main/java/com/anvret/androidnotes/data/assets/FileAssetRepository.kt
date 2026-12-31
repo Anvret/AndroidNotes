@@ -80,7 +80,11 @@ internal class FileAssetRepository(
 
     override suspend fun addToPage(pageId: UUID, hash: AssetHash) =
         withContext(dispatcher) {
-            mutex.withLock { withIOExceptions { dao.insert(PageAssetEntity(pageId, hash.value)) } }
+            mutex.withLock {
+                // The purge may have deleted it since the caller got its hash.
+                if (!file(hash).isFile) throw IOException("Asset $hash is missing")
+                withIOExceptions { dao.insert(PageAssetEntity(pageId, hash.value)) }
+            }
         }
 
     override suspend fun find(hash: AssetHash): File? =
@@ -109,14 +113,15 @@ internal class FileAssetRepository(
     }
 
     /**
-     * Android replaces a damaged database by an empty one, where no asset looks used. The folders
-     * of the notebooks are still there then, without their rows: nothing is deleted.
+     * Android replaces a damaged database by an empty one, where no asset looks used. Then there is
+     * no notebook, or later the folders of the lost ones have no row: nothing is deleted. After the
+     * purge of the only notebooks, their assets wait for a purge that finds another one.
      */
     private suspend fun isDatabaseComplete(): Boolean {
         // The folders first: the row of a notebook always comes before its folder.
         val folders = files.list(notebooksDirectory).map { it.name }
         val ids = withIOExceptions { dao.notebookIds() }.map { it.toString() }
-        return ids.containsAll(folders)
+        return ids.isNotEmpty() && ids.containsAll(folders)
     }
 
     private fun write(open: () -> InputStream, temporary: File): AssetHash {

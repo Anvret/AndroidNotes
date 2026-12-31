@@ -38,7 +38,8 @@ private val ABC = AssetHash("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb41
 class FileAssetRepositoryTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private val dao = FakeAssetDao()
+    /** Without a notebook, no asset is ever deleted. */
+    private val dao = FakeAssetDao().apply { notebooks += UUID(7, 7) }
     private val files = FailingFileLayer()
     private val directory by lazy { File(folder.root, "assets") }
     private val notebooks by lazy { File(folder.root, "notebooks") }
@@ -190,6 +191,19 @@ class FileAssetRepositoryTest {
     }
 
     @Test
+    fun `a page cannot use an asset that was purged`() = runTest {
+        val repository = repository()
+        repository.import(open("abc")) { repository.addToPage(PAGE.id, it) }
+        dao.rows.clear()
+        repository.deleteUnused()
+
+        val result = runCatching { repository.addToPage(PAGE.id, ABC) }
+
+        assertTrue(result.exceptionOrNull() is IOException)
+        assertTrue(dao.rows.isEmpty())
+    }
+
+    @Test
     fun `a purge during an import keeps its files, whatever the step`() = runTest {
         val repository = repository()
         val beforeRow = CompletableDeferred<Unit>()
@@ -268,8 +282,15 @@ class FileAssetRepositoryTest {
     fun `nothing is deleted when the database lost its notebooks`() = runTest {
         val repository = repository()
         repository.import(open("abc")) {}
-        File(notebooks, "${PAGE.notebookId}").mkdirs()
 
+        // Only imported pages without ink: no notebook has a folder.
+        dao.notebooks.clear()
+        repository.deleteUnused()
+        assertStored(ABC)
+
+        // A new notebook was created since, and an old one had ink.
+        dao.notebooks += UUID(7, 7)
+        File(notebooks, "${PAGE.notebookId}").mkdirs()
         repository.deleteUnused()
         assertStored(ABC)
 

@@ -139,7 +139,8 @@ cache/thumbnails/<pageId>-dark.webp the same page in dark mode
 - **Purge of the assets** (`AssetRepository.deleteUnused`): at the end of every trash purge, so at
   each app start too. It deletes the assets that no row names, and what interrupted imports left. The
   check and the deletion hold the lock that an import takes to name its file. It deletes no asset if
-  a notebook folder has no row: Android has then replaced a damaged database by an empty one.
+  there is no notebook, or if a notebook folder has no row: Android may then have replaced a damaged
+  database by an empty one.
 - **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
   Settings section of `mvp.md`, plus the favorites, the toolbar position and `deviceId`.
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
