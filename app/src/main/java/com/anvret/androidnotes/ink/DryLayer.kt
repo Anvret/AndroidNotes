@@ -2,7 +2,6 @@ package com.anvret.androidnotes.ink
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -10,7 +9,6 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.Similarity
@@ -117,7 +115,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
     private val visibleJobs = ArrayList<Job>()
     private val aheadJobs = ArrayList<Job>()
 
-    private val renderer = CanvasStrokeRenderer.create()
+    private val renderer = DirectStrokeRenderer()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -126,7 +124,6 @@ class DryLayer(private val requestFrame: () -> Unit) {
         Paint(Paint.FILTER_BITMAP_FLAG).apply {
             alpha = MARK_ALPHA
         }
-    private val strokeToScreen = Matrix()
     private val destination = RectF()
     private val view = RectF()
 
@@ -157,7 +154,6 @@ class DryLayer(private val requestFrame: () -> Unit) {
         isZooming = pixelsPerMm != scale
         if (!isZooming) return
         scale = pixelsPerMm
-        strokeToScreen.setScale(scale, scale)
         for (scene in scenes.values) scene.pictures.changeZoom(scale)
     }
 
@@ -542,7 +538,7 @@ class DryLayer(private val requestFrame: () -> Unit) {
     ) {
         canvas.scale(pixelsPerMm, pixelsPerMm)
         directStrokes.draw(strokes, area, isLimited) {
-            renderer.draw(canvas, it.ink(theme), strokeToScreen)
+            renderer.draw(canvas, it, theme)
         }
     }
 
@@ -661,10 +657,10 @@ class DryLayer(private val requestFrame: () -> Unit) {
         oldest.remove()
     }
 
-    /** Computes the outline of a new stroke before the frame that needs it. */
+    /** Computes the shape of a new stroke before the frame that needs it. */
     fun warmUp(stroke: PageStroke) {
         val theme = theme
-        tileWorkers.execute { stroke.shape.ink(theme) }
+        tileWorkers.execute { stroke.shape.prepare(theme) }
     }
 
     /** Forgets everything drawn so far. */
