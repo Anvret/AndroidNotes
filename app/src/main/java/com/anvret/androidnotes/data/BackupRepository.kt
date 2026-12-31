@@ -1,0 +1,243 @@
+package com.anvret.androidnotes.data
+
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * The backups of all the notebooks, trash included, in a folder that the user chose, and their
+ * restoration (ADR 0006).
+ *
+ * A backup or a restore started here goes on when its screen is left. One runs at a time. Files and
+ * folders are given as the text of the content URI that the Android pickers return.
+ *
+ * The suspend functions and the flows fail with an [IOException] when the storage does.
+ */
+interface BackupRepository {
+    /** What to show in the settings. */
+    val status: Flow<BackupStatus>
+
+    /** What runs or has just ended, until [dismissTask]. Null if there is nothing to show. */
+    val task: StateFlow<BackupTask?>
+
+    /** Keeps the access to a folder, in place of the previous one, and uses it from now on. */
+    suspend fun chooseFolder(uri: String)
+
+    /** Makes a backup by hand. Does nothing if something runs. */
+    fun startBackup()
+
+    /**
+     * Restores a backup. Nothing changes before the whole file is checked. If it stops after that,
+     * what is done stays, and restoring the same file again does the rest. Does nothing if
+     * something runs.
+     */
+    fun startRestore(uri: String)
+
+    /** Stops what [startBackup] or [startRestore] started. */
+    fun cancel()
+
+    /** Forgets the result that [task] shows. */
+    fun dismissTask()
+
+    /** Forgets the restore that did not end: see [BackupStatus.interruptedRestore]. */
+    suspend fun forgetInterruptedRestore()
+
+    // For the automatic backup.
+
+    /**
+     * Makes a backup and returns once it is checked, without showing anything in [task]. Waits if
+     * something else runs.
+     *
+     * @throws BackupException for example with [BackupError.FOLDER_MISSING] without a folder
+     */
+    suspend fun backUp(isAutomatic: Boolean): BackupReport
+
+    /**
+     * Whether something changed since the last backup, made by hand or not, or if there is none in
+     * the folder of now. It only looks at the dates of the rows and of the files. It never misses a
+     * change, but can report one after a mere compaction.
+     */
+    suspend fun hasChangedSinceLastBackup(): Boolean
+
+    /**
+     * The backups of the folder, the newest first: those whose first bytes say so. The files are
+     * not checked. The other files of the folder are left out.
+     *
+     * @throws BackupException with [BackupError.FOLDER_MISSING]
+     */
+    suspend fun backups(): List<SavedBackup>
+
+    /** Deletes a backup that the app made by itself. Fails for one made by hand. */
+    suspend fun deleteAutomaticBackup(backup: SavedBackup)
+}
+
+data class BackupStatus(
+    /** The name of the chosen folder, or null if there is none. */
+    val folderName: String? = null,
+    /** The folder was removed, or Android does not give access to it any more. */
+    val isFolderMissing: Boolean = false,
+    val lastBackup: LastBackup? = null,
+    /** A restore that was cancelled, that failed, or during which the app was killed. */
+    val interruptedRestore: InterruptedRestore? = null,
+)
+
+/** @property at epoch milliseconds */
+data class LastBackup(val at: Long, val fileName: String, val isAutomatic: Boolean)
+
+data class InterruptedRestore(val uri: String, val fileName: String)
+
+/** A backup in the folder. [createdAt] is in epoch milliseconds. */
+data class SavedBackup(
+    val uri: String,
+    val fileName: String,
+    val createdAt: Long,
+    val isAutomatic: Boolean,
+)
+
+sealed interface BackupTask {
+    enum class Kind {
+        BACKUP,
+        RESTORE,
+    }
+
+    data class Running(
+        val kind: Kind,
+        val progress: BackupProgress = BackupProgress(),
+        /** It stops as soon as it can. */
+        val isCancelling: Boolean = false,
+    ) : BackupTask
+
+    data class BackedUp(val report: BackupReport) : BackupTask
+
+    data class Restored(val report: RestoreReport) : BackupTask
+
+    data class Failed(
+        val kind: Kind,
+        val error: BackupError,
+        /** A restore had started to change something. What is restored stays. */
+        val isPartial: Boolean = false,
+    ) : BackupTask
+
+    /** A restore was cancelled after it had started to change something. */
+    data object RestoreCancelled : BackupTask
+}
+
+data class BackupProgress(
+    val step: BackupStep = BackupStep.PREPARING,
+    val done: Long = 0,
+    /** 0 if it is not known. */
+    val total: Long = 0,
+)
+
+enum class BackupStep {
+    PREPARING,
+    /** Counted in pages. */
+    WRITING_PAGES,
+    /** Counted in files. */
+    WRITING_ASSETS,
+    /** Counted in bytes. */
+    CHECKING,
+    /** Counted in files. */
+    RESTORING_ASSETS,
+    /** Counted in pages. */
+    RESTORING_PAGES,
+}
+
+data class BackupReport(
+    val fileName: String,
+    val notebookCount: Int,
+    val notes: List<BackupNote> = emptyList(),
+)
+
+data class RestoreReport(
+    val notebookCount: Int,
+    val notes: List<BackupNote> = emptyList(),
+    /** Why something could not be written, if so: restoring the same file again does the rest. */
+    val incomplete: BackupError? = null,
+)
+
+/** Something that the user should know about a notebook. */
+data class BackupNote(
+    val kind: BackupNoteKind,
+    /** Maybe empty, like any title. */
+    val notebookTitle: String,
+    /** How many pages or files. 1 for the notebook itself. */
+    val count: Int = 1,
+)
+
+enum class BackupNoteKind {
+    // When a backup is made.
+
+    /** Pages that cannot be read entirely. Their files are in the backup, as they are. */
+    SAVED_AS_DAMAGED,
+
+    // Both.
+
+    /** Files of images or PDFs that are missing or damaged. */
+    MISSING_ASSETS,
+
+    // When it is restored, first what is missing.
+
+    /** Pages that were already damaged when the backup was made. */
+    DAMAGED_IN_BACKUP,
+
+    /** Pages of this device that cannot be read, and that could not be replaced. */
+    NOT_READABLE_HERE,
+
+    /** Pages that could not be written. */
+    NOT_WRITTEN,
+
+    /** The notebook was being deleted for good meanwhile. */
+    BEING_DELETED,
+
+    /** Deleted here since the backup: they stay deleted. */
+    STILL_DELETED_PAGES,
+
+    /** Their paper changed here since the backup, and cuts some of the ink of the backup. */
+    CUT_PAGES,
+
+    /** The notebook was open: what the backup deletes in it stays. */
+    WAITS_FOR_CLOSE,
+
+    /** Pages of this device that were damaged, and are repaired. */
+    REPAIRED_PAGES,
+
+    /** The notebook was in the trash or deleted since the backup: it is back as a new one. */
+    BACK_AS_COPY,
+
+    /** The notebook went to the trash, where it was in this newer backup. */
+    MOVED_TO_TRASH,
+}
+
+/** Why a backup or a restore failed. For a restore, nothing was changed. */
+class BackupException(val error: BackupError, cause: Throwable? = null) :
+    IOException("Backup: $error", cause)
+
+enum class BackupError {
+    /** The file is something else. */
+    NOT_A_BACKUP,
+
+    /** A part of the backup is missing or changed. */
+    DAMAGED,
+
+    /** The backup was made by a newer version of the app. */
+    NEWER,
+
+    /** Android does not give the file any more. */
+    FILE_UNREADABLE,
+
+    /** There is no folder, or no access to it any more. */
+    FOLDER_MISSING,
+
+    /** There is not enough room. */
+    FULL,
+
+    /** There is no notebook to back up. */
+    NOTHING_TO_SAVE,
+
+    /** What was written could not be read back the same. It was deleted. */
+    CHECK_FAILED,
+
+    /** Any other failure of the storage. */
+    STORAGE,
+}
