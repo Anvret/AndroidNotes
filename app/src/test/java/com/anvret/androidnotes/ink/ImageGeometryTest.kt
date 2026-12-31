@@ -158,6 +158,79 @@ class ImageGeometryTest {
         assertEquals(0.5f, part.right, 1e-4f)
     }
 
+    // Crop
+
+    @Test
+    fun `a handle of the crop moves its sides only, inside the image`() {
+        val whole = ImageCrop.WHOLE
+        val corner = image.cropMovedBy(whole, CropHandle.TOP_LEFT, 20_000.0, 15_000.0)
+        assertCrop(ImageCrop(0.25f, 0.25f, 1f, 1f), corner)
+        assertCrop(
+            ImageCrop(0.25f, 0.25f, 0.5f, 1f),
+            image.cropMovedBy(corner, CropHandle.RIGHT, -40_000.0, 9_000.0),
+        )
+        assertEquals("back to the whole image", whole, image.cropMovedBy(corner, -1e9, -1e9))
+    }
+
+    @Test
+    fun `the crop of a turned image follows the finger along its own sides`() {
+        // Its left side is at the top now.
+        val turned = image.copy(rotation = QUARTER)
+        assertCrop(
+            ImageCrop(0.25f, 0f, 1f, 1f),
+            turned.cropMovedBy(ImageCrop.WHOLE, CropHandle.LEFT, 7_000.0, 20_000.0),
+        )
+    }
+
+    @Test
+    fun `a crop has a smallest size, and one that is smaller does not jump`() {
+        val smallest = image.cropMovedBy(ImageCrop.WHOLE, 1e9, 1e9)
+        assertCrop(ImageCrop(1 - 5 / 80f, 1 - 5 / 60f, 1f, 1f), smallest)
+        val tiny = image.copy(width = 800, height = 600)
+        assertCrop(ImageCrop(0.5f, 0.5f, 1f, 1f), tiny.cropMovedBy(ImageCrop.WHOLE, 1e9, 1e9))
+        val sliver = ImageCrop(0.3f, 0.3f, 0.301f, 0.301f)
+        assertCrop(sliver, image.cropMovedBy(sliver, 1e9, 1e9))
+    }
+
+    @Test
+    fun `what a crop keeps does not move, turned or not`() {
+        for (rotation in listOf(0f, 1f, QUARTER)) {
+            val turned = image.copy(rotation = rotation)
+            val crop = ImageCrop(0.5f, 0f, 1f, 0.5f)
+            assertEquals(turned.copy(crop = crop), turned.croppedTo(crop, A4))
+            assertEquals(turned, turned.croppedTo(crop, A4).croppedTo(ImageCrop.WHOLE, A4))
+        }
+    }
+
+    @Test
+    fun `what a crop keeps outside the page is brought back`() {
+        val beyond = image.copy(centerX = 208_000)
+        val kept = beyond.croppedTo(ImageCrop(0.75f, 0f, 1f, 1f), A4)
+        assertEquals(208_000.0, kept.visibleCenterX, 1.0)
+        assertEquals(150_000.0, kept.visibleCenterY, 1.0)
+    }
+
+    @Test
+    fun `an image cropped and enlarged again and again keeps its proportions`() {
+        var zoomed = image
+        repeat(10) {
+            zoomed = zoomed.croppedTo(zoomed.cropMovedBy(zoomed.crop, 1e9, 1e9), A4)
+            zoomed = zoomed.resizedBy(SelectionHandle.BOTTOM_RIGHT, 1e9, 1e9, A4)
+        }
+        assertTrue(zoomed.width <= 100_000_000)
+        assertEquals(4 / 3.0, zoomed.width / zoomed.height.toDouble(), 1e-3)
+    }
+
+    private fun PageImage.cropMovedBy(from: ImageCrop, dx: Double, dy: Double) =
+        cropMovedBy(from, CropHandle.TOP_LEFT, dx, dy)
+
+    private fun assertCrop(expected: ImageCrop, actual: ImageCrop) {
+        assertEquals("left", expected.left, actual.left, 1e-5f)
+        assertEquals("top", expected.top, actual.top, 1e-5f)
+        assertEquals("right", expected.right, actual.right, 1e-5f)
+        assertEquals("bottom", expected.bottom, actual.bottom, 1e-5f)
+    }
+
     @Test
     fun `the pixels of a part are all those that show, and at least one`() {
         val whole = ImageCrop.WHOLE.toPixels(4_000, 3_000)

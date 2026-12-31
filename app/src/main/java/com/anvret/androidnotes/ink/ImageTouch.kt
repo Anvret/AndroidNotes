@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageImage
 import kotlin.math.PI
@@ -18,6 +19,9 @@ class TouchedImage(val page: Page, val image: PageImage)
  * it does nothing. The stylus always writes: it gives up what the finger does, which may be the
  * palm. Nothing is saved before the end of the drag, and nothing at all if it is given up.
  *
+ * While the selected image is cropped, only a drag on a handle of the [cropFrame] is for it: a tap
+ * does nothing, so that the crop is not lost by accident. The end of the drag saves nothing.
+ *
  * The view sends the pointers that are not ignored. Main thread only.
  *
  * @param minTouchPx the smallest side of what a finger can hit, for a tiny image
@@ -27,6 +31,7 @@ class ImageTouch(
     private val frame: ImageFrame,
     private val touchSlopPx: Float,
     private val minTouchPx: Float,
+    private val cropFrame: CropFrame,
 ) {
     private enum class State {
         /** The touch is not for the images. */
@@ -48,6 +53,11 @@ class ImageTouch(
 
     /** What is grabbed. Null: the image itself. */
     private var handle: SelectionHandle? = null
+
+    /** The handle of the crop that is grabbed, and the crop when the finger landed. */
+    private var cropHandle: CropHandle? = null
+    private var grabbedCrop: ImageCrop? = null
+
     /** The first pointer of the last touch. */
     var pointerId = 0
         private set
@@ -69,10 +79,16 @@ class ImageTouch(
         this.canTap = canTap
         startX = x
         startY = y
+        grabbed = images.selected
+        grabbedCrop = images.crop
+        if (images.crop != null) {
+            cropHandle = if (cropFrame.update()) cropFrame.handleAt(x, y) else null
+            state = if (cropHandle != null) State.GRABBED else State.NONE
+            return
+        }
         val isOnSelected = frame.update() && frame.hasHandles
         handle = if (isOnSelected) frame.handleAt(x, y) else null
         val isGrabbed = handle != null || (isOnSelected && frame.contains(x, y))
-        grabbed = images.selected
         state = if (isGrabbed) State.GRABBED else State.TAP
     }
 
@@ -84,14 +100,15 @@ class ImageTouch(
     /** The first finger moved. */
     fun moveTo(x: Float, y: Float) {
         // An undo moved the image or took it away: the drag must not bring it back.
-        if (holdsPages && images.selected !== grabbed) state = State.ENDED
+        val isCropOver = grabbedCrop != null && images.crop == null
+        if (holdsPages && (images.selected !== grabbed || isCropOver)) state = State.ENDED
         when (state) {
             State.TAP -> if (isFar(x, y)) state = State.NONE
             State.GRABBED ->
                 if (isFar(x, y)) {
                     state = State.CHANGING
                     // From here, so that the image does not jump. A turn needs the first place.
-                    if (handle != SelectionHandle.TURN) {
+                    if (grabbedCrop != null || handle != SelectionHandle.TURN) {
                         startX = x
                         startY = y
                     }
@@ -105,10 +122,17 @@ class ImageTouch(
     private fun isFar(x: Float, y: Float) = hypot(x - startX, y - startY) > touchSlopPx
 
     private fun change(x: Float, y: Float) {
-        val page = (images.selected ?: return).page
+        val selected = images.selected ?: return
+        val page = selected.page
         val scale = MICROMETERS_PER_MM / session.viewport.pixelsPerMm
         val dx = (x - startX) * scale
         val dy = (y - startY) * scale
+        val crop = grabbedCrop
+        if (crop != null) {
+            val handle = cropHandle ?: return
+            images.previewCrop(selected.image.cropMovedBy(crop, handle, dx, dy))
+            return
+        }
         when (val handle = handle) {
             null -> images.preview { it.movedBy(dx, dy, page.size) }
             SelectionHandle.TURN -> {
@@ -138,11 +162,11 @@ class ImageTouch(
             State.TAP,
             State.GRABBED -> {
                 state = State.NONE
-                if (canTap) tap(x, y)
+                if (canTap && grabbedCrop == null) tap(x, y)
             }
             State.CHANGING -> {
                 state = State.ENDED
-                images.finishChange()
+                if (grabbedCrop == null) images.finishChange()
             }
             State.NONE,
             State.ENDED -> {}
@@ -151,10 +175,15 @@ class ImageTouch(
 
     /**
      * The touch is something else: the stylus, a long press, a scroll the system took. The image is
-     * back in place.
+     * back in place, or the crop as it was when the finger landed.
      */
     fun cancel() {
-        if (state == State.CHANGING) images.cancelChange()
+        if (state == State.CHANGING) {
+            val crop = grabbedCrop
+            // Another image, or none, has its own crop.
+            if (crop == null) images.cancelChange()
+            else if (images.selected === grabbed) images.previewCrop(crop)
+        }
         state = State.NONE
     }
 

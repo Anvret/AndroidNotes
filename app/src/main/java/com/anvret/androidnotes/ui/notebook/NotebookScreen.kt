@@ -88,7 +88,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                 NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
                 Notices(
                     uiState = uiState,
-                    onCancelImport = viewModel::cancelImageImport,
+                    viewModel = viewModel,
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
                             .padding(
@@ -104,6 +104,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                             .padding(dimensionResource(R.dimen.spacing_20)),
                 )
             }
+            CloseImageMode(uiState, viewModel)
             SelectionBar(uiState, selectionPlacement, viewModel)
             NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
             PageMenu(uiState, viewModel)
@@ -244,11 +245,11 @@ private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifie
     }
 }
 
-/** The import of an image and what is wrong with the ink, for as long as it lasts. */
+/** What is done to the images and what is wrong with the ink, for as long as it lasts. */
 @Composable
 private fun Notices(
     uiState: State<NotebookUiState>,
-    onCancelImport: () -> Unit,
+    viewModel: NotebookViewModel,
     modifier: Modifier = Modifier,
 ) {
     val isImporting by remember(uiState) { derivedStateOf { uiState.value.isImportingImage } }
@@ -259,7 +260,8 @@ private fun Notices(
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_8)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (isImporting) ImageImport(onCancelImport)
+        ImageModeBar(uiState, viewModel)
+        if (isImporting) ImageImport(viewModel::cancelImageImport)
         if (hasUnsavedInk) InkWarning(stringResource(R.string.ink_unsaved))
         when (readOnly) {
             ReadOnlyReason.UNREADABLE -> InkWarning(stringResource(R.string.ink_unreadable))

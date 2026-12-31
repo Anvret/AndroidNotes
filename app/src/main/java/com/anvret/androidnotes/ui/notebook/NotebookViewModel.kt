@@ -83,6 +83,8 @@ data class NotebookUiState(
     val hasUnsavedInk: Boolean = false,
     /** Strokes are selected with the lasso. */
     val hasSelection: Boolean = false,
+    /** What the fingers do to the images instead of the usual, or null. */
+    val imageMode: ImageMode? = null,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
     val pageError: PageError? = null,
     /** The PDF export of a page, or null if there is none. */
@@ -177,6 +179,11 @@ class NotebookViewModel(
         viewModelScope.launch {
             session.selection.isActive.collect { isActive ->
                 _uiState.update { it.copy(hasSelection = isActive) }
+            }
+        }
+        viewModelScope.launch {
+            session.images.isCropping.collect { isCropping ->
+                _uiState.update { it.copy(imageMode = if (isCropping) ImageMode.CROP else null) }
             }
         }
         viewModelScope.launch {
@@ -490,6 +497,23 @@ class NotebookViewModel(
     fun bringImageForward() = changeMenuImage { images, image -> images.broughtForward(image) }
 
     fun sendImageBackward() = changeMenuImage { images, image -> images.sentBackward(image) }
+
+    /** Shows the whole image, with handles around the part to keep. */
+    fun cropImage() {
+        val menu = _uiState.value.imageMenu ?: return
+        closeImageMenu()
+        // Something else may have dropped it since.
+        if (session.images.selected?.image?.id != menu.imageId) {
+            val page = session.pages.find { it.id == menu.pageId } ?: return
+            session.images.select(page, menu.imageId)
+        }
+        if (session.images.selected?.image?.id == menu.imageId) session.images.startCrop()
+    }
+
+    fun confirmImageCrop() = session.images.finishCrop()
+
+    /** Leaves the [ImageMode]. A crop that is not confirmed is given up. */
+    fun closeImageMode() = session.images.cancelCrop()
 
     fun deleteImage() {
         val menu = _uiState.value.imageMenu ?: return

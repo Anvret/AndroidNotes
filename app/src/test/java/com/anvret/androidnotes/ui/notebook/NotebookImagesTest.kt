@@ -22,6 +22,7 @@ import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.export.FakeNotebookExporter
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.model.AssetHash
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageImage
@@ -275,6 +276,44 @@ class NotebookImagesTest {
         viewModel.undo()
         viewModel.undo()
         assertEquals(listOf(bottom, middle, top), shownIds())
+    }
+
+    @Test
+    fun `the menu starts a crop, which is confirmed or cancelled`() {
+        viewModel.importImage("uri", page.id)
+        val id = saved().single().id
+        val half = ImageCrop(0f, 0f, 0.5f, 1f)
+        openMenu(id)
+        // Dropped meanwhile.
+        viewModel.session.images.clear()
+        viewModel.cropImage()
+        assertNull(state.imageMenu)
+        assertEquals(ImageMode.CROP, state.imageMode)
+        viewModel.session.images.previewCrop(half)
+        viewModel.closeImageMode()
+        assertNull(state.imageMode)
+        assertEquals(ImageCrop.WHOLE, saved().single().crop)
+
+        openMenu(id)
+        viewModel.cropImage()
+        viewModel.session.images.previewCrop(half)
+        viewModel.confirmImageCrop()
+        viewModel.confirmImageCrop()
+        assertNull(state.imageMode)
+        assertEquals(half, saved().single().crop)
+        viewModel.undo()
+        assertEquals(ImageCrop.WHOLE, saved().single().crop)
+        assertEquals(1, shown().size)
+    }
+
+    @Test
+    fun `leaving the notebook during a crop saves nothing`() {
+        viewModel.importImage("uri", page.id)
+        openMenu(saved().single().id)
+        viewModel.cropImage()
+        viewModel.session.images.previewCrop(ImageCrop(0f, 0f, 0.5f, 1f))
+        screen.clear()
+        assertEquals(ImageCrop.WHOLE, saved().single().crop)
     }
 
     @Test

@@ -113,12 +113,14 @@ class InkCanvasView(
     var onPageLongPress: ((page: Page, xPx: Float, yPx: Float) -> Unit)? = null
 
     private val imageHandles = ImageHandles(resources, session, toolbarArea)
+    private val cropHandles = CropHandles(resources, session)
     private val imageTouch =
         ImageTouch(
             session,
             imageHandles.frame,
             configuration.scaledTouchSlop.toFloat(),
             minTouchPx = resources.getDimension(R.dimen.selection_min_grab),
+            cropHandles.frame,
         )
 
     /** Like [onPageLongPress], when the finger is held on an image. */
@@ -158,6 +160,7 @@ class InkCanvasView(
         dryLayer.setTheme(theme)
         imageLayer.setTheme(theme)
         imageHandles.setTheme(theme)
+        cropHandles.setTheme(theme)
         stylus.theme = theme
         shadowPaint.color = theme.shown(colors.paper)
         shadowPaint.setShadowLayer(
@@ -289,6 +292,7 @@ class InkCanvasView(
         stylus.prepareTool()
         ruler.draw(canvas)
         imageHandles.draw(canvas)
+        cropHandles.draw(canvas)
         // Over the ruler: the stylus grabs them there too.
         val frame = stylus.drawSelection(canvas)
         val isMoving = session.selection.selected?.isMoving == true
@@ -473,7 +477,9 @@ class InkCanvasView(
 
     private fun onLongPressTimeout() {
         val index = viewport.pageAt(longPress.x, longPress.y)
-        if (!longPress.timeout(isOnPage = index != PageLayout.NO_PAGE)) return
+        // No menu over an image being cropped: the finger goes on with what it does.
+        val canPress = index != PageLayout.NO_PAGE && session.images.crop == null
+        if (!longPress.timeout(isOnPage = canPress)) return
         velocityTracker.clear()
         // The rest of this touch is ignored: nothing else would close the overscroll.
         newPageSwipe.cancel()

@@ -54,6 +54,8 @@ class ImageHandles(
 
     fun draw(canvas: Canvas) {
         val selected = session.images.selected ?: return
+        // Then the crop has its own handles.
+        if (session.images.crop != null) return
         if (!frame.update()) return
         canvas.save()
         canvas.translate(frame.centerX, frame.centerY)

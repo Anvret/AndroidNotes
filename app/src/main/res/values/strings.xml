@@ -132,9 +132,11 @@
 
     <!-- Images -->
     <string name="image_menu_title">Image</string>
+    <string name="image_menu_crop">Recadrer</string>
     <string name="image_menu_forward">Avancer</string>
     <string name="image_menu_backward">Reculer</string>
     <string name="image_menu_delete">Supprimer l\'image</string>
+    <string name="image_crop_title">Choisissez la partie à garder</string>
     <string name="image_importing">Import de l\'image…</string>
     <string name="image_error_unsupported">Seules les images JPG et PNG peuvent être importées.</string>
     <string name="image_error_damaged">Cette image est endommagée : elle n\'a pas pu être importée.</string>

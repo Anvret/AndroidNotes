@@ -7,6 +7,7 @@ import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.strokes.assetHash
 import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.PageImage
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -230,6 +231,84 @@ class ImageEditTest {
         session.images.cancelChange()
         assertSame(image, session.images.selected!!.shown)
         assertEquals(listOf(image), saved())
+    }
+
+    @Test
+    fun `a crop is saved once, when it is confirmed, and can be made larger later`() {
+        val image = add()
+        val half = ImageCrop(0f, 0f, 0.5f, 1f)
+        session.images.select(page, image.id)
+        session.images.startCrop()
+        assertTrue(session.images.isCropping.value)
+        session.images.previewCrop(ImageCrop(0f, 0f, 0.7f, 1f))
+        session.images.previewCrop(half)
+        assertEquals("shown whole", ImageCrop.WHOLE, session.images.selected!!.shown.crop)
+        assertEquals("not saved yet", listOf(image), saved())
+        session.images.finishCrop()
+        assertFalse(session.images.isCropping.value)
+        assertEquals(image.copy(crop = half).look(), shown().single().look())
+        assertEquals(half, session.images.selected!!.shown.crop)
+
+        session.images.startCrop()
+        assertEquals(half, session.images.crop)
+        session.images.previewCrop(ImageCrop.WHOLE)
+        session.images.finishCrop()
+        assertEquals(image.look(), shown().single().look())
+
+        undo()
+        assertEquals(half, shown().single().crop)
+        undo()
+        assertEquals(image.look(), shown().single().look())
+    }
+
+    @Test
+    fun `a crop that is cancelled, or the same as before, is no edit`() {
+        val image = add()
+        session.images.select(page, image.id)
+        session.images.startCrop()
+        session.images.finishCrop()
+        session.images.startCrop()
+        session.images.previewCrop(ImageCrop(0f, 0f, 0.5f, 1f))
+        session.images.cancelCrop()
+        assertSame(image, session.images.selected!!.shown)
+        session.images.finishCrop()
+        session.images.previewCrop(ImageCrop(0f, 0f, 0.5f, 1f))
+        assertNull(session.images.crop)
+        assertEquals(listOf(image), saved())
+    }
+
+    @Test
+    fun `a crop is given up when its image changes, is dropped or leaves the screen`() {
+        val image = add()
+        val giveUp =
+            listOf<() -> Unit>(
+                { ink.changeImage(page.id, image.movedBy(5_000.0, 0.0, page.size)) },
+                { session.land(isOnSelection = false, isSelectionVisible = false) },
+                {
+                    session.viewport.scrollToPage(7)
+                    session.onViewportChanged()
+                },
+            )
+        for (action in giveUp) {
+            session.images.select(page, image.id)
+            session.images.startCrop()
+            session.images.previewCrop(ImageCrop(0f, 0f, 0.5f, 1f))
+            action()
+            assertFalse(session.images.isCropping.value)
+            assertNull(session.images.crop)
+            session.images.finishCrop()
+            assertEquals(ImageCrop.WHOLE, saved().single().crop)
+        }
+    }
+
+    @Test
+    fun `an edit of something else does not end the crop`() {
+        val image = add()
+        session.images.select(page, image.id)
+        session.images.startCrop()
+        ink.add(page.id, listOf(stroke(1)))
+        undo()
+        assertTrue(session.images.isCropping.value)
     }
 
     @Test

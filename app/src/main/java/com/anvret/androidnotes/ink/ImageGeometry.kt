@@ -21,6 +21,15 @@ private const val MIN_SHORT_SIDE_UM = 100.0
 /** How many times the longest side of its page an image can measure. */
 private const val MAX_PAGE_SIDES = 3.0
 
+/**
+ * The longest side of a whole image, 100 m. Only one that is cropped then enlarged again and again
+ * gets there: beyond, its crop would no longer be precise.
+ */
+private const val MAX_WHOLE_SIDE_UM = 100_000_000.0
+
+/** What shows of an image is at least this wide and high once cropped, or half of a small one. */
+private const val MIN_CROP_SIDE_UM = 5_000.0
+
 /** A new image takes at most this share of the page in each direction. */
 private const val NEW_IMAGE_SHARE = 0.6f
 
@@ -141,7 +150,11 @@ private fun PageImage.limitedScale(scale: Double, page: PageSize): Double {
     val long = maxOf(visibleWidth, visibleHeight)
     val short = minOf(visibleWidth, visibleHeight)
     val smallest = maxOf(MIN_LONG_SIDE_UM / long, MIN_SHORT_SIDE_UM / short)
-    val largest = maxOf(page.widthMm, page.heightMm) * MICROMETERS_PER_MM * MAX_PAGE_SIDES / long
+    val largest =
+        minOf(
+            maxOf(page.widthMm, page.heightMm) * MICROMETERS_PER_MM * MAX_PAGE_SIDES / long,
+            MAX_WHOLE_SIDE_UM / maxOf(width, height),
+        )
     // One that is already beyond a limit does not jump back to it.
     return scale.coerceIn(minOf(smallest, 1.0), maxOf(largest, 1.0))
 }
@@ -155,6 +168,43 @@ fun PageImage.turnedBy(degrees: Double, page: PageSize): PageImage {
         page,
         rotation = (angle * PI / 180).toFloat(),
     )
+}
+
+/**
+ * The crop [from] once this [handle] has moved by ([dx], [dy]), in micrometers of the page. It
+ * stays inside the whole image, and the other sides do not move.
+ */
+fun PageImage.cropMovedBy(from: ImageCrop, handle: CropHandle, dx: Double, dy: Double): ImageCrop {
+    val radians = -rotation.toDouble()
+    val x = turnedX(radians, dx, dy) / width
+    val y = turnedY(radians, dx, dy) / height
+    // One that is already smaller does not jump.
+    val minWidth = minOf(smallestCrop(width), from.right - from.left)
+    val minHeight = minOf(smallestCrop(height), from.bottom - from.top)
+    return ImageCrop(
+        left = if (handle.x < 0) moved(from.left, x, 0f, from.right - minWidth) else from.left,
+        top = if (handle.y < 0) moved(from.top, y, 0f, from.bottom - minHeight) else from.top,
+        right = if (handle.x > 0) moved(from.right, x, from.left + minWidth, 1f) else from.right,
+        bottom = if (handle.y > 0) moved(from.bottom, y, from.top + minHeight, 1f) else from.bottom,
+    )
+}
+
+/** In fractions of a side of the whole image. */
+private fun smallestCrop(side: Int) = (minOf(MIN_CROP_SIDE_UM, side / 2.0) / side).toFloat()
+
+private fun moved(side: Float, by: Double, min: Float, max: Float) =
+    minOf(maxOf((side + by).toFloat(), min), max)
+
+/**
+ * With this [crop]. What still shows stays in place, unless its middle is outside the [page], where
+ * no finger could reach it any more.
+ */
+fun PageImage.croppedTo(crop: ImageCrop, page: PageSize): PageImage {
+    val cropped = copy(crop = crop)
+    val x = cropped.visibleCenterX / MICROMETERS_PER_MM
+    val y = cropped.visibleCenterY / MICROMETERS_PER_MM
+    if (x in 0.0..page.widthMm.toDouble() && y in 0.0..page.heightMm.toDouble()) return cropped
+    return cropped.movedBy(0.0, 0.0, page)
 }
 
 /**

@@ -44,6 +44,12 @@ data class ImageMenuUiState(
     val canSendBackward: Boolean,
 )
 
+/** Something done to the images with the fingers, until the user ends it. */
+enum class ImageMode {
+    /** Choosing which part of the selected image to keep. */
+    CROP,
+}
+
 /** Why a page action, or the import of an image, failed. */
 enum class PageError {
     HAS_INK,

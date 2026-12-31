@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.data.FakeStrokeRepository
 import com.anvret.androidnotes.data.strokes.image
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.PageImage
 import kotlin.math.PI
 import kotlin.math.abs
@@ -49,7 +50,8 @@ class ImageTouchTest {
         ) { x, y ->
             toolbar.covers(x, y)
         }
-    private val touch = ImageTouch(session, frame, SLOP, minTouchPx = 48f)
+    private val cropFrame = CropFrame(session, handleRadius = 7f, handleReach = 24f)
+    private val touch = ImageTouch(session, frame, SLOP, minTouchPx = 48f, cropFrame)
     private val selected
         get() = session.images.selected
 
@@ -282,6 +284,120 @@ class ImageTouchTest {
         assertNull(touch.imageToPress(1_000f, 1_500f))
         tap(1_000f, 1_500f)
         assertNull(selected)
+    }
+
+    // Crop. The image is from (600, 1200) to (1400, 1800) px.
+
+    @Test
+    fun `a handle of the crop moves its side, and nothing is saved`() {
+        startCrop()
+        assertEquals(CropHandle.LEFT, cropFrame.handleAt(605f, 1_500f))
+        drag(600f, 1_500f, 200f + SLOP + 1, 300f)
+        assertEquals(0.25f, session.images.crop!!.left, 1e-4f)
+        assertEquals(0f, session.images.crop!!.top, 0f)
+        cropFrame.update()
+        assertEquals("the handle follows", 800f, cropFrame.handleX(CropHandle.LEFT), 0.5f)
+        // Another one, from there.
+        drag(1_400f, 1_800f, -400f + SLOP + 1, 0f)
+        assertEquals(0.25f, session.images.crop!!.left, 1e-4f)
+        assertEquals(0.5f, session.images.crop!!.right, 1e-4f)
+        assertEquals(listOf(image), saved())
+        session.images.finishCrop()
+        assertEquals(session.images.selected!!.image, saved().single())
+        assertEquals(image.centerX, saved().single().centerX)
+    }
+
+    @Test
+    fun `beside the handles of the crop, a finger scrolls and a tap does nothing`() {
+        startCrop()
+        for ((x, y) in listOf(1_000f to 1_500f, 100f to 100f)) {
+            tap(x, y)
+            touch.land(FINGER, x, y, canTap = true)
+            assertFalse(touch.holdsPages)
+            touch.moveTo(x + 100, y)
+            lift(x + 100, y)
+        }
+        tap(600f, 1_500f)
+        assertEquals(ImageCrop.WHOLE, session.images.crop)
+        assertEquals(image, selected!!.image)
+    }
+
+    @Test
+    fun `an interrupted drag gives the crop back as it was`() {
+        startCrop()
+        drag(600f, 1_500f, 200f, 0f)
+        val crop = session.images.crop
+        touch.land(FINGER, 1_400f, 1_500f, canTap = true)
+        touch.moveTo(1_380f, 1_500f)
+        touch.moveTo(1_200f, 1_500f)
+        assertTrue(session.images.crop != crop)
+        touch.cancel()
+        assertEquals(crop, session.images.crop)
+        touch.land(FINGER, 1_400f, 1_500f, canTap = true)
+        touch.landOther()
+        assertFalse("two fingers zoom", touch.holdsPages)
+    }
+
+    @Test
+    fun `a drag goes on without effect once the crop is over`() {
+        for (end in listOf({ session.images.finishCrop() }, { session.images.cancelCrop() })) {
+            startCrop()
+            touch.land(FINGER, 600f, 1_500f, canTap = true)
+            touch.moveTo(620f, 1_500f)
+            touch.moveTo(700f, 1_500f)
+            end()
+            val state = saved()
+            touch.moveTo(900f, 1_500f)
+            assertTrue(touch.holdsPages)
+            lift(900f, 1_500f)
+            assertEquals(state, saved())
+            assertFalse(selected!!.isChanging)
+            show(image)
+        }
+    }
+
+    @Test
+    fun `the handles of the crop are turned with the image and stay on screen`() {
+        show(image.copy(rotation = (PI / 2).toFloat()))
+        startCrop()
+        assertEquals("at the top right", 1_300f, cropFrame.handleX(CropHandle.TOP_LEFT), 0.5f)
+        assertEquals(1_100f, cropFrame.handleY(CropHandle.TOP_LEFT), 0.5f)
+        drag(1_000f, 1_100f, 0f, 200f + SLOP + 1)
+        assertEquals(0.25f, session.images.crop!!.left, 0.02f)
+        session.images.cancelCrop()
+        show(image.copy(width = 600_000, height = 890_000))
+        startCrop()
+        for (handle in CropHandle.entries) {
+            val x = cropFrame.handleX(handle)
+            val y = cropFrame.handleY(handle)
+            assertTrue(x in 7f..2_093f && y in 7f..2_993f)
+            assertEquals(handle, cropFrame.handleAt(x, y))
+        }
+    }
+
+    @Test
+    fun `a small crop only has its corners`() {
+        show(image.copy(width = 5_000, height = 5_000))
+        startCrop()
+        assertFalse(cropFrame.isShown(CropHandle.TOP))
+        assertEquals(CropHandle.TOP_LEFT, cropFrame.handleAt(970f, 1_470f))
+    }
+
+    @Test
+    fun `a crop scrolled off the screen has no handles`() {
+        startCrop()
+        session.viewport.scrollBy(0f, 1_900f)
+        session.onViewportChanged()
+        assertTrue(cropFrame.update())
+        assertTrue(CropHandle.entries.none { cropFrame.isShown(it) })
+        assertNull(cropFrame.handleAt(600f, 7f))
+        assertTrue("it is still there", session.images.isCropping.value)
+    }
+
+    private fun startCrop() {
+        select()
+        session.images.startCrop()
+        cropFrame.update()
     }
 
     /** Replaces the image of the page. */
