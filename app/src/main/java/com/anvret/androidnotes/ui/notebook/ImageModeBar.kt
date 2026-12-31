@@ -29,10 +29,17 @@ internal fun CloseImageMode(uiState: State<NotebookUiState>, viewModel: Notebook
 
 /** Says what the fingers do to the images, and ends it. Shows nothing without an [ImageMode]. */
 @Composable
-internal fun ImageModeBar(uiState: State<NotebookUiState>, viewModel: NotebookViewModel) {
+internal fun ImageModeBar(
+    uiState: State<NotebookUiState>,
+    placement: PanelPlacement,
+    viewModel: NotebookViewModel,
+) {
     val shownMode by remember(uiState) { derivedStateOf { uiState.value.imageMode } }
     val mode = shownMode ?: return
-    FloatingPanel(RoundedCornerShape(dimensionResource(R.dimen.radius_dialog))) {
+    FloatingPanel(
+        shape = RoundedCornerShape(dimensionResource(R.dimen.radius_dialog)),
+        modifier = Modifier.coversCanvas(placement),
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = dimensionResource(R.dimen.spacing_16)),
             horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),

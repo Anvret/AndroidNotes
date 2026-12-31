@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -64,6 +66,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
     val loadFailed by remember { derivedStateOf { uiState.value.loadFailed } }
     val toolbarPlacement = remember { ToolbarPlacement() }
     val selectionPlacement = remember(toolbarPlacement) { SelectionBarPlacement(toolbarPlacement) }
+    val panelPlacement = remember { PanelPlacement() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
 
     Scaffold(
@@ -83,11 +86,15 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                     viewModel,
                     toolbarPlacement,
                     selectionPlacement,
-                    Modifier.fillMaxSize(),
+                    panelPlacement,
+                    Modifier.fillMaxSize().onGloballyPositioned {
+                        panelPlacement.canvasOffset = it.positionInRoot()
+                    },
                 )
                 NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
                 Notices(
                     uiState = uiState,
+                    placement = panelPlacement,
                     viewModel = viewModel,
                     modifier =
                         Modifier.align(Alignment.BottomCenter)
@@ -192,6 +199,7 @@ private fun PageCanvas(
     viewModel: NotebookViewModel,
     toolbarPlacement: ToolbarPlacement,
     selectionPlacement: SelectionBarPlacement,
+    panelPlacement: PanelPlacement,
     modifier: Modifier = Modifier,
 ) {
     val colors = AppTheme.colors.pageColors
@@ -200,7 +208,9 @@ private fun PageCanvas(
     AndroidView(
         factory = { context ->
             val covered = CoveredArea { x, y ->
-                toolbarPlacement.covers(x, y) || selectionPlacement.covers(x, y)
+                toolbarPlacement.covers(x, y) ||
+                    selectionPlacement.covers(x, y) ||
+                    panelPlacement.covers(x, y)
             }
             InkCanvasView(
                     context,
@@ -249,6 +259,7 @@ private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifie
 @Composable
 private fun Notices(
     uiState: State<NotebookUiState>,
+    placement: PanelPlacement,
     viewModel: NotebookViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -260,8 +271,8 @@ private fun Notices(
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_8)),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ImageModeBar(uiState, viewModel)
-        if (isImporting) ImageImport(viewModel::cancelImageImport)
+        ImageModeBar(uiState, placement, viewModel)
+        if (isImporting) ImageImport(placement, viewModel::cancelImageImport)
         if (hasUnsavedInk) InkWarning(stringResource(R.string.ink_unsaved))
         when (readOnly) {
             ReadOnlyReason.UNREADABLE -> InkWarning(stringResource(R.string.ink_unreadable))
@@ -272,8 +283,11 @@ private fun Notices(
 }
 
 @Composable
-private fun ImageImport(onCancel: () -> Unit) {
-    FloatingPanel(RoundedCornerShape(dimensionResource(R.dimen.radius_dialog))) {
+private fun ImageImport(placement: PanelPlacement, onCancel: () -> Unit) {
+    FloatingPanel(
+        shape = RoundedCornerShape(dimensionResource(R.dimen.radius_dialog)),
+        modifier = Modifier.coversCanvas(placement),
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = dimensionResource(R.dimen.spacing_16)),
             horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),
