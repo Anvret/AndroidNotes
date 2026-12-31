@@ -8,13 +8,19 @@ plugins {
     alias(libs.plugins.wire)
 }
 
+// Prototype of issue #90: -PpdfLibs=none, openpdf, pdfbox or all (default), to weigh each library.
+val pdfLibs = providers.gradleProperty("pdfLibs").getOrElse("all")
+val withOpenPdf = pdfLibs == "openpdf" || pdfLibs == "all"
+val withPdfBox = pdfLibs == "pdfbox" || pdfLibs == "all"
+
 android {
     namespace = "com.anvret.androidnotes"
     // Compose 1.13 needs the 37.1 APIs.
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        applicationId = "com.anvret.androidnotes"
+        // Not the application ID of the app: the prototype never touches the real notes.
+        applicationId = "com.anvret.androidnotes.pdfproto"
         minSdk = 34
         targetSdk = 37
         versionCode = 1
@@ -28,6 +34,35 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // PdfBox-Android writes to the log of Android.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
+    buildTypes {
+        // To measure on the tablet: a debug build is about twice as slow.
+        release { signingConfig = signingConfigs.getByName("debug") }
+        // Only to weigh the libraries.
+        create("minified") {
+            initWith(getByName("release"))
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "minified-rules.pro",
+            )
+        }
+    }
+
+    if (withOpenPdf) sourceSets["main"].java.directories.add("src/openpdf/java")
+    sourceSets["main"]
+        .kotlin
+        .directories
+        .addAll(
+            listOf(
+                if (withOpenPdf) "src/openpdf/java" else "src/openpdfNone/java",
+                if (withPdfBox) "src/pdfbox/java" else "src/pdfboxNone/java",
+            ),
+        )
 }
 
 ktfmt { kotlinLangStyle() }
@@ -64,6 +99,17 @@ dependencies {
     implementation(libs.androidx.ink.rendering)
     implementation(libs.androidx.ink.strokes)
     implementation(libs.androidx.input.motionprediction)
+
+    if (withOpenPdf) implementation(libs.openpdf)
+    if (withPdfBox) {
+        implementation(libs.pdfbox.android) {
+            // Bouncy Castle is only for PDFs encrypted with certificates, which are refused.
+            // -PbouncyCastle keeps it, to weigh it.
+            if (!providers.gradleProperty("bouncyCastle").isPresent) {
+                exclude(group = "org.bouncycastle")
+            }
+        }
+    }
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
