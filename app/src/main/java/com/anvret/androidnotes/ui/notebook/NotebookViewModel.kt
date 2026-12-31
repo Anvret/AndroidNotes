@@ -147,6 +147,9 @@ class NotebookViewModel(
     private var pageCreation: Job? = null
     private var imageImport: Job? = null
 
+    /** Changes at each import and each cancel: an old import that ends late says nothing. */
+    private var imageImportNumber = 0
+
     /** Held while an imported image is put on its page: leaving the notebook waits for it. */
     private val imagePlacement = Mutex()
 
@@ -402,8 +405,9 @@ class NotebookViewModel(
      */
     fun importImage(uri: String, pageId: UUID) {
         if (imageImport?.isActive == true) return
+        val number = ++imageImportNumber
+        _uiState.update { it.copy(isImportingImage = true) }
         imageImport = viewModelScope.launch {
-            _uiState.update { it.copy(isImportingImage = true) }
             try {
                 imageImporter.import(uri) { image ->
                     // Once started, it goes to its end, even if the notebook is left.
@@ -414,9 +418,13 @@ class NotebookViewModel(
                     }
                 }
             } catch (e: IOException) {
-                _uiState.update { it.copy(pageError = e.toImageError()) }
+                if (number == imageImportNumber) {
+                    _uiState.update { it.copy(pageError = e.toImageError()) }
+                }
             } finally {
-                _uiState.update { it.copy(isImportingImage = false) }
+                if (number == imageImportNumber) {
+                    _uiState.update { it.copy(isImportingImage = false) }
+                }
             }
         }
     }
@@ -437,8 +445,12 @@ class NotebookViewModel(
         session.images.select(page, added.id)
     }
 
+    /** Another one can start at once, even if this one takes a while to stop. */
     fun cancelImageImport() {
         imageImport?.cancel()
+        imageImport = null
+        imageImportNumber++
+        _uiState.update { it.copy(isImportingImage = false) }
     }
 
     /** Opens the menu of [image], pressed at this place of the canvas, and selects it. */

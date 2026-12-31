@@ -134,6 +134,27 @@ class NotebookImagesTest {
     }
 
     @Test
+    fun `a cancelled import that ends late does not touch the next one`() {
+        val slowCodec = CompletableDeferred<Unit>().also { importer.codecGate = it }
+        viewModel.importImage("first", page.id)
+        viewModel.cancelImageImport()
+        assertFalse(state.isImportingImage)
+        importer.codecGate = null
+        val gate = CompletableDeferred<Unit>().also { importer.gate = it }
+        viewModel.importImage("second", page.id)
+        assertTrue(state.isImportingImage)
+
+        importer.failure = IOException("closed")
+        slowCodec.complete(Unit)
+        assertTrue("the second one still runs", state.isImportingImage)
+        assertNull(state.pageError)
+        importer.failure = null
+        gate.complete(Unit)
+        assertFalse(state.isImportingImage)
+        assertEquals(1, saved().size)
+    }
+
+    @Test
     fun `each failure has its message`() {
         val messages =
             mapOf(
