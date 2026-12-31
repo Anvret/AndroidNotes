@@ -1,6 +1,6 @@
 ---
 name: device
-description: Builds, installs and runs AndroidNotes on the Lenovo tablet and reads its filtered logs. Use whenever a change must be tried on the real device (ink latency, a crash, a screen), instead of writing adb or logcat commands by hand.
+description: Builds, installs and runs AndroidNotes on the tablet and reads its filtered logs. Use whenever a change must be tried on the real device (ink latency, a crash, a screen), instead of writing adb or logcat commands by hand.
 ---
 
 # device

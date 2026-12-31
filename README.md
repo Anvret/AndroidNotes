@@ -3,9 +3,8 @@
 A native Android app for handwritten notes, built for low-latency stylus ink. Inspired by
 GoodNotes, whose Android version is a web app that lags under the pen.
 
-> **Status: v1 is feature-complete, not released yet.** Its success criteria still have to be
-> measured on the tablet ([#28](https://github.com/Anvret/AndroidNotes/issues/28)). The scope of v2
-> is defined. Personal project, installed with adb, not on the Play Store.
+> **Status: v1 (1.0.0) is complete, v2 is in development.** Personal project, installed with adb,
+> not on the Play Store.
 
 ## Goals
 
@@ -48,7 +47,7 @@ The complete scope is in [`docs/mvp.md`](docs/mvp.md). The UI is in French for n
 | Architecture | MVVM, coroutines, constructor injection (no DI framework) |
 | Android | min SDK 34, target SDK 37 |
 
-Target device: Lenovo Idea Tab (90 Hz screen) with the Lenovo Tab Pen.
+Target device: an Android tablet with a 90 Hz screen and an active stylus.
 
 ## Build and run
 
@@ -87,7 +86,7 @@ bash scripts/device.sh run                 # build, install, launch, show warnin
 Work is planned in [GitHub issues](https://github.com/Anvret/AndroidNotes/issues), one milestone
 per week.
 
-**V1**: measure the success criteria on the tablet.
+**V1**: complete.
 
 **V2**, planned and not in the app yet (full scope in [`docs/v2.md`](docs/v2.md)):
 

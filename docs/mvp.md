@@ -5,7 +5,7 @@ Anything not listed here is out of v1; ask before adding it.
 
 ## Frame
 
-- Native Kotlin app for handwritten notes on the Lenovo Idea Tab. PDF annotation is the end goal
+- Native Kotlin app for handwritten notes on a tablet with a stylus. PDF annotation is the end goal
   but is **out of v1**.
 - 100% local; the data format is ready for a later sync (`docs/adr/0001-sync-ready-data-format.md`).
 - UI language: **French** for now. Every user-visible text lives in `strings.xml` so other
@@ -161,7 +161,7 @@ Anything not listed here is out of v1; ask before adding it.
 
 ## Success criteria
 
-v1 succeeds only if, on the Lenovo Idea Tab:
+v1 succeeds only if, on the target tablet (90 Hz screen, active stylus):
 
 - ink follows the stylus tip with no visible lag (front-buffered rendering, 90 Hz);
 - a 100-page notebook opens in under 1 second;

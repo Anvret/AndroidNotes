@@ -7,7 +7,7 @@ Durable rules for any AI agent (and human) working in this repository. Read this
 **AndroidNotes** is a native Android handwriting notes app, in the spirit of GoodNotes (whose
 Android version is a laggy web app). Solo personal project, sideloaded with adb, no Play Store.
 
-- Target device: Lenovo Idea Tab (MediaTek, 90 Hz screen, Lenovo Tab Pen stylus).
+- Target device: an Android tablet with a 90 Hz screen and an active stylus.
 - Kotlin, Jetpack Compose, Material 3.
 - **Top priority: minimal ink latency.** Ink uses `androidx.graphics` front-buffered rendering,
   `androidx.ink` and `androidx.input` motion prediction.
