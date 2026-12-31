@@ -520,7 +520,7 @@ In both, the highlighter is transparent and under pen ink, and the images are un
 
 - **Images**: at 200 dots per inch. `PdfDocument` keeps their pixels until the file is written, so all
   the pages share 384 MB (`ImageBudget`): beyond that, the images of a page are less sharp.
-  Only the pixels that show are in the file, never what is cropped out or beyond the page.
+  What is cropped out is never in the file, nor what is beyond the page (a turned image keeps a bit of it).
   One that cannot be read is a gray frame, and the message at the end says how many there are.
 
 - **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
