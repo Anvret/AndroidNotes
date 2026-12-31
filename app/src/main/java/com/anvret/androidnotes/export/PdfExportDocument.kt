@@ -52,7 +52,7 @@ class PdfExportDocument(
     private val imageBudget = ImageBudget(expectedPages)
     private var pageCount = 0
 
-    override fun addPage(page: Page, images: List<ImageFile>, strokes: List<Stroke>) {
+    override fun addPage(page: Page, images: List<ImageFile>, strokes: List<Stroke>): Int {
         val size = page.size
         val info =
             PdfDocument.PageInfo.Builder(
@@ -62,6 +62,7 @@ class PdfExportDocument(
                 )
                 .create()
         val pdfPage = document.startPage(info)
+        val missingImages: Int
         try {
             val canvas = pdfPage.canvas
             // The size of a PDF page is in whole points: without this, a white line could show
@@ -70,7 +71,7 @@ class PdfExportDocument(
             canvas.scale(POINTS_PER_MM, POINTS_PER_MM)
             pageRenderer.drawBackground(canvas, page)
             canvas.clipRect(0f, 0f, size.widthMm, size.heightMm)
-            drawImages(canvas, images)
+            missingImages = drawImages(canvas, images)
             for (stroke in strokes) {
                 if (stroke.deletedAt == null) strokeRenderer.draw(canvas, stroke)
             }
@@ -78,18 +79,22 @@ class PdfExportDocument(
             // Even after a failure: a document with an open page cannot be closed.
             document.finishPage(pdfPage)
         }
+        return missingImages
     }
 
-    /** With their real colors, like the rest. */
-    private fun drawImages(canvas: Canvas, images: List<ImageFile>) {
+    /** With their real colors, like the rest. Returns how many could not be drawn. */
+    private fun drawImages(canvas: Canvas, images: List<ImageFile>): Int {
+        var missing = 0
         val scale = imageBudget.scaleOfPage(images.sumOf { bytes(it) }) * IMAGE_PIXELS_PER_MM
         for (placed in images) {
             val width = placed.image.width / MICROMETERS_PER_MM * scale
             val height = placed.image.height / MICROMETERS_PER_MM * scale
             // Not recycled: the document still needs the pixels.
             val bitmap = placed.file?.let { decodeAtMost(it, width, height) }
+            if (bitmap == null) missing++
             imageRenderer.draw(canvas, placed.image, bitmap)
         }
+        return missing
     }
 
     /** The memory of an image at the full resolution of a PDF. */

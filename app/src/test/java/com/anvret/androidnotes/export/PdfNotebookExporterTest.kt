@@ -112,12 +112,15 @@ class PdfNotebookExporterTest {
         strokes.images[pages[1].id] = listOf(image(1), image(2), deleted)
         assets.files[image(1).assetHash] = File("one")
 
-        export()
+        strokes.images[pages[2].id] = listOf(image(4))
+
+        val done = exporter.export(notebookId).toList().last() as ExportStep.Done
+        assertEquals("told to the user", 2, done.missingImages)
 
         val document = documents.single()
         assertEquals(3, document.expectedPages)
         assertEquals(
-            listOf(image(1) to File("one"), image(2) to null),
+            listOf(image(1) to File("one"), image(2) to null, image(4) to null),
             document.images.map { it.image to it.file },
         )
     }
@@ -276,9 +279,10 @@ class PdfNotebookExporterTest {
         val pages = mutableListOf<Pair<Page, List<Stroke>>>()
         var isClosed = false
 
-        override fun addPage(page: Page, images: List<ImageFile>, strokes: List<Stroke>) {
+        override fun addPage(page: Page, images: List<ImageFile>, strokes: List<Stroke>): Int {
             this.images += images
             pages += page to strokes
+            return images.count { it.file == null }
         }
 
         override fun writeTo(output: OutputStream) {

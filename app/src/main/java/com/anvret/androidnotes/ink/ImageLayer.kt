@@ -102,6 +102,9 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
 
     fun endFrame() = pictures.endFrame()
 
+    /** See [ImagePictures.retryFailed]. */
+    fun retryFailed() = pictures.retryFailed()
+
     /** Forgets everything decoded so far. */
     fun release() {
         scope.coroutineContext.cancelChildren()

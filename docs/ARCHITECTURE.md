@@ -134,7 +134,7 @@ cache/import/<uuid>                 a copy of an image being imported, deleted a
 - **Thumbnails** (`ThumbnailRepository`): one per page and theme, drawn when it is shown, off the main thread
   and one at a time. After the image, the file holds what it was drawn from (background, size, source,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
-  One that misses an image is shown, but not kept.
+  One that misses an image, or that could not decode it, is shown but not kept.
 - **Assets** (`AssetRepository`): always in this order: the file, written and synced under a temporary
   name then renamed; the `page_asset` row; the page or the image that shows it. `import`, or
   `importAll` for several files, keeps the assets from the purge until its block, which saves the
@@ -208,7 +208,8 @@ hand-over    → the stroke is not wet any more → dry stroke
   their own two threads with `BitmapRegionDecoder`. The tiles on screen take 64 MB at most (the largest
   images are shown less sharp beyond that), 80 MB with those loaded ahead or kept, and the small
   pictures 48 MB. Where a tile is not ready, the tiles of the last zoom or the small picture show. A missing asset shows a gray frame with a
-  cross. Its file is looked for again when its page is loaded again.
+  cross. What could not be read is tried again when other pages are loaded, when the app comes back on
+  screen and when an image is imported, never because of the failure itself.
 - **Images on any canvas**: `ImageRenderer` places, turns and cuts them, for the screen, the
   thumbnails and the PDF. They keep their real colors in dark mode.
 - **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths:
@@ -506,6 +507,7 @@ In both, the highlighter is transparent and under pen ink, and the images are un
 
 - **Images**: at 200 dots per inch. `PdfDocument` keeps their pixels until the file is written, so all
   the pages share 384 MB (`ImageBudget`): beyond that, the images of a page are less sharp.
+  One that cannot be read is a gray frame, and the message at the end says how many there are.
 
 - **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
   has no hole and, transparent, gets no darker.

@@ -63,9 +63,10 @@ internal class FileThumbnailRepository(
         val images = assetRepository.filesOf(content.images)
         val picture = painter.draw(page, images, content.strokes, theme)
         // What could not be read completely may be readable later, with the same page files.
-        val isComplete = content.readOnly == null && images.all { it.file != null }
-        if (isComplete) write(file, encodeThumbnail(picture, source))
-        return picture
+        if (content.readOnly == null && picture.isComplete) {
+            write(file, encodeThumbnail(picture.webp, source))
+        }
+        return picture.webp
     }
 
     /** Returns null if the file is missing, damaged, or not drawn from [source]. */

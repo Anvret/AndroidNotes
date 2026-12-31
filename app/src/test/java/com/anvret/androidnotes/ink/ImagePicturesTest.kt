@@ -22,6 +22,8 @@ class ImagePicturesTest {
         object : ImageLoader<String> {
             var isOpaque = true
             var isMissing = false
+            var tilesFail = false
+            var failedTiles = 0
             var gate: CompletableDeferred<Unit>? = null
             val loaded = mutableListOf<String>()
 
@@ -34,8 +36,12 @@ class ImagePicturesTest {
                 hash: AssetHash,
                 region: PixelRegion,
                 sample: Int,
-            ): String {
+            ): String? {
                 gate?.await()
+                if (tilesFail) {
+                    failedTiles++
+                    return null
+                }
                 return "$sample:${region.left},${region.top}".also { loaded += it }
             }
         }
@@ -131,6 +137,31 @@ class ImagePicturesTest {
         loader.isMissing = false
         settle(shown(ImageCrop.WHOLE, 400f))
         assertFalse(pictures.isMissing(hash))
+    }
+
+    @Test
+    fun `a failure is tried again when asked, never at each frame`() {
+        val part = ImageCrop(0f, 0f, 0.2f, 0.2f)
+        val image = shown(part, 4_000f, crop = part)
+        loader.isMissing = true
+        repeat(5) { settle(image) }
+        assertEquals(1, loader.loaded.size)
+        loader.isMissing = false
+        loader.tilesFail = true
+        pictures.retryFailed()
+        repeat(5) { settle(image) }
+        assertFalse(pictures.isMissing(hash))
+        assertEquals(1, loader.failedTiles)
+        assertEquals("not a gray cross", listOf("base"), frameOf(image))
+
+        pictures.retryFailed()
+        settle(image)
+        assertEquals(2, loader.failedTiles)
+        loader.tilesFail = false
+        // Off the screen and back.
+        frameOf()
+        settle(image)
+        assertEquals(listOf("1:0,0"), frameOf(image))
     }
 
     @Test

@@ -150,6 +150,10 @@
     <string name="export_progress">Pages exportées : %1$d sur %2$d</string>
     <string name="export_writing">Écriture du fichier…</string>
     <string name="export_saved">PDF enregistré dans Téléchargements.</string>
+    <plurals name="export_saved_without_images">
+        <item quantity="one">PDF enregistré dans Téléchargements, mais %d image n\'a pas pu être lue : un cadre gris la remplace.</item>
+        <item quantity="other">PDF enregistré dans Téléchargements, mais %d images n\'ont pas pu être lues : un cadre gris les remplace.</item>
+    </plurals>
     <string name="export_share">Partager</string>
     <!-- Name of the file of one page: the title of the notebook, then the page number. -->
     <string name="export_page_file_name">%1$s - page %2$d</string>

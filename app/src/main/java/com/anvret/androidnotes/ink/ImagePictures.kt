@@ -84,7 +84,7 @@ class ImagePictures<B : Any>(
         var image: B? = null
         var job: Job? = null
 
-        /** It cannot be read: it is not tried again. */
+        /** It cannot be read: tried again once it left the screen, or by [retryFailed]. */
         var isFailed = false
         var lastFrame = 0
     }
@@ -228,6 +228,18 @@ class ImagePictures<B : Any>(
         if (job.isActive) tile.job = job
     }
 
+    /**
+     * Reads again, once, what could not be read: a file may be back, or there may be memory again.
+     * Never to call because of a failure, or for each frame.
+     */
+    fun retryFailed() {
+        for (asset in assets.values) {
+            asset.isMissing = false
+            for (level in asset.levels) for (tile in level.known()) tile.isFailed = false
+        }
+        requestFrame()
+    }
+
     fun isMissing(hash: AssetHash): Boolean = assets[hash]?.isMissing == true
 
     /**
@@ -281,6 +293,7 @@ class ImagePictures<B : Any>(
             if (tile.lastFrame == frame) continue
             tile.job?.cancel()
             tile.job = null
+            tile.isFailed = false
         }
         val old = tiles.filter { it.image != null && it.lastFrame != frame }
         var excess = tiles.sumOf { if (it.image == null) 0 else it.bytes } - maxTileBytes

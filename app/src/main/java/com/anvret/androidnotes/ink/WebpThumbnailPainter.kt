@@ -3,6 +3,7 @@ package com.anvret.androidnotes.ink
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import com.anvret.androidnotes.data.ImageFile
+import com.anvret.androidnotes.data.thumbnails.DrawnThumbnail
 import com.anvret.androidnotes.data.thumbnails.ThumbnailPainter
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageTheme
@@ -29,7 +30,7 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
         images: List<ImageFile>,
         strokes: List<Stroke>,
         theme: PageTheme,
-    ): ByteArray {
+    ): DrawnThumbnail {
         val size = page.size
         val pixelsPerMm = LONG_SIDE_PX / maxOf(size.widthMm, size.heightMm)
         val bitmap =
@@ -38,33 +39,37 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
                 (size.heightMm * pixelsPerMm).roundToInt(),
                 Bitmap.Config.ARGB_8888,
             )
+        var isComplete = true
         try {
             renderers.getValue(theme).draw(Canvas(bitmap), page, strokes, pixelsPerMm) {
-                drawImages(it, images, imageRenderers.getValue(theme), pixelsPerMm)
+                isComplete = drawImages(it, images, imageRenderers.getValue(theme), pixelsPerMm)
             }
             val output = ByteArrayOutputStream()
             check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, output)) {
                 "Could not encode the thumbnail"
             }
-            return output.toByteArray()
+            return DrawnThumbnail(output.toByteArray(), isComplete)
         } finally {
             // Gives the memory back now rather than at the next garbage collection.
             bitmap.recycle()
         }
     }
 
-    /** One at a time in memory. */
+    /** One at a time in memory. Returns false if one of them could not be drawn. */
     private fun drawImages(
         canvas: Canvas,
         images: List<ImageFile>,
         renderer: ImageRenderer,
         pixelsPerMm: Float,
-    ) {
+    ): Boolean {
+        var isComplete = true
         for ((image, file) in images.map { it.image to it.file }) {
             val scale = pixelsPerMm / MICROMETERS_PER_MM
             val picture = file?.let { decodeAtMost(it, image.width * scale, image.height * scale) }
+            if (picture == null) isComplete = false
             renderer.draw(canvas, image, picture)
             picture?.recycle()
         }
+        return isComplete
     }
 }

@@ -26,6 +26,7 @@ class WebpThumbnailPainterTest {
         val webp =
             WebpThumbnailPainter(PageColors(paper = Color.WHITE, pattern = Color.BLACK))
                 .draw(page, emptyList(), listOf(stroke), PageTheme.LIGHT)
+                .webp
         val bitmap = BitmapFactory.decodeByteArray(webp, 0, webp.size)
 
         // 210 mm on 148 mm.
@@ -49,6 +50,7 @@ class WebpThumbnailPainterTest {
                     listOf(stroke),
                     PageTheme.DARK,
                 )
+                .webp
         val bitmap = BitmapFactory.decodeByteArray(webp, 0, webp.size)
 
         // 210 mm for 600 px.

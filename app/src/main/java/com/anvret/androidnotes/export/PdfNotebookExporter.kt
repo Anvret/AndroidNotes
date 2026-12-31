@@ -47,6 +47,7 @@ internal class PdfNotebookExporter(
         if (pages.isEmpty()) throw ExportException(Reason.MISSING)
         val pageNumber = if (pageId == null) null else pages.single().index + 1
 
+        var missingImages = 0
         val uri =
             newDocument(strokeStyle(), pages.size).use { document ->
                 emit(ExportStep.Drawing(0, pages.size))
@@ -57,13 +58,13 @@ internal class PdfNotebookExporter(
                         throw ExportException(Reason.PAGE_READ_ONLY, index + 1)
                     }
                     val images = assetRepository.filesOf(content.images)
-                    document.addPage(page, images, content.strokes)
+                    missingImages += document.addPage(page, images, content.strokes)
                     emit(ExportStep.Drawing(done + 1, pages.size))
                 }
                 emit(ExportStep.Writing)
                 write(document, names.fileName(notebook.title, pageNumber))
             }
-        emit(ExportStep.Done(uri))
+        emit(ExportStep.Done(uri, missingImages))
     }
         .flowOn(dispatcher)
 

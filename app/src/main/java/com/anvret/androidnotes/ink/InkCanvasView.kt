@@ -178,6 +178,7 @@ class InkCanvasView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onPagesChanged = ::resetNewPageSwipe
+        session.onAssetStored = imageLayer::retryFailed
         session.onToolChanged = ::invalidate
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
@@ -193,6 +194,7 @@ class InkCanvasView(
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
+        session.onAssetStored = null
         session.onToolChanged = null
         session.onPageShown = null
         surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
@@ -219,6 +221,7 @@ class InkCanvasView(
         super.onWindowVisibilityChanged(visibility)
         if (visibility == VISIBLE) {
             stylus.open()
+            imageLayer.retryFailed()
         } else {
             stylus.stopGestures()
             imageTouch.cancel()
@@ -324,6 +327,7 @@ class InkCanvasView(
         }
         for (background in previous.values) background.release()
         dryLayer.keepPages(backgrounds.mapTo(HashSet()) { it.page.id })
+        imageLayer.retryFailed()
     }
 
     private fun onViewportChanged() {

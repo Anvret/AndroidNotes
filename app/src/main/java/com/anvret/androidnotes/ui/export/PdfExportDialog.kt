@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
@@ -50,7 +51,13 @@ private fun SavedDialog(saved: PdfExportUiState.Saved, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(R.string.export_title)) },
-        text = { Text(stringResource(R.string.export_saved)) },
+        text = {
+            val missing = saved.missingImages
+            Text(
+                if (missing == 0) stringResource(R.string.export_saved)
+                else pluralStringResource(R.plurals.export_saved_without_images, missing, missing),
+            )
+        },
         confirmButton = {
             TextButton(onClick = onClose) { Text(stringResource(R.string.action_close)) }
         },

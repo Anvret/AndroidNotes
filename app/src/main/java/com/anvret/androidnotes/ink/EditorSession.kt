@@ -84,6 +84,9 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
      */
     var onPagesChanged: (() -> Unit)? = null
 
+    /** To call when an image was imported: its file may have been missing. Set by the view. */
+    var onAssetStored: (() -> Unit)? = null
+
     /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
     var onPageShown: (() -> Unit)? = null
 

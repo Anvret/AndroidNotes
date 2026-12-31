@@ -196,7 +196,13 @@ class FileThumbnailRepositoryTest {
         assertFalse(file.exists())
 
         assets.files[image(1).assetHash] = File("one")
+        // This time there is no memory for it.
+        painter.canDecode = false
         assertEquals("BLANK 0 images [one]", picture())
+        assertFalse(file.exists())
+        painter.canDecode = true
+        picture()
+        assertTrue(file.exists())
     }
 
     @Test
@@ -245,6 +251,7 @@ class FileThumbnailRepositoryTest {
         val maxActive = AtomicInteger()
         private val active = AtomicInteger()
 
+        var canDecode = true
         override var version = "1"
 
         override fun draw(
@@ -252,7 +259,7 @@ class FileThumbnailRepositoryTest {
             images: List<ImageFile>,
             strokes: List<Stroke>,
             theme: PageTheme,
-        ): ByteArray {
+        ): DrawnThumbnail {
             maxActive.accumulateAndGet(active.incrementAndGet(), ::maxOf)
             Thread.sleep(1)
             drawn.incrementAndGet()
@@ -260,7 +267,9 @@ class FileThumbnailRepositoryTest {
             val numbers = strokes.filter { it.deletedAt == null }.map { it.points.x(0) }
             var picture = "${page.background} ${numbers.ifEmpty { listOf(0) }.joinToString(" ")}"
             if (images.isNotEmpty()) picture += " images ${images.map { it.file }}"
-            return (if (theme == DARK) "$picture dark" else picture).encodeToByteArray()
+            if (theme == DARK) picture += " dark"
+            val isComplete = canDecode && images.all { it.file != null }
+            return DrawnThumbnail(picture.encodeToByteArray(), isComplete)
         }
     }
 }

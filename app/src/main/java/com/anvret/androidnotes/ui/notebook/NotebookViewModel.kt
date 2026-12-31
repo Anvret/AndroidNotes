@@ -425,6 +425,7 @@ class NotebookViewModel(
         val page =
             repository.pages(notebookId).first().find { it.id == pageId }
                 ?: throw PageActionException(PageActionException.Reason.PAGE_MISSING)
+        session.onAssetStored?.invoke()
         assetRepository.addToPage(pageId, image.hash)
         val place = newImagePlace(page.size, image.widthPx, image.heightPx)
         val added = session.ink.addImage(page, image.hash, place)
