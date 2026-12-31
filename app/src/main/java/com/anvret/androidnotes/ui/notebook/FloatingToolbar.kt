@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +64,8 @@ class ToolbarActions(
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
     val onSelectTool: (Tool) -> Unit,
-    val onRuler: () -> Unit,
+    /** Shows the ruler, or hides it. */
+    val onRuler: (isShown: Boolean) -> Unit,
     val onChangeSettings: ((ToolSettings) -> ToolSettings) -> Unit,
     val onEdit: (ToolEditor) -> Unit,
 )
@@ -125,7 +127,7 @@ private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions, tap
         taps.onTap(SystemClock.uptimeMillis()) { actions.onEdit(ToolEditor.Options(tool)) }
     }
     if (uiState.showRulerButton) {
-        ActionButton(R.drawable.ic_ruler, R.string.toolbar_ruler, actions.onRuler)
+        RulerButton(uiState.isRulerShown, actions.onRuler)
     }
     uiState.tool.strokeTool?.let { Favorites(it, uiState, actions, taps) }
 }
@@ -178,14 +180,38 @@ private fun ToolButton(
     @StringRes label: Int,
     selected: Boolean,
     onSelect: () -> Unit,
+) =
+    HighlightedButton(
+        icon = icon,
+        label = label,
+        highlighted = selected,
+        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect),
+    )
+
+/** Not a tool: the ruler is used with the pen or the highlighter. */
+@Composable
+private fun RulerButton(isShown: Boolean, onChange: (Boolean) -> Unit) =
+    HighlightedButton(
+        icon = R.drawable.ic_ruler,
+        label = R.string.toolbar_ruler,
+        highlighted = isShown,
+        modifier = Modifier.toggleable(isShown, role = Role.Switch, onValueChange = onChange),
+    )
+
+@Composable
+private fun HighlightedButton(
+    @DrawableRes icon: Int,
+    @StringRes label: Int,
+    highlighted: Boolean,
+    modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     ButtonFrame(
         icon = icon,
         label = label,
-        tint = if (selected) colors.primary else colors.onSurface,
-        background = if (selected) colors.primaryContainer else Color.Transparent,
-        modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onSelect),
+        tint = if (highlighted) colors.primary else colors.onSurface,
+        background = if (highlighted) colors.primaryContainer else Color.Transparent,
+        modifier = modifier,
     )
 }
 

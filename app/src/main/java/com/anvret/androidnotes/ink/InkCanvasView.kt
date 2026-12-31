@@ -102,6 +102,8 @@ class InkCanvasView(
     /** Called when a finger is held on a page, with its place in view pixels. */
     var onPageLongPress: ((page: Page, xPx: Float, yPx: Float) -> Unit)? = null
 
+    private val ruler = RulerLayer(resources, session, configuration.scaledTouchSlop.toFloat())
+
     private val doubleTaps =
         FingerDoubleTaps(
             configuration.scaledTouchSlop.toFloat(),
@@ -140,12 +142,18 @@ class InkCanvasView(
         invalidate()
     }
 
+    fun setRulerColors(colors: RulerColors) {
+        ruler.setColors(colors)
+        invalidate()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         session.onPagesChanged = ::resetNewPageSwipe
         session.onToolChanged = ::invalidate
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
+        session.onRulerChanged = ::invalidate
         session.selection.onChanged = ::invalidate
         stylus.open()
         surfaceControl = rootSurfaceControl?.also {
@@ -163,6 +171,7 @@ class InkCanvasView(
         stylus.stopGestures()
         stylus.close()
         session.ink.onInkChanged = null
+        session.onRulerChanged = null
         session.selection.onChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
@@ -235,6 +244,8 @@ class InkCanvasView(
         }
         dryLayer.endFrame()
         stylus.prepareTool()
+        ruler.draw(canvas)
+        // Over the ruler: the stylus grabs them there too.
         val frame = stylus.drawSelection(canvas)
         val isMoving = session.selection.selected?.isMoving == true
         onSelectionFrame?.invoke(frame.takeIf { !isMoving })
@@ -268,6 +279,7 @@ class InkCanvasView(
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
             ignoredPointers.clear()
+            ruler.releaseFingers()
             // The pages must not slide under the stylus.
             if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) finishOverscroll()
         }
@@ -286,6 +298,8 @@ class InkCanvasView(
         if (action == MotionEvent.ACTION_MOVE) {
             readFingers(event, liftedIndex = -1)
             if (fingerCount > 0) onFingersMoved(event)
+            // After the pages, so that it stays under its fingers.
+            if (ruler.move(event)) invalidate()
         } else if (event.getToolType(event.actionIndex) == MotionEvent.TOOL_TYPE_FINGER) {
             onFingersChanged(event)
         } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
@@ -306,23 +320,34 @@ class InkCanvasView(
 
     /** The stylus lands: nothing must move under it. */
     private fun stopPages() {
+        ruler.releaseFingers()
         scroller.forceFinished(true)
         finishOverscroll()
     }
 
-    /** Whether [event] only says that an ignored pointer landed or was lifted. */
+    /**
+     * Whether [event] only says that an ignored pointer landed or was lifted. The fingers on the
+     * ruler are ignored too: they do nothing to the pages.
+     */
     private fun isIgnoredChange(event: MotionEvent): Boolean {
         val index = event.actionIndex
         val id = event.getPointerId(index)
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_POINTER_DOWN -> {
-                val covered = coveredArea.covers(event.getX(index), event.getY(index))
+                // The first pointer of a touch: the end of the last gesture may never have come.
+                val isPenDown = event.actionMasked != MotionEvent.ACTION_DOWN && stylus.isPenDown
+                val covered =
+                    coveredArea.covers(event.getX(index), event.getY(index)) ||
+                        ruler.land(event, index, isPenDown)
                 if (covered) ignoredPointers.add(id)
                 covered
             }
             MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_POINTER_UP -> ignoredPointers.remove(id)
+            MotionEvent.ACTION_POINTER_UP -> {
+                ruler.lift(id)
+                ignoredPointers.remove(id)
+            }
             else -> false
         }
     }

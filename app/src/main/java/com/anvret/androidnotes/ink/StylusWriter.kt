@@ -46,6 +46,9 @@ class StylusWriter(
     private var predictor = MotionEventPredictor.newInstance(parent)
     private val recorder = StrokeRecorder()
 
+    /** Moves the points before they are recorded, and the predicted ones in the same way. */
+    private val rulerGuide = RulerGuide()
+
     private val scribbles = ScribbleEraser(session, ::InkHitTest)
     private val strokes = StrokeWriter(session.ink, this, scribbles::onStrokeFinished)
     private val eraser = StylusEraser(parent, session)
@@ -84,12 +87,18 @@ class StylusWriter(
     /** Called when the stylus lands on a page that is read-only. */
     var onReadOnlyPage: (() -> Unit)? = null
 
+    /**
+     * Whether the stylus is down, whatever it does, even nothing: a finger that lands may be the
+     * palm. From its landing to its end: lifted, cancelled, [stopGestures] or [close].
+     */
+    val isPenDown: Boolean
+        get() = eraser.isErasing || lasso.isActive || strokes.isPenDown
+
     val isErasing: Boolean
         get() = eraser.isErasing
 
     /** See [StrokeWriter.holdsPages]. Nor must they move under the eraser or the lasso. */
-    fun holdsPages(timeMs: Long): Boolean =
-        eraser.isErasing || lasso.isActive || strokes.holdsPages(timeMs)
+    fun holdsPages(timeMs: Long): Boolean = isPenDown || strokes.holdsPages(timeMs)
 
     /** To call for each frame: gets the pages on screen ready for the tool that is chosen. */
     fun prepareTool() {
@@ -108,6 +117,7 @@ class StylusWriter(
         eraser.cancelPreparation()
         lasso.cancel()
         lasso.cancelPreparation()
+        strokes.liftPen()
         followEnd(isInterrupted = true)
         parent.removeCallbacks(leaveIfAway)
         buttons.leave()
@@ -141,6 +151,7 @@ class StylusWriter(
 
     /** Removes the wet layer. The unfinished stroke is dropped, the finished ones become dry. */
     fun close() {
+        strokes.liftPen()
         val view = wetView ?: return
         wetView = null
         parent.removeCallbacks(replaceIfStuck)
@@ -205,11 +216,13 @@ class StylusWriter(
                 // The end of the last stroke never came.
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                     cancelStroke(event)
+                    strokes.liftPen()
                     eraser.stop()
                     lasso.cancel()
                     followEnd(isInterrupted = true)
                 }
                 val isStylus = StylusButtons.isStylus(event.getToolType(index))
+                if (isStylus) strokes.landPen(event.getPointerId(index))
                 val isBusy = eraser.isErasing || lasso.isActive
                 if (strokes.canStart(isStylus, isIgnored) && !isBusy) start(event, index)
             }
@@ -221,6 +234,7 @@ class StylusWriter(
                 }
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_POINTER_UP -> {
+                strokes.liftPen(event.getPointerId(index))
                 eraser.finish(event)
                 lasso.finish(event)
                 if (event.getPointerId(index) != strokes.writingPointerId) return
@@ -233,6 +247,7 @@ class StylusWriter(
                 eraser.stop()
                 lasso.cancel()
                 cancelStroke(event)
+                strokes.liftPen()
             }
         }
     }
@@ -244,16 +259,11 @@ class StylusWriter(
                 lasso.isSelectionVisible,
             )
         ignoresTap = landing == Landing.TOOL_UNLESS_TAP
+        onLand?.invoke()
         val tool = tools.tool.value
         when (tool) {
-            Tool.ERASER -> {
-                onLand?.invoke()
-                startErasing(event, index)
-            }
-            Tool.LASSO -> {
-                onLand?.invoke()
-                if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
-            }
+            Tool.ERASER -> startErasing(event, index)
+            Tool.LASSO -> if (!lasso.start(event, index)) onReadOnlyPage?.invoke()
             else -> startWriting(event, index, tool.strokeTool ?: return)
         }
         if (isInGesture) tools.startGesture()
@@ -261,10 +271,20 @@ class StylusWriter(
 
     private fun startWriting(event: MotionEvent, index: Int, tool: StrokeTool) {
         val wetView = wetView ?: return
-        onLand?.invoke()
         val viewport = session.viewport
         val pageIndex = viewport.pageAt(event.getX(index), event.getY(index))
         if (pageIndex == PageLayout.NO_PAGE) return
+        val settings = session.toolSettings.brush(tool)
+        val widthMm = settings.width / MICROMETERS_PER_MM.toDouble()
+        val isDrawn =
+            rulerGuide.start(
+                session.ruler,
+                viewport,
+                widthMm,
+                event.getX(index),
+                event.getY(index),
+            )
+        if (!isDrawn) return
         val page = session.pages[pageIndex]
         val target = session.ink.target(page)
         if (target == null) {
@@ -283,7 +303,6 @@ class StylusWriter(
         val scale = viewport.pixelsPerMm.toFloat()
         pageToView.setScale(scale, scale)
         pageToView.postTranslate(left, top)
-        val settings = session.toolSettings.brush(tool)
         val id =
             wetView.startStroke(
                 inkInput(recorder.x(0), recorder.y(0), recorder.t(0)),
@@ -336,7 +355,7 @@ class StylusWriter(
             cancelStroke(event)
             return
         }
-        val stroke = strokes.finish(recorder.toPoints(), event.eventTime)
+        val stroke = strokes.finish(recorder.toPoints(), event.eventTime, rulerGuide.isGuided)
         if (stroke == null) {
             onReadOnlyPage?.invoke()
             return
@@ -388,9 +407,10 @@ class StylusWriter(
     // Points
 
     private fun record(event: MotionEvent, index: Int) {
+        rulerGuide.move(event.getX(index), event.getY(index))
         recorder.add(
-            event.getX(index),
-            event.getY(index),
+            rulerGuide.xPx,
+            rulerGuide.yPx,
             event.eventTime,
             event.getPressure(index),
             event.getAxisValue(MotionEvent.AXIS_TILT, index),
@@ -401,9 +421,13 @@ class StylusWriter(
     /** The points the screen measured since the last event. */
     private fun recordHistory(event: MotionEvent, index: Int) {
         for (position in 0 until event.historySize) {
-            recorder.add(
+            rulerGuide.move(
                 event.getHistoricalX(index, position),
                 event.getHistoricalY(index, position),
+            )
+            recorder.add(
+                rulerGuide.xPx,
+                rulerGuide.yPx,
                 event.getHistoricalEventTime(position),
                 event.getHistoricalPressure(index, position),
                 event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, index, position),
@@ -423,6 +447,7 @@ class StylusWriter(
     private fun predict(pointerId: Int) {
         predictedInputs.clear()
         val prediction = predictor.predict() ?: return
+        rulerGuide.mark()
         try {
             val index = prediction.findPointerIndex(pointerId)
             if (index < 0) return
@@ -441,10 +466,16 @@ class StylusWriter(
                     if (isLast) prediction.getY(index)
                     else prediction.getHistoricalY(index, position)
                 if (t <= lastT || !xPx.isFinite() || !yPx.isFinite()) continue
-                predictedInputs.addPoint(recorder.pageX(xPx), recorder.pageY(yPx), t)
+                rulerGuide.move(xPx, yPx)
+                predictedInputs.addPoint(
+                    recorder.pageX(rulerGuide.xPx),
+                    recorder.pageY(rulerGuide.yPx),
+                    t,
+                )
                 lastT = t
             }
         } finally {
+            rulerGuide.rewind()
             prediction.recycle()
         }
     }
