@@ -435,6 +435,108 @@ class JournalStrokeRepositoryTest {
         assertFalse(directory.exists())
     }
 
+    @Test
+    fun `a merge goes after the edits not on disk yet, and into the page file`() = runTest {
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        val erased = stroke(0).withDeletedAt(2_000, now = 2_000)
+        val expected = PageStrokes(listOf(erased, stroke(1)), images = listOf(image(0)))
+
+        assertEquals(expected, repository.merge(PAGE, expected))
+
+        assertEquals(expected, reload())
+        assertEquals(listOf(pageFile.name), directory.list()?.toList())
+        // The page can still be written on.
+        repository.save(PAGE, add(2))
+        runCurrent()
+        assertEquals(expected.strokes + stroke(2), reload().strokes)
+    }
+
+    @Test
+    fun `merging what a page already has writes nothing`() = runTest {
+        val files = FailingFileLayer()
+        val repository = repository(files)
+        assertEquals(
+            PageStrokes(emptyList()),
+            repository.merge(PAGE, PageStrokes(emptyList())),
+        )
+        assertFalse(directory.exists())
+        repository.save(PAGE, add(0))
+        runCurrent()
+        val operations = files.operations
+
+        repository.merge(PAGE, PageStrokes(strokes(0..0)))
+
+        assertEquals(operations, files.operations)
+    }
+
+    @Test
+    fun `a crash at any step of a merge leaves the old page or the merged one`() = runTest {
+        for (crashAt in 0..2) {
+            for (writtenPart in listOf(0.0, 0.5, 1.0)) {
+                directory.deleteRecursively()
+                val files = FailingFileLayer()
+                val repository = repository(files)
+                repository.saveNewPage(PAGE, strokes(0..0))
+                repository.save(PAGE, add(1))
+                runCurrent()
+                val start = files.operations
+                files.failure = { if (it - start >= crashAt) writtenPart else null }
+                val copy = PageStrokes(strokes(2..2))
+
+                val result = runCatching { repository.merge(PAGE, copy) }
+
+                assertTrue(result.exceptionOrNull() is IOException)
+                val restarted = repository()
+                val left = restarted.load(PAGE)
+                assertEquals(PageStrokes(strokes(0..(if (crashAt < 2) 1 else 2))), left)
+                restarted.merge(PAGE, copy)
+                assertEquals(PageStrokes(strokes(0..2)), reload())
+            }
+        }
+    }
+
+    @Test
+    fun `a damaged journal is copied before a merge replaces it`() = runTest {
+        val bytes = writeCorruptedJournal()
+
+        repository().merge(PAGE, PageStrokes(strokes(3..3)))
+
+        assertEquals(PageStrokes(listOf(stroke(0), stroke(3))), reload())
+        assertArrayEquals(bytes, corruptFile.readBytes())
+    }
+
+    @Test
+    fun `a merge refuses a page that this app can only read`() = runTest {
+        writeJournal(encodeRecords(listOf(add(2))))
+        val journal = journalFile.readBytes()
+        val bytes = encodePageFile(PAGE.id, PageContent(strokes(0..0))).also { it[3]++ }
+        pageFile.writeBytes(bytes)
+
+        val result = runCatching { repository().merge(PAGE, PageStrokes(strokes(1..1))) }
+
+        assertTrue(result.exceptionOrNull() is PageReadOnlyException)
+        assertArrayEquals(bytes, pageFile.readBytes())
+        assertArrayEquals(journal, journalFile.readBytes())
+    }
+
+    @Test
+    fun `a deleted notebook takes ink again once it is allowed`() = runTest {
+        val repository = repository()
+        repository.save(PAGE, add(0))
+        repository.deleteNotebook(PAGE.notebookId)
+        val copy = PageStrokes(strokes(1..1))
+        assertTrue(runCatching { repository.merge(PAGE, copy) }.isFailure)
+        assertFalse(directory.exists())
+
+        repository.allowNotebook(PAGE.notebookId)
+        repository.merge(PAGE, copy)
+        repository.save(PAGE, add(2))
+        runCurrent()
+
+        assertEquals(PageStrokes(strokes(1..2)), reload())
+    }
+
     private fun TestScope.repository(files: FileLayer = DiskFileLayer) =
         JournalStrokeRepository(
             folder.root,

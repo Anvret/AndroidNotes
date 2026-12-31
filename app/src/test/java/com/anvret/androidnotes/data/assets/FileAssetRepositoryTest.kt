@@ -254,6 +254,25 @@ class FileAssetRepositoryTest {
     }
 
     @Test
+    fun `a page from elsewhere is registered even without its files, which are then kept`() =
+        runTest {
+            val repository = repository()
+            val missing = assetHash(0)
+            repository.import(open("abc")) { repository.addToPage(UUID(1, 1), it) }
+
+            assertEquals(
+                setOf(missing),
+                repository.addAllToPage(PAGE.id, setOf(ABC, missing)),
+            )
+            assertEquals(emptySet<AssetHash>(), repository.addAllToPage(PAGE.id, emptySet()))
+
+            assertTrue(PageAssetEntity(PAGE.id, missing.value) in dao.rows)
+            dao.rows -= PageAssetEntity(UUID(1, 1), ABC.value)
+            repository.deleteUnused()
+            assertStored(ABC)
+        }
+
+    @Test
     fun `a purge during an import keeps its files, whatever the step`() = runTest {
         val repository = repository()
         val beforeRow = CompletableDeferred<Unit>()

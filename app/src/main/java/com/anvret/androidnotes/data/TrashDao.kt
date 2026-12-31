@@ -17,6 +17,13 @@ interface TrashDao {
     )
     suspend fun startPurge(deletedBefore: Long, now: Long)
 
+    /** Starts the purge of a notebook, even if it is not in the trash. */
+    @Query(
+        "UPDATE notebook SET deletedAt = 0, updatedAt = MAX(:now, updatedAt + 1) " +
+            "WHERE id = :id AND (deletedAt IS NULL OR deletedAt > 0)",
+    )
+    suspend fun startPurgeOf(id: UUID, now: Long)
+
     @Query("SELECT id FROM notebook WHERE deletedAt = 0") suspend fun notebooksToPurge(): List<UUID>
 
     /** All the pages of a notebook, the deleted ones included. */

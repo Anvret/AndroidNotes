@@ -3,6 +3,7 @@ package com.anvret.androidnotes.data.strokes
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.merge.mergeContents
 import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
@@ -54,13 +55,10 @@ internal class PageStore(
 
     /** Reads the page, then applies [pending], the edits that are not on disk yet. */
     fun read(pending: Collection<StrokeEdit>): PageStrokes {
-        val content = readFiles()
-        pending.forEach { content.merge(it) }
-        return PageStrokes(
-            content.strokes.values.sortedWith(Stroke.DRAWING_ORDER),
-            content.readOnly,
-            content.images.values.sortedWith(PageImage.DRAWING_ORDER),
-        )
+        val files = readFiles()
+        pending.forEach { files.merge(it) }
+        val content = files.toPageContent()
+        return PageStrokes(content.strokes, files.readOnly, content.images)
     }
 
     /**
@@ -89,12 +87,31 @@ internal class PageStore(
         val content = readFiles()
         content.readOnly?.let { throw PageReadOnlyException(it) }
         if (content.journalLength == 0L) return
+        replaceFiles(content, content.toPageContent())
+    }
+
+    /**
+     * Merges another copy of the page into its page file, and the journal with it. Writes nothing
+     * if the copy has nothing new. Returns what the page now has.
+     *
+     * @throws IOException if it could not finish, or if the page is read-only. Then the page has
+     *   its old content or the merged one, never a part of it.
+     */
+    fun merge(copy: PageContent): PageStrokes {
+        val content = readFiles()
+        content.readOnly?.let { throw PageReadOnlyException(it) }
+        val current = content.toPageContent()
+        val merged = mergeContents(current, copy)
+        if (merged != current) replaceFiles(content, merged)
+        return PageStrokes(merged.strokes, images = merged.images)
+    }
+
+    /** @param old what the files have now */
+    private fun replaceFiles(old: Content, new: PageContent) {
         // The journal can also have been damaged since it was first read.
-        isJournalCorrupted =
-            content.isJournalCorrupted || content.journalLength < (journalLength ?: 0)
+        isJournalCorrupted = old.isJournalCorrupted || old.journalLength < (journalLength ?: 0)
         keepCorruptedJournal()
-        val merged = PageContent(content.strokes.values.toList(), content.images.values.toList())
-        writeAtomically(pageFile, encodePageFile(pageId, merged))
+        writeAtomically(pageFile, encodePageFile(pageId, new))
         // A crash here is harmless: replaying the journal on the new page file changes nothing.
         files.delete(journalFile)
         journalLength = 0
@@ -135,6 +152,13 @@ internal class PageStore(
             strokes.merge(edit)
             images.merge(edit.images)
         }
+
+        /** In drawing order. */
+        fun toPageContent() =
+            PageContent(
+                strokes.values.sortedWith(Stroke.DRAWING_ORDER),
+                images.values.sortedWith(PageImage.DRAWING_ORDER),
+            )
     }
 
     private fun readFiles(): Content {

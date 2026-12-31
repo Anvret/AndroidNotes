@@ -51,6 +51,16 @@ interface StrokeRepository {
     )
 
     /**
+     * Merges into [page] what another copy of it has, by the rules of `data/merge/MergeRules.kt`,
+     * and returns all that the page now has. It goes after every edit already given to [save],
+     * those not on disk yet included. Unlike [save], returns when it is on disk, and does not
+     * retry. The files do not change if there is nothing new.
+     *
+     * @throws java.io.IOException if it fails, or if the page is read-only. It keeps its content.
+     */
+    suspend fun merge(page: Page, copy: PageStrokes): PageStrokes
+
+    /**
      * A text that changes each time the ink of [page] changes on disk: the current one, then every
      * new one. It stays the same after a restart, but a compaction can also change it.
      */
@@ -62,6 +72,12 @@ interface StrokeRepository {
      * failure, it can be called again.
      */
     suspend fun deleteNotebook(notebookId: UUID)
+
+    /**
+     * Accepts writes again for a notebook that comes back from elsewhere after [deleteNotebook]. To
+     * call once its purge has ended, before the first write.
+     */
+    fun allowNotebook(notebookId: UUID)
 }
 
 /** One undoable user action on the ink and the images of a page. */

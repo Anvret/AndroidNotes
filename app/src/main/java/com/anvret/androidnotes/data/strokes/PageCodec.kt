@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data.strokes
 
 import com.anvret.androidnotes.data.DeletionChange
+import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.proto.DeletionChangeMessage
@@ -66,6 +67,15 @@ internal fun decodePageFile(bytes: ByteArray, pageId: UUID): PageContent = decod
     require(file.page_id.toUuid() == pageId) { "The file belongs to another page" }
     PageContent(file.strokes.map { it.toStroke() }, file.images.map { it.toImage() })
 }
+
+/** The content of a page file that is not one of this device, or why it cannot be read. */
+internal fun readPageFile(bytes: ByteArray, pageId: UUID): PageStrokes =
+    try {
+        val content = decodePageFile(bytes, pageId)
+        PageStrokes(content.strokes, images = content.images)
+    } catch (e: PageReadOnlyException) {
+        PageStrokes(emptyList(), e.reason)
+    }
 
 /** Returns the content of a page file: [payload], the protobuf bytes, then their CRC32. */
 internal fun withFooter(payload: ByteArray): ByteArray =
