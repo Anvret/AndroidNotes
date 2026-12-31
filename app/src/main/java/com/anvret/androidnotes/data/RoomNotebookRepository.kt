@@ -197,7 +197,8 @@ class RoomNotebookRepository(
         if (changed == page) page else update(page, changed).after
     }
 
-    private suspend fun <T> pageAction(action: suspend () -> T): T =
+    /** The merge uses it too: nothing else writes a page row meanwhile. */
+    internal suspend fun <T> pageAction(action: suspend () -> T): T =
         withContext(NonCancellable) {
             pageActions.withLock { withIOExceptions { action() } }
         }

@@ -1,0 +1,574 @@
+package com.anvret.androidnotes.data.merge
+
+import com.anvret.androidnotes.data.AssetDao
+import com.anvret.androidnotes.data.DeviceIdStore
+import com.anvret.androidnotes.data.FakeNotebookDao
+import com.anvret.androidnotes.data.MemoryPreferences
+import com.anvret.androidnotes.data.NotebookCopy
+import com.anvret.androidnotes.data.NotebookMergeResult
+import com.anvret.androidnotes.data.NotebookOutcome
+import com.anvret.androidnotes.data.OpenInk
+import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PageAssetEntity
+import com.anvret.androidnotes.data.PageCopy
+import com.anvret.androidnotes.data.PageOutcome
+import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.RoomNotebookRepository
+import com.anvret.androidnotes.data.RoomTrashPurge
+import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.TrashDao
+import com.anvret.androidnotes.data.assets.FileAssetRepository
+import com.anvret.androidnotes.data.proto.PageFile
+import com.anvret.androidnotes.data.strokes.FailingFileLayer
+import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.PAGE
+import com.anvret.androidnotes.data.strokes.PageContent
+import com.anvret.androidnotes.data.strokes.encodePageFile
+import com.anvret.androidnotes.data.strokes.image
+import com.anvret.androidnotes.data.strokes.readPageFile
+import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.data.strokes.withFooter
+import com.anvret.androidnotes.data.toEntity
+import com.anvret.androidnotes.data.toModel
+import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.Notebook
+import com.anvret.androidnotes.model.Page
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import kotlin.random.Random
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** Merges with real page files and a fake database. */
+class NotebookMergerTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val otherPage = PAGE.copy(id = UUID(0x6000, 9), orderKey = FractionalIndex("a1"))
+
+    // Properties, on generated notebooks.
+
+    @Test
+    fun `copies give the same notebook in any order, and writing them again changes no file`() =
+        runTest {
+            val random = Random(870)
+            repeat(40) { case ->
+                val copies = List(3) { randomNotebook(random) }
+                val results =
+                    listOf(listOf(0, 1, 2), listOf(2, 0, 1), listOf(1, 2, 0, 1)).mapIndexed {
+                        index,
+                        order ->
+                        val device = Device("$case-$index")
+                        for (copy in order) assertTrue(device.merge(copies[copy]).isComplete)
+                        val files = device.fileBytes()
+                        for (copy in order) assertTrue(device.merge(copies[copy]).isComplete)
+                        assertEquals(files, device.fileBytes())
+                        device.notebook()
+                    }
+                assertEquals("case $case", 1, results.toSet().size)
+            }
+        }
+
+    @Test
+    fun `two devices that merge each other end up with the same notebook`() = runTest {
+        val random = Random(871)
+        repeat(60) { case ->
+            val a = Device("a$case").apply { put(randomNotebook(random)) }
+            val b = Device("b$case").apply { put(randomNotebook(random)) }
+
+            a.merge(b.notebook())
+            b.merge(a.notebook())
+            a.merge(b.notebook())
+
+            assertEquals("case $case", a.notebook(), b.notebook())
+        }
+    }
+
+    @Test
+    fun `a merge killed at any step loses nothing, and the next one finishes it`() = runTest {
+        val random = Random(872)
+        repeat(25) { case ->
+            val local = randomNotebook(random).takeIf { case % 5 != 0 }
+            val copy = randomNotebook(random)
+            val whole = Device("whole$case").apply { local?.let { put(it) } }
+            val stepsBefore = whole.steps
+            whole.merge(copy)
+            val expected = whole.notebook()
+
+            for (killedAt in 0 until whole.steps - stepsBefore) {
+                val device = Device("$case-$killedAt").apply { local?.let { put(it) } }
+                device.failFrom = device.steps + killedAt
+                runCatching { device.merge(copy) }
+                device.failFrom = Int.MAX_VALUE
+                device.restart()
+
+                val left = device.notebookOrNull()
+                for ((id, page) in local?.pages.orEmpty()) {
+                    val strokes = left?.pages?.get(id)?.content?.strokes.orEmpty()
+                    val ids = strokes.map { it.id }
+                    assertTrue(ids.containsAll(page.content.strokes.map { it.id }))
+                }
+                assertTrue(device.merge(copy).isComplete)
+                assertEquals("case $case killed at $killedAt", expected, device.notebook())
+            }
+        }
+    }
+
+    // A notebook that is new on this device.
+
+    @Test
+    fun `a new notebook arrives with its ink, even if its assets are missing`() = runTest {
+        val device = Device()
+        val here = device.addAsset("here")
+        val image = image(0)
+        val known = image(1).copy(assetHash = here)
+        val copy = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)), listOf(image, known)))
+
+        val result = device.merge(copy)
+
+        assertEquals(setOf(image.assetHash), result.missingAssets)
+        assertEquals(PageOutcome.Merged, result.pages[PAGE.id])
+        assertEquals(copy, device.notebook())
+        assertEquals(
+            setOf(image, known).map { PageAssetEntity(PAGE.id, it.assetHash.value) }.toSet(),
+            device.dao.assets,
+        )
+    }
+
+    @Test
+    fun `a notebook purged since the app started can come back with its IDs`() = runTest {
+        val device = Device()
+        val copy = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
+        device.put(copy)
+        assertEquals(NotebookOutcome.PURGED, device.app.merger.applyPurgeMark(NOTEBOOK.id))
+        assertNull(device.notebookOrNull())
+
+        device.merge(copy)
+        // The next strokes are saved too.
+        device.app.strokes.save(PAGE, StrokeEdit(added = listOf(stroke(1))))
+        runCurrent()
+        device.restart()
+
+        assertEquals(
+            listOf(stroke(0), stroke(1)),
+            device.notebook().pages.getValue(PAGE.id).content.strokes,
+        )
+    }
+
+    // Deletions and purges.
+
+    @Test
+    fun `ink newer than the deletions brings back the page and its notebook`() = runTest {
+        val device = Device()
+        val deletedPage = PAGE.copy(updatedAt = 4_000, deletedAt = 4_000)
+        val deletedNotebook = NOTEBOOK.copy(updatedAt = 5_000, deletedAt = 5_000)
+        device.put(state(deletedNotebook, deletedPage to PageContent(listOf(stroke(0)))))
+        val drawn = stroke(1).copy(createdAt = 6_000, updatedAt = 6_000)
+
+        device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0), drawn))))
+
+        assertNull(device.notebook().row.deletedAt)
+        assertEquals(deletedPage.copy(deletedAt = null), device.page())
+    }
+
+    @Test
+    fun `newer ink on a page that only this device has keeps the notebook`() = runTest {
+        val device = Device()
+        val ink = PageContent(listOf(stroke(1).copy(updatedAt = 6_000)))
+        device.put(state(NOTEBOOK, PAGE to ink))
+
+        device.merge(state(NOTEBOOK.copy(updatedAt = 5_000, deletedAt = 5_000)))
+
+        assertNull(device.notebook().row.deletedAt)
+    }
+
+    @Test
+    fun `a purge mark beats newer ink, and never creates a notebook`() = runTest {
+        val device = Device()
+        val newer = PageContent(listOf(stroke(0).copy(updatedAt = Long.MAX_VALUE)))
+        val copy = state(NOTEBOOK, PAGE to newer)
+        val purged = NotebookCopy(copy.row, copy.toCopy().pages, isPurged = true)
+
+        assertEquals(NotebookOutcome.PURGED, device.app.merger.merge(purged).notebook)
+        assertNull(device.notebookOrNull())
+
+        device.put(copy)
+        assertEquals(NotebookOutcome.PURGED, device.app.merger.merge(purged).notebook)
+        assertNull(device.notebookOrNull())
+        assertEquals(emptyMap<String, List<Byte>>(), device.fileBytes())
+    }
+
+    @Test
+    fun `nothing is merged once a purge has started, here or there`() = runTest {
+        val copy = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
+        val purging = copy.copy(row = NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 0))
+        for ((here, there) in listOf(copy to purging, purging to copy)) {
+            val device = Device("${here === copy}").apply { put(here) }
+
+            val result = device.merge(there)
+
+            assertEquals(NotebookOutcome.BEING_PURGED, result.notebook)
+            assertEquals(here, device.notebook())
+        }
+    }
+
+    // Pages that cannot be read.
+
+    @Test
+    fun `a page unreadable or newer here is left byte for byte, and its notebook stays`() =
+        runTest {
+            val damaged = encodePageFile(PAGE.id, PageContent(listOf(stroke(0)))).also { it[3]++ }
+            for ((bytes, reason) in
+                listOf(damaged to ReadOnlyReason.UNREADABLE, newerFile() to NEWER)) {
+                val device = Device("$reason")
+                device.put(state(NOTEBOOK, PAGE to EMPTY))
+                val file = device.pageFile(PAGE)
+                file.parentFile?.mkdirs()
+                file.writeBytes(bytes)
+                val deleted = PAGE.copy(updatedAt = 9_000, deletedAt = 9_000)
+
+                val result =
+                    device.merge(
+                        state(
+                            NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 9_000),
+                            deleted to PageContent(listOf(stroke(1))),
+                            otherPage to PageContent(listOf(stroke(2))),
+                        ),
+                    )
+
+                assertEquals(
+                    PageOutcome.NotReadable(reason, isHere = true),
+                    result.pages[PAGE.id],
+                )
+                assertEquals(PageOutcome.Merged, result.pages[otherPage.id])
+                assertEquals(NotebookOutcome.DELETION_REFUSED, result.notebook)
+                assertFalse(result.isComplete)
+                assertArrayEquals(bytes, file.readBytes())
+                assertEquals(PAGE, device.page())
+                assertEquals(NOTEBOOK, device.notebook().row)
+            }
+        }
+
+    @Test
+    fun `a page unreadable or newer in the copy changes nothing here`() = runTest {
+        val local = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
+        for ((bytes, reason) in
+            listOf(byteArrayOf(1) to ReadOnlyReason.UNREADABLE, newerFile() to NEWER)) {
+            val device = Device("$reason").apply { put(local) }
+            val files = device.fileBytes()
+            val deleted = NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 9_000)
+            val pages =
+                listOf(PAGE, otherPage).map { page ->
+                    PageCopy(page.copy(updatedAt = 9_000)) { readPageFile(bytes, page.id) }
+                }
+
+            val result = device.app.merger.merge(NotebookCopy(deleted, pages))
+
+            val outcome = PageOutcome.NotReadable(reason, isHere = false)
+            assertEquals(mapOf(PAGE.id to outcome, otherPage.id to outcome), result.pages)
+            assertEquals(NotebookOutcome.DELETION_REFUSED, result.notebook)
+            assertEquals(local, device.notebook())
+            assertEquals(files, device.fileBytes())
+        }
+    }
+
+    @Test
+    fun `a page that fails does not stop the others`() = runTest {
+        val device = Device()
+        val failure = IOException("offline")
+        val copy =
+            NotebookCopy(
+                NOTEBOOK,
+                listOf(
+                    PageCopy(PAGE) { throw failure },
+                    PageCopy(otherPage) { PageStrokes(listOf(stroke(0))) },
+                ),
+            )
+
+        val result = device.app.merger.merge(copy)
+
+        assertEquals(PageOutcome.Failed(failure), result.pages[PAGE.id])
+        assertEquals(PageOutcome.Merged, result.pages[otherPage.id])
+        assertEquals(setOf(otherPage.id), device.notebook().pages.keys)
+    }
+
+    @Test
+    fun `a page of another notebook is left alone`() = runTest {
+        val device = Device()
+        val other = NOTEBOOK.copy(id = UUID(0, 5))
+        device.put(state(other, PAGE.copy(notebookId = other.id) to EMPTY))
+
+        val result = device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
+
+        assertEquals(PageOutcome.InAnotherNotebook, result.pages[PAGE.id])
+        assertEquals(other.id, device.page().notebookId)
+    }
+
+    // On screen.
+
+    @Test
+    fun `strokes given to be saved but not on disk yet are kept`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to EMPTY))
+        device.app.strokes.save(PAGE, StrokeEdit(added = listOf(stroke(0))))
+
+        device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(1)))))
+        device.restart()
+
+        assertEquals(
+            listOf(stroke(0), stroke(1)),
+            device.notebook().pages.getValue(PAGE.id).content.strokes,
+        )
+    }
+
+    @Test
+    fun `on screen the ink is merged at once, but deletions wait for the end`() = runTest {
+        val device = Device()
+        val local = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
+        device.put(local)
+        val ink = FakeOpenInk()
+        device.app.openNotebooks.open(NOTEBOOK.id, ink)
+        val copy =
+            state(
+                NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 9_000),
+                PAGE.copy(updatedAt = 9_000, deletedAt = 9_000) to
+                    PageContent(listOf(stroke(0), stroke(1))),
+            )
+
+        val result = device.merge(copy)
+
+        assertEquals(NotebookOutcome.WAITS_FOR_CLOSE, result.notebook)
+        assertEquals(PageOutcome.WaitsForClose, result.pages[PAGE.id])
+        assertEquals(PAGE, device.page())
+        assertEquals(NOTEBOOK, device.notebook().row)
+        assertEquals(listOf(PAGE.id), ink.settled)
+        assertEquals(PageStrokes(listOf(stroke(0), stroke(1))), ink.shown[PAGE.id])
+        val mark = device.app.merger.applyPurgeMark(NOTEBOOK.id)
+        assertEquals(NotebookOutcome.WAITS_FOR_CLOSE, mark)
+
+        device.app.openNotebooks.close(NOTEBOOK.id, ink)
+        assertTrue(device.merge(copy).isComplete)
+        assertEquals(copy, device.notebook())
+    }
+
+    @Test
+    fun `a rename during the merge is not lost`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK))
+        device.dao.beforeWriteNotebook = {
+            device.dao.beforeWriteNotebook = {}
+            device.dao.notebooks[NOTEBOOK.id] =
+                NOTEBOOK.copy(title = "Renamed", updatedAt = 8_000).toEntity()
+        }
+
+        device.merge(state(NOTEBOOK.copy(title = "Elsewhere", updatedAt = 7_000)))
+
+        assertEquals("Renamed", device.notebook().row.title)
+    }
+
+    @Test
+    fun `two pages with the same place keep an order, and a page can still be inserted`() =
+        runTest {
+            val device = Device()
+            val twin = otherPage.copy(orderKey = PAGE.orderKey)
+            device.put(state(NOTEBOOK, PAGE to EMPTY))
+
+            device.merge(state(NOTEBOOK, twin to EMPTY))
+            val inserted = device.app.repository.insertPageAfter(twin.id).after
+
+            val pages = device.dao.allPages(NOTEBOOK.id).map { it.id }
+            assertEquals(listOf(twin.id, PAGE.id, inserted.id), pages)
+        }
+
+    private class FakeOpenInk : OpenInk {
+        val settled = mutableListOf<UUID>()
+        val shown = mutableMapOf<UUID, PageStrokes>()
+
+        override suspend fun awaitSettled(pageId: UUID) {
+            settled += pageId
+        }
+
+        override suspend fun showMerged(pageId: UUID, content: PageStrokes) {
+            shown[pageId] = content
+        }
+    }
+
+    /** A whole notebook, to compare. */
+    private data class NotebookState(val row: Notebook, val pages: Map<UUID, PageState>) {
+        fun toCopy() =
+            NotebookCopy(
+                row,
+                pages.values.map { (page, content) ->
+                    PageCopy(page) { PageStrokes(content.strokes, images = content.images) }
+                },
+            )
+    }
+
+    private fun state(row: Notebook, vararg pages: Pair<Page, PageContent>) =
+        NotebookState(row, pages.associate { (page, ink) -> page.id to PageState(page, ink) })
+
+    private fun randomNotebook(random: Random): NotebookState {
+        val copies = RandomCopies(random)
+        val pages = (1..3).filter { random.nextInt(4) != 0 }.map { copies.pageState(it) }
+        return NotebookState(copies.notebook(), pages.associateBy { it.page.id })
+    }
+
+    /** What stays when the app is killed, and the [app]. */
+    private inner class Device(private val test: TestScope, name: String) {
+        val dao = FakeNotebookDao()
+        private val files = FailingFileLayer { stepFails() }
+        private val root = File(folder.root, name)
+        private val notebooks = File(root, "notebooks")
+        private val assets = File(root, "assets")
+
+        /** Every write, to a file or to the database, is a step. From [failFrom] on, all fail. */
+        var steps = 0
+            private set
+
+        var failFrom = Int.MAX_VALUE
+
+        init {
+            dao.beforeWriteNotebook = ::step
+            dao.beforeInsertPage = { step() }
+            dao.beforeUpdatePage = ::step
+        }
+
+        var app = App()
+            private set
+
+        fun restart() {
+            app = App()
+        }
+
+        private fun stepFails(): Double? = if (steps++ >= failFrom) 0.5 else null
+
+        private fun step() {
+            if (stepFails() != null) throw IOException("killed")
+        }
+
+        inner class App {
+            private val dispatcher = StandardTestDispatcher(test.testScheduler)
+            val strokes =
+                JournalStrokeRepository(notebooks, dispatcher, files, test.backgroundScope)
+            val repository =
+                RoomNotebookRepository(dao, DeviceIdStore(MemoryPreferences()), strokes)
+            private val assetRepository =
+                FileAssetRepository(assets, notebooks, PageAssetDao(), dispatcher, files)
+            val openNotebooks = OpenNotebooks(repository, test.backgroundScope)
+            val merger =
+                RoomNotebookMerger(
+                    dao,
+                    repository,
+                    strokes,
+                    assetRepository,
+                    RoomTrashPurge(
+                        PurgeDao(),
+                        strokes,
+                        File(root, "thumbnails"),
+                        assetRepository,
+                        dispatcher,
+                    ),
+                    openNotebooks,
+                    main = dispatcher,
+                    dispatcher = dispatcher,
+                )
+        }
+
+        suspend fun merge(copy: NotebookState): NotebookMergeResult =
+            app.merger.merge(copy.toCopy())
+
+        /** As if it had been made on this device. */
+        suspend fun put(state: NotebookState) {
+            dao.notebooks[state.row.id] = state.row.toEntity()
+            for ((page, content) in state.pages.values) {
+                dao.pages.value += page.id to page.toEntity()
+                if (!content.isEmpty) {
+                    app.strokes.saveNewPage(page, content.strokes, content.images)
+                }
+            }
+        }
+
+        suspend fun notebook(): NotebookState = checkNotNull(notebookOrNull())
+
+        suspend fun notebookOrNull(): NotebookState? {
+            val row = dao.notebooks[NOTEBOOK.id]?.toModel() ?: return null
+            val pages =
+                dao.allPages(row.id).map { entity ->
+                    val page = entity.toModel()
+                    val content = app.strokes.load(page)
+                    PageState(page, PageContent(content.strokes, content.images))
+                }
+            return NotebookState(row, pages.associateBy { it.page.id })
+        }
+
+        fun page(): Page = dao.pages.value.getValue(PAGE.id).toModel()
+
+        fun pageFile(page: Page) = File(notebooks, "${page.notebookId}/${page.id}.pb")
+
+        fun fileBytes(): Map<String, List<Byte>> =
+            notebooks
+                .walk()
+                .filter { it.isFile }
+                .associate { it.path to it.readBytes().toList() + it.lastModified().toByte() }
+
+        suspend fun addAsset(text: String) =
+            FileAssetRepository(assets, notebooks, PageAssetDao()).import({
+                text.byteInputStream()
+            }) {
+                it
+            }
+
+        private inner class PageAssetDao : AssetDao {
+            override suspend fun insert(pageAsset: PageAssetEntity) {
+                step()
+                dao.assets += pageAsset
+            }
+
+            override suspend fun isUsed(hash: String) = dao.assets.any { it.hash == hash }
+
+            override suspend fun notebookIds() = dao.notebooks.keys.toList()
+        }
+
+        private inner class PurgeDao : TrashDao {
+            override suspend fun startPurge(deletedBefore: Long, now: Long) = error("Not used")
+
+            override suspend fun startPurgeOf(id: UUID, now: Long) {
+                dao.notebooks.computeIfPresent(id) { _, row -> row.copy(deletedAt = 0) }
+            }
+
+            override suspend fun notebooksToPurge() =
+                dao.notebooks.values.filter { it.deletedAt == 0L }.map { it.id }
+
+            override suspend fun pageIds(notebookId: UUID) = dao.allPages(notebookId).map { it.id }
+
+            override suspend fun deleteNotebook(id: UUID) {
+                dao.notebooks -= id
+                dao.pages.value = dao.pages.value.filterValues { it.notebookId != id }
+            }
+        }
+    }
+
+    private fun TestScope.Device(name: String = "device") = Device(this, name)
+
+    private companion object {
+        val EMPTY = PageContent(emptyList())
+        val NEWER = ReadOnlyReason.NEWER_VERSION
+
+        /** The page file of a version that does not exist yet. */
+        fun newerFile(): ByteArray =
+            withFooter(
+                PageFile(schema_version = 99).encode(),
+            )
+    }
+}
