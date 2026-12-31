@@ -14,6 +14,7 @@ import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.export.FakeNotebookExporter
 import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.Page
@@ -75,6 +76,7 @@ class UndoRedoTest {
                 FakeToolSettingsRepository(),
                 strokes,
                 OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined)),
+                FakeNotebookExporter(),
                 deviceId = { TEST_DEVICE_ID },
                 computing = Dispatchers.Unconfined,
             )

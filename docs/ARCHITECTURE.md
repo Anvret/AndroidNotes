@@ -97,7 +97,6 @@ files/notebooks/<notebookId>/<pageId>.pb
 files/notebooks/<notebookId>/<pageId>.journal
 files/notebooks/<notebookId>/<pageId>.journal.corrupt   copy of a damaged journal, then corrupt2...
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
-cache/export/                       PDFs being shared
 ```
 
 - **Thumbnails** (`ThumbnailRepository`): one per page, drawn when it is shown, off the main thread
@@ -346,7 +345,7 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | `model` | Notebook, Page, stroke data, page formats, fractional index, `AppSettings`, `ToolSettings`. Pure Kotlin. | nothing |
 | `data` | Room, page files and journal, thumbnail files, settings, repositories (interface + implementation) | `model` |
 | `ink` | `InkCanvasView`, `EditorSession`, tools, hit testing, undo | `model`, `data` interfaces |
-| `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
+| `export` | PDF export: `NotebookExporter`, and how a stroke becomes a path (`PdfStrokeRenderer`) | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
@@ -398,14 +397,37 @@ Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.i
 
 `ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
 
-**PDF export**: Android's `PdfDocument`, strokes written as vector paths, shared with a
-`FileProvider`. No library. A setting chooses how a stroke becomes a path:
+**PDF export**: Android's `PdfDocument`, strokes written as vector paths, saved in the
+public Downloads folder. No library. A setting chooses how a stroke becomes a path:
 
 - **Exact outline** (default): the filled outline of the stroke as `androidx.ink` shapes it, from
   `ink-geometry`.
 - **Simple line**: a line through its points with a constant width, as in the thumbnails.
 
 In both, the highlighter is transparent and under pen ink.
+
+- **One path per stroke**, filled with the "winding" rule, as ink does: a stroke that crosses itself
+  has no hole and, transparent, gets no darker.
+- **One page at a time**: `PdfNotebookExporter` loads the strokes of a page, draws it, and forgets
+  them. `PdfDocument` still keeps the drawing of every page, in native memory, until the file is
+  written.
+- **Size**: `PdfDocument` only takes whole points, so a page is at most 0.18 mm away from its real
+  size. What is on it is exactly at scale.
+- **Read-only pages**: a page that cannot be read completely stops the export with a message.
+  A journal cut at a damaged record (ADR 0002) is not read-only: its page is exported, like it is
+  shown, without the lost edits and without a message.
+- **Full disk**: `PdfDocument.writeTo` hides the exceptions of its stream. The exporter keeps the
+  first one itself, and deletes the file.
+- **Saving**: `DownloadsFolder` creates the file in Downloads through `MediaStore`, without any
+  permission. It stays "pending", so hidden from the other apps, until it is complete, and never
+  replaces a file of the same name. A failed or cancelled export deletes it; if the app is killed,
+  Android does it some days later.
+- **Sharing**: only from the button of the message that says the PDF is saved. The share intent gives
+  read access to this one file.
+- **Lifetime**: the export runs in the `viewModelScope` of the screen (`PdfExport`):
+  a rotation keeps it, leaving the screen cancels it.
+- An export first waits for the strokes that are not given to `StrokeRepository` yet: those of a
+  notebook just left (`OpenNotebooks`), or of a page still being read (`NotebookInk.awaitLoaded`).
 
 ## Screens and navigation
 

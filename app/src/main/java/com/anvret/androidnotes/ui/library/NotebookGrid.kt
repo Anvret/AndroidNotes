@@ -55,6 +55,7 @@ internal fun NotebookGrid(
     thumbnail: (Notebook) -> Flow<ByteArray?>,
     onOpen: (Notebook) -> Unit,
     onRename: (Notebook) -> Unit,
+    onExport: (Notebook) -> Unit,
     onDelete: (Notebook) -> Unit,
 ) {
     val gap = dimensionResource(R.dimen.spacing_28)
@@ -71,6 +72,7 @@ internal fun NotebookGrid(
                 thumbnail = remember(notebook.id) { thumbnail(notebook) },
                 onOpen = { onOpen(notebook) },
                 onRename = { onRename(notebook) },
+                onExport = { onExport(notebook) },
                 onDelete = { onDelete(notebook) },
             )
         }
@@ -84,11 +86,17 @@ private fun NotebookCard(
     thumbnail: Flow<ByteArray?>,
     onOpen: () -> Unit,
     onRename: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         NotebookCover(title = notebook.title, thumbnail = thumbnail, onClick = onOpen)
-        NotebookTitle(title = notebook.title, onRename = onRename, onDelete = onDelete)
+        NotebookTitle(
+            title = notebook.title,
+            onRename = onRename,
+            onExport = onExport,
+            onDelete = onDelete,
+        )
         Text(
             text = modifiedDate(notebook.updatedAt),
             style = MaterialTheme.typography.bodySmall,
@@ -145,7 +153,12 @@ private fun PlainCover() {
 }
 
 @Composable
-private fun NotebookTitle(title: String, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun NotebookTitle(
+    title: String,
+    onRename: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -180,6 +193,13 @@ private fun NotebookTitle(title: String, onRename: () -> Unit, onDelete: () -> U
                 onClick = {
                     menuOpen = false
                     onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.notebook_export)) },
+                onClick = {
+                    menuOpen = false
+                    onExport()
                 },
             )
             DropdownMenuItem(
