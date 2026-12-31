@@ -25,6 +25,7 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -131,21 +132,31 @@ class RoomNotebookMerger(
                 openNotebooks.awaitCleanup(notebookId)
                 openNotebooks.visits(notebookId)
             }
-        val saved = repository.pageAction { savePage(copy.page, content, visits) }
-        missingAssets += saved.missingAssets
-        saved.content?.let { merged ->
-            // Those on screen now: the notebook may have been opened or closed since.
-            withContext(main) {
-                openNotebooks.inks(notebookId).forEach { it.showMerged(pageId, merged) }
+        // Not cancelled between both: the screen would not have what the files have.
+        val saved =
+            withContext(NonCancellable) {
+                var merged: PageStrokes? = null
+                try {
+                    repository.pageAction {
+                        savePage(copy.page, content, visits, onInkSaved = { merged = it })
+                    }
+                } finally {
+                    // Even if the row could not be written after the ink.
+                    merged?.let { showMerged(notebookId, pageId, it) }
+                }
             }
-        }
+        missingAssets += saved.missingAssets
         return saved.outcome
     }
 
+    /** On the screens of now: the notebook may have been opened or closed since the start. */
+    private suspend fun showMerged(notebookId: UUID, pageId: UUID, content: PageStrokes) =
+        withContext(main) {
+            openNotebooks.inks(notebookId).forEach { it.showMerged(pageId, content) }
+        }
+
     private class SavedPage(
         val outcome: PageOutcome,
-        /** Null if nothing was merged. */
-        val content: PageStrokes? = null,
         val missingAssets: Set<AssetHash> = emptySet(),
     )
 
@@ -154,6 +165,7 @@ class RoomNotebookMerger(
         copy: Page,
         copyContent: PageStrokes,
         visits: Int,
+        onInkSaved: (PageStrokes) -> Unit,
     ): SavedPage {
         val notebook = dao.notebook(copy.notebookId)
         if (notebook == null || notebook.deletedAt == PURGE_STARTED) throw PurgeStartedException()
@@ -176,9 +188,9 @@ class RoomNotebookMerger(
         page.source?.let { hashes += it.hash }
 
         if (row == null) {
-            val saved = strokeRepository.merge(page, copyContent)
+            onInkSaved(strokeRepository.merge(page, copyContent))
             dao.insertPage(page.toEntity(), hashes.map { PageAssetEntity(page.id, it.value) })
-            return SavedPage(PageOutcome.Merged, saved, assets.addAllToPage(page.id, hashes))
+            return SavedPage(PageOutcome.Merged, assets.addAllToPage(page.id, hashes))
         }
         // The paper always comes before the ink, which decides who can change it.
         val paperOnly =
@@ -186,10 +198,10 @@ class RoomNotebookMerger(
         val first = if (page.deletedAt == null) page else paperOnly
         replacePage(row, first)
         val missing = assets.addAllToPage(page.id, hashes)
-        val saved = strokeRepository.merge(first, copyContent)
+        onInkSaved(strokeRepository.merge(first, copyContent))
         if (row.deletedAt != null || page.deletedAt == null) {
             replacePage(first, page)
-            return SavedPage(PageOutcome.Merged, saved, missing)
+            return SavedPage(PageOutcome.Merged, missing)
         }
         // On screen the user could be about to write on it: a new stroke would go away with it.
         val isDeleted =
@@ -197,7 +209,7 @@ class RoomNotebookMerger(
                 openNotebooks.runIfClosed(page.notebookId, visits) { replacePage(first, page) }
             }
         val outcome = if (isDeleted == null) PageOutcome.WaitsForClose else PageOutcome.Merged
-        return SavedPage(outcome, saved, missing)
+        return SavedPage(outcome, missing)
     }
 
     private suspend fun replacePage(row: Page, new: Page) {

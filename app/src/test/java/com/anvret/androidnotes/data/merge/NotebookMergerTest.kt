@@ -366,6 +366,24 @@ class NotebookMergerTest {
     }
 
     @Test
+    fun `a merge cancelled once the ink is saved still shows it`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
+        val ink = FakeOpenInk()
+        device.app.openNotebooks.open(NOTEBOOK.id, ink)
+        val job = launch {
+            device.merge(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(1)))))
+        }
+        device.afterSave = { job.cancel() }
+
+        job.join()
+
+        assertTrue(job.isCancelled)
+        assertEquals(PageStrokes(listOf(stroke(0), stroke(1))), ink.shown[PAGE.id])
+        assertEquals(ink.shown[PAGE.id], device.app.strokes.load(PAGE))
+    }
+
+    @Test
     fun `ink written during the search of the last ink keeps the notebook`() = runTest {
         val device = Device()
         device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
