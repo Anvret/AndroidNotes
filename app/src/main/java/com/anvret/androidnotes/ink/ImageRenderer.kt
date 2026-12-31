@@ -29,11 +29,23 @@ class ImageRenderer(theme: PageTheme = PageTheme.LIGHT) {
         }
     private val destination = RectF()
 
-    /** Draws [bitmap] as the whole image, or a gray frame with a cross if it is null. */
-    fun draw(canvas: Canvas, image: PageImage, bitmap: Bitmap?) =
+    /** Draws the [part] of the image that shows, or a gray frame with a cross if it is null. */
+    fun draw(canvas: Canvas, image: PageImage, part: DecodedPart?) =
         inPlace(canvas, image) { width, height ->
-            if (bitmap == null) drawMissing(canvas, width, height)
-            else drawPart(canvas, bitmap, 0f, 0f, width, height)
+            if (part == null) {
+                drawMissing(canvas, width, height)
+                return@inPlace
+            }
+            val scaleX = width / part.width
+            val scaleY = height / part.height
+            drawPart(
+                canvas,
+                part.bitmap,
+                part.region.left * scaleX,
+                part.region.top * scaleY,
+                part.region.right * scaleX,
+                part.region.bottom * scaleY,
+            )
         }
 
     /**

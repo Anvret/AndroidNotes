@@ -158,6 +158,16 @@ class ImageGeometryTest {
         assertEquals(0.5f, part.right, 1e-4f)
     }
 
+    @Test
+    fun `the pixels of a part are all those that show, and at least one`() {
+        val whole = ImageCrop.WHOLE.toPixels(4_000, 3_000)
+        assertEquals(PixelRegion(0, 0, 4_000, 3_000), whole)
+        val crop = ImageCrop(0.1f, 0.25f, 0.7f, 0.5005f)
+        assertEquals(PixelRegion(400, 750, 2_800, 1_502), crop.toPixels(4_000, 3_000))
+        val sliver = ImageCrop(0.99999f, 0f, 1f, 0.00001f)
+        assertEquals(PixelRegion(9, 0, 10, 1), sliver.toPixels(10, 10))
+    }
+
     // Order
 
     @Test

@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.ImageCrop
 import kotlin.math.ceil
+import kotlin.math.floor
 
 /** The longest side of the small picture kept of each image, in pixels. At most 1 MB. */
 const val BASE_SIDE_PX = 512
@@ -26,6 +27,27 @@ private const val MIN_DENSITY = 2 / 3f
 
 /** A part of an image, in its own pixels. */
 data class PixelRegion(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/** What a fraction loses once it is a float must not add a row or a column. */
+private const val PIXEL_MARGIN = 0.01
+
+/** The pixels that show in this part of an image of [width] x [height] pixels: at least one. */
+fun ImageCrop.toPixels(width: Int, height: Int): PixelRegion {
+    val firstX = firstPixel(left, width)
+    val firstY = firstPixel(top, height)
+    return PixelRegion(
+        firstX,
+        firstY,
+        endPixel(right, width).coerceIn(firstX + 1, width),
+        endPixel(bottom, height).coerceIn(firstY + 1, height),
+    )
+}
+
+private fun firstPixel(place: Float, length: Int) =
+    floor(place.toDouble() * length + PIXEL_MARGIN).toInt().coerceIn(0, length - 1)
+
+private fun endPixel(place: Float, length: Int) =
+    ceil(place.toDouble() * length - PIXEL_MARGIN).toInt()
 
 /**
  * The tiles of an image of [width] x [height] pixels, of which only one pixel out of [sample] is

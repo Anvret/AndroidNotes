@@ -1,5 +1,10 @@
 package com.anvret.androidnotes.export
 
+import com.anvret.androidnotes.ink.MICROMETERS_PER_MM
+import com.anvret.androidnotes.ink.toPixels
+import com.anvret.androidnotes.model.ImageCrop
+import com.anvret.androidnotes.model.PageImage
+import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** 200 dots per inch: sharp on paper. */
@@ -7,6 +12,27 @@ internal const val IMAGE_PIXELS_PER_MM = 200 / 25.4f
 
 /** Enough for about 25 full pages of photos at this resolution. */
 private const val MAX_BYTES = 384L * 1024 * 1024
+
+private const val BYTES_PER_PIXEL = 4
+
+/**
+ * The memory, at the full resolution of a PDF, of a [part] of an [image] whose file has [widthPx] x
+ * [heightPx] pixels.
+ */
+internal fun exportedBytes(
+    image: PageImage,
+    part: ImageCrop,
+    widthPx: Int,
+    heightPx: Int,
+): Long {
+    val region = part.toPixels(widthPx, heightPx)
+    val pixelsPerUnit = IMAGE_PIXELS_PER_MM / MICROMETERS_PER_MM
+    val shownWidth = image.width * (part.right - part.left) * pixelsPerUnit
+    val shownHeight = image.height * (part.bottom - part.top) * pixelsPerUnit
+    val columns = minOf(region.right - region.left, ceil(shownWidth).toInt())
+    val rows = minOf(region.bottom - region.top, ceil(shownHeight).toInt())
+    return columns.toLong() * rows * BYTES_PER_PIXEL
+}
 
 /**
  * The memory for the images of a PDF, which Android keeps until the file is written. Shared between

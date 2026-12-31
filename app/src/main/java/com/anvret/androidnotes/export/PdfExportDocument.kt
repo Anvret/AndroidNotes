@@ -10,13 +10,13 @@ import com.anvret.androidnotes.ink.PageRenderer
 import com.anvret.androidnotes.ink.StrokePathRenderer
 import com.anvret.androidnotes.ink.decodeAtMost
 import com.anvret.androidnotes.ink.imageSize
+import com.anvret.androidnotes.ink.partIn
+import com.anvret.androidnotes.ink.toBox
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
 import java.io.OutputStream
-import kotlin.math.ceil
-
-private const val BYTES_PER_PIXEL = 4
 
 /** Draws a stroke as vectors, on a canvas scaled to page units (mm). */
 fun interface PdfStrokeRenderer {
@@ -71,7 +71,7 @@ class PdfExportDocument(
             canvas.scale(POINTS_PER_MM, POINTS_PER_MM)
             pageRenderer.drawBackground(canvas, page)
             canvas.clipRect(0f, 0f, size.widthMm, size.heightMm)
-            missingImages = drawImages(canvas, images)
+            missingImages = drawImages(canvas, page, images)
             for (stroke in strokes) {
                 if (stroke.deletedAt == null) strokeRenderer.draw(canvas, stroke)
             }
@@ -82,28 +82,31 @@ class PdfExportDocument(
         return missingImages
     }
 
-    /** With their real colors, like the rest. Returns how many could not be drawn. */
-    private fun drawImages(canvas: Canvas, images: List<ImageFile>): Int {
+    /**
+     * With their real colors, like the rest. Only what shows of them goes in the file: whoever gets
+     * it must not find what was cut off. Returns how many could not be drawn.
+     */
+    private fun drawImages(canvas: Canvas, page: Page, images: List<ImageFile>): Int {
         var missing = 0
-        val scale = imageBudget.scaleOfPage(images.sumOf { bytes(it) }) * IMAGE_PIXELS_PER_MM
-        for (placed in images) {
+        val shown = images.mapNotNull { placed ->
+            placed.image.partIn(page.size.toBox())?.let { part -> placed to part }
+        }
+        val wanted = shown.sumOf { (placed, part) -> bytes(placed, part) }
+        val scale = imageBudget.scaleOfPage(wanted) * IMAGE_PIXELS_PER_MM
+        for ((placed, part) in shown) {
             val width = placed.image.width / MICROMETERS_PER_MM * scale
             val height = placed.image.height / MICROMETERS_PER_MM * scale
             // Not recycled: the document still needs the pixels.
-            val bitmap = placed.file?.let { decodeAtMost(it, width, height) }
-            if (bitmap == null) missing++
-            imageRenderer.draw(canvas, placed.image, bitmap)
+            val picture = placed.file?.let { decodeAtMost(it, part, width, height) }
+            if (picture == null) missing++
+            imageRenderer.draw(canvas, placed.image, picture)
         }
         return missing
     }
 
-    /** The memory of an image at the full resolution of a PDF. */
-    private fun bytes(placed: ImageFile): Long {
+    private fun bytes(placed: ImageFile, part: ImageCrop): Long {
         val (width, height) = placed.file?.let(::imageSize) ?: return 0
-        val pixelsPerUnit = IMAGE_PIXELS_PER_MM / MICROMETERS_PER_MM
-        val columns = minOf(width, ceil(placed.image.width * pixelsPerUnit).toInt())
-        val rows = minOf(height, ceil(placed.image.height * pixelsPerUnit).toInt())
-        return columns.toLong() * rows * BYTES_PER_PIXEL
+        return exportedBytes(placed.image, part, width, height)
     }
 
     override fun writeTo(output: OutputStream) = document.writeTo(output)

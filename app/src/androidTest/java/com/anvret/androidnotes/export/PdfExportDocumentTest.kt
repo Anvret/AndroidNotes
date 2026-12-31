@@ -16,16 +16,21 @@ import com.anvret.androidnotes.ink.saveTo
 import com.anvret.androidnotes.ink.testImage
 import com.anvret.androidnotes.ink.testPage
 import com.anvret.androidnotes.ink.testStroke
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.File
+import kotlin.math.PI
+import kotlin.random.Random
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -185,6 +190,41 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
         assertColor(Color.GREEN, bitmap, 70f, 95f)
         assertColor(Color.WHITE, bitmap, 45f, 95f)
         assertColor(Color.rgb(0xE0, 0xE0, 0xE0), bitmap, 70f, 143f)
+    }
+
+    @Test
+    fun whatIsCutOffIsNotInTheFile() {
+        // Random pixels: the size of the file tells how many it holds.
+        val random = Random(1)
+        val noise =
+            Bitmap.createBitmap(800, 400, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val pixels = IntArray(800 * 400) { random.nextInt() or Color.BLACK }
+                bitmap.setPixels(pixels, 0, 800, 0, 0, 800, 400)
+            }
+        val source = noise.saveTo(cacheFile("noise.png"))
+        fun sizeOf(image: PageImage): Long {
+            draw(images = listOf(ImageFile(image, source)))
+            return file.length()
+        }
+        val whole = sizeOf(testImage())
+        val crop = ImageCrop(0.75f, 0.5f, 1f, 1f)
+        for (rotation in listOf(0f, 1f)) {
+            val cropped = sizeOf(testImage().copy(crop = crop, rotation = rotation))
+            assertTrue("$cropped of $whole bytes", cropped < whole / 4)
+        }
+    }
+
+    @Test
+    fun aCroppedImageShowsOnlyItsPart() {
+        val source = halvesBitmap(400, 200).saveTo(cacheFile("export.png"))
+        val image = testImage().copy(crop = ImageCrop(0.5f, 0f, 1f, 1f))
+        val straight = draw(images = listOf(ImageFile(image, source)))
+        assertColor(Color.WHITE, straight, 55f, 100f)
+        assertColor(Color.BLUE, straight, 85f, 100f)
+        // Upside down: what shows is on the left.
+        val turned = draw(images = listOf(ImageFile(image.copy(rotation = PI.toFloat()), source)))
+        assertColor(Color.BLUE, turned, 55f, 100f)
+        assertColor(Color.WHITE, turned, 85f, 100f)
     }
 
     /** Colors can be a bit off, because the renderer converts them. */

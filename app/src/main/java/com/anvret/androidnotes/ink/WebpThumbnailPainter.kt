@@ -42,7 +42,8 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
         var isComplete = true
         try {
             renderers.getValue(theme).draw(Canvas(bitmap), page, strokes, pixelsPerMm) {
-                isComplete = drawImages(it, images, imageRenderers.getValue(theme), pixelsPerMm)
+                isComplete =
+                    drawImages(it, page, images, imageRenderers.getValue(theme), pixelsPerMm)
             }
             val output = ByteArrayOutputStream()
             check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, QUALITY, output)) {
@@ -58,6 +59,7 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
     /** One at a time in memory. Returns false if one of them could not be drawn. */
     private fun drawImages(
         canvas: Canvas,
+        page: Page,
         images: List<ImageFile>,
         renderer: ImageRenderer,
         pixelsPerMm: Float,
@@ -65,10 +67,14 @@ class WebpThumbnailPainter(colors: PageColors) : ThumbnailPainter {
         var isComplete = true
         for ((image, file) in images.map { it.image to it.file }) {
             val scale = pixelsPerMm / MICROMETERS_PER_MM
-            val picture = file?.let { decodeAtMost(it, image.width * scale, image.height * scale) }
+            // Without what is cut off, which can be far larger than the page.
+            val part = image.partIn(page.size.toBox()) ?: continue
+            val picture = file?.let {
+                decodeAtMost(it, part, image.width * scale, image.height * scale)
+            }
             if (picture == null) isComplete = false
             renderer.draw(canvas, image, picture)
-            picture?.recycle()
+            picture?.bitmap?.recycle()
         }
         return isComplete
     }
