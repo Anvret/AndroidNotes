@@ -472,7 +472,7 @@ notebook stays in the back stack: its view is gone, but its `NotebookViewModel` 
 not, also after a rotation or a theme change. So the page list, place, zoom, tool, selection, ruler and
 undo history are found again as they were, the notebook does not count as closed (`OpenNotebooks`), and
 its ViewModel goes on following the settings. The new view takes the theme when it is created and draws
-everything again from the session. Only if Android killed the app meanwhile does the notebook open again
+everything again from the session. The settings close without a fade: they would take the first stroke. Only if Android killed the app meanwhile does the notebook open again
 at its first page.
 
 ## Long-term goal

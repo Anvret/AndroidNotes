@@ -1,8 +1,12 @@
 package com.anvret.androidnotes.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -28,6 +32,16 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object TrashRoute
 
+/**
+ * No fade when the settings close: above the screen that comes back, they would take the first
+ * stroke meant for it. Null is the usual fade.
+ */
+private val enterFromSettings: PopTransition<EnterTransition?> = {
+    if (initialState.destination.hasRoute<SettingsRoute>()) EnterTransition.None else null
+}
+
+private typealias PopTransition<T> = AnimatedContentTransitionScope<NavBackStackEntry>.() -> T
+
 /** The screens of the app. The only place that knows both the routes and the [container]. */
 @Composable
 fun AppNavHost(container: AppContainer) {
@@ -50,7 +64,7 @@ fun AppNavHost(container: AppContainer) {
     }
 
     NavHost(navController, startDestination = LibraryRoute) {
-        composable<LibraryRoute> { entry ->
+        composable<LibraryRoute>(popEnterTransition = enterFromSettings) { entry ->
             SidebarLayout(selected = LibrarySection.DOCUMENTS, onSelect = openSection) {
                 LibraryScreen(
                     viewModel =
@@ -81,7 +95,7 @@ fun AppNavHost(container: AppContainer) {
                 )
             }
         }
-        composable<NotebookRoute> { entry ->
+        composable<NotebookRoute>(popEnterTransition = enterFromSettings) { entry ->
             val notebookId = UUID.fromString(entry.toRoute<NotebookRoute>().notebookId)
             NotebookScreen(
                 viewModel =
@@ -103,7 +117,7 @@ fun AppNavHost(container: AppContainer) {
                 onOpenSettings = { openSettings(entry) },
             )
         }
-        composable<SettingsRoute> {
+        composable<SettingsRoute>(popExitTransition = { ExitTransition.None }) {
             SettingsScreen(
                 viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
                 // To the library or the notebook. A second tap finds no settings to close.
