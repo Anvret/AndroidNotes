@@ -7,6 +7,7 @@ import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
@@ -14,6 +15,7 @@ import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.ink.EditHistory
 import com.anvret.androidnotes.ink.EditorSession
+import com.anvret.androidnotes.ink.NotebookInk
 import com.anvret.androidnotes.ink.Tool
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.Page
@@ -24,6 +26,8 @@ import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +51,10 @@ data class NotebookUiState(
     val toolbar: ToolbarUiState = ToolbarUiState(),
     /** Null when it is closed. */
     val pageMenu: PageMenuUiState? = null,
+    /** Why the page being read cannot be written on, or null if it can. */
+    val readOnly: ReadOnlyReason? = null,
+    /** Some ink could not be written: it is only in memory for now, and is tried again. */
+    val hasUnsavedInk: Boolean = false,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
     val pageError: PageError? = null,
 )
@@ -74,9 +82,22 @@ class NotebookViewModel(
     private val toolSettingsRepository: ToolSettingsRepository,
     private val strokeRepository: StrokeRepository,
     private val openNotebooks: OpenNotebooks,
+    deviceId: suspend () -> UUID,
+    computing: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     /** What the ink canvas works with, without going through [uiState]. */
-    val session = EditorSession()
+    val session =
+        EditHistory().let { history ->
+            val ink =
+                NotebookInk(
+                    strokeRepository,
+                    viewModelScope,
+                    history,
+                    deviceId,
+                    computing = computing,
+                )
+            EditorSession(ink, history)
+        }
 
     private val _uiState = MutableStateFlow(NotebookUiState())
     val uiState: StateFlow<NotebookUiState> = _uiState.asStateFlow()
@@ -94,6 +115,14 @@ class NotebookViewModel(
             session.currentPage.collect { index ->
                 _uiState.update { it.copy(currentPage = index + 1) }
                 refreshPageOverview()
+                refreshReadOnly()
+            }
+        }
+        session.ink.onStrokeRefused = ::onReadOnlyPageTouched
+        viewModelScope.launch { session.ink.readOnlyPages.collect { refreshReadOnly() } }
+        viewModelScope.launch {
+            strokeRepository.unsavedPages.collect { pages ->
+                _uiState.update { it.copy(hasUnsavedInk = pages.isNotEmpty()) }
             }
         }
         viewModelScope.launch {
@@ -119,12 +148,25 @@ class NotebookViewModel(
                         it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
                     }
                     refreshPageOverview()
+                    refreshReadOnly()
                 }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true, pageOverview = null) }
             }
         }
     }
+
+    private fun refreshReadOnly() {
+        val pageId = session.pages.getOrNull(session.currentPage.value)?.id
+        val reason = session.ink.readOnlyPages.value[pageId]
+        _uiState.update { it.copy(readOnly = reason) }
+    }
+
+    /** The stylus landed on a read-only page, which may not be the one being read. */
+    fun onReadOnlyPageTouched() = _uiState.update { it.copy(pageError = PageError.NOT_WRITABLE) }
+
+    /** The app is not on screen any more. */
+    fun onStop() = session.ink.compact()
 
     // Thumbnail view of the pages
 
@@ -170,7 +212,10 @@ class NotebookViewModel(
             currentPageId = session.pages.getOrNull(session.currentPage.value)?.id,
         )
 
-    fun selectTool(tool: Tool) = updateToolbar { it.copy(tool = tool) }
+    fun selectTool(tool: Tool) {
+        session.tool = tool
+        updateToolbar { it.copy(tool = tool) }
+    }
 
     /** Remembers where the user dropped the toolbar. */
     fun moveToolbar(position: ToolbarPosition) {
@@ -344,10 +389,7 @@ class NotebookViewModel(
                 if (page.deletedAt == null) session.revealPage(page.id, page.updatedAt)
             }
             is InkEdit -> {
-                val content = strokeRepository.load(edit.page)
-                if (content.readOnly != null) throw IOException("The page is read-only")
-                val change = edit.toStrokeEdit(content.strokes, System.currentTimeMillis())
-                strokeRepository.save(edit.page, change)
+                session.ink.apply(edit)
                 session.revealPage(edit.pageId)
             }
         }
@@ -369,5 +411,8 @@ class NotebookViewModel(
      * The user has left the notebook, and its canvas is gone. Not called by a rotation, nor when
      * the app goes to the background.
      */
-    override fun onCleared() = openNotebooks.close(notebookId)
+    override fun onCleared() {
+        session.ink.close()
+        openNotebooks.close(notebookId, session.ink::saveLastDrafts)
+    }
 }

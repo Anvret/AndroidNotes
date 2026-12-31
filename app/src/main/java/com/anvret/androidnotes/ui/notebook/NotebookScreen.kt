@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -33,8 +34,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
+import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.ink.InkCanvasView
 import com.anvret.androidnotes.ui.CenteredMessage
 import com.anvret.androidnotes.ui.theme.AppTheme
@@ -49,6 +53,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle()
     val loadFailed by remember { derivedStateOf { uiState.value.loadFailed } }
     val toolbarPlacement = remember { ToolbarPlacement() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
 
     Scaffold(
         containerColor = AppTheme.colors.canvas,
@@ -65,6 +70,15 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
             } else {
                 PageCanvas(viewModel, toolbarPlacement, Modifier.fillMaxSize())
                 NewPageInvitation(uiState, Modifier.align(Alignment.BottomCenter))
+                InkWarnings(
+                    uiState = uiState,
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(
+                                horizontal = dimensionResource(R.dimen.spacing_20),
+                                vertical = dimensionResource(R.dimen.ink_warning_bottom),
+                            ),
+                )
                 PageCounter(
                     uiState = uiState,
                     onClick = viewModel::openPageOverview,
@@ -133,6 +147,7 @@ private fun PageCanvas(
                 onPageLongPress = viewModel::openPageMenu
                 onUndo = viewModel::undo
                 onRedo = viewModel::redo
+                onReadOnlyPage = viewModel::onReadOnlyPageTouched
             }
         },
         update = { it.setColors(colors) },
@@ -153,6 +168,41 @@ private fun NewPageInvitation(uiState: State<NotebookUiState>, modifier: Modifie
             text = stringResource(R.string.notebook_new_page_invitation),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** What is wrong with the ink, for as long as it lasts. */
+@Composable
+private fun InkWarnings(uiState: State<NotebookUiState>, modifier: Modifier = Modifier) {
+    val hasUnsavedInk by remember(uiState) { derivedStateOf { uiState.value.hasUnsavedInk } }
+    val readOnly by remember(uiState) { derivedStateOf { uiState.value.readOnly } }
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_8)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (hasUnsavedInk) InkWarning(stringResource(R.string.ink_unsaved))
+        when (readOnly) {
+            ReadOnlyReason.UNREADABLE -> InkWarning(stringResource(R.string.ink_unreadable))
+            ReadOnlyReason.NEWER_VERSION -> InkWarning(stringResource(R.string.ink_newer_version))
+            null -> {}
+        }
+    }
+}
+
+@Composable
+private fun InkWarning(text: String) {
+    FloatingPanel(RoundedCornerShape(dimensionResource(R.dimen.radius_dialog))) {
+        Text(
+            text = text,
+            modifier =
+                Modifier.padding(
+                    horizontal = dimensionResource(R.dimen.spacing_16),
+                    vertical = dimensionResource(R.dimen.spacing_12),
+                ),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.error,
         )
     }
 }

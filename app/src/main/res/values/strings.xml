@@ -66,6 +66,9 @@
     <!-- The page on screen, then the number of pages. -->
     <string name="notebook_page_counter">%1$d sur %2$d</string>
     <string name="notebook_new_page_invitation">Glissez encore pour créer une page</string>
+    <string name="ink_unsaved">Votre écriture n\'est pas encore enregistrée. Vérifiez l\'espace disponible et gardez l\'application ouverte.</string>
+    <string name="ink_unreadable">Cette page est endommagée : elle est en lecture seule.</string>
+    <string name="ink_newer_version">Cette page vient d\'une version plus récente de l\'application : elle est en lecture seule.</string>
     <string name="notebook_load_error">Impossible de lire ce carnet</string>
 
     <!-- Toolbar of the notebook -->
@@ -105,6 +108,7 @@
     <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
     <string name="page_error_missing">Cette page n\'existe plus.</string>
     <string name="page_error_read_only">Cette page n\'est pas entièrement lisible, elle ne peut pas être dupliquée.</string>
+    <string name="page_error_not_writable">Cette page est en lecture seule.</string>
     <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
 
     <!-- Settings -->

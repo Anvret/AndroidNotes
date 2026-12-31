@@ -11,13 +11,15 @@ import kotlinx.coroutines.flow.asStateFlow
 private const val LOADED_AROUND = 2
 
 /**
- * An open notebook: its pages, which of them are loaded, the part on screen and the undo history.
- * It outlives the [InkCanvasView], which is created again when the tablet rotates. Main thread
- * only.
+ * An open notebook: its pages, their [ink], which of them are loaded, the part on screen and the
+ * undo [history]. It outlives the [InkCanvasView], which is created again when the tablet rotates.
+ * Main thread only.
  */
-class EditorSession {
+class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     val viewport = Viewport()
-    val history = EditHistory()
+
+    /** What the stylus does, to read when it lands. Set by the ViewModel. */
+    var tool = Tool.PEN
 
     /** What each tool works with, to read when the stylus lands. Set by the ViewModel. */
     var toolSettings = ToolSettings()
@@ -58,6 +60,8 @@ class EditorSession {
         else viewport.layout = layout
         scrollToPageToShow()
         onViewportChanged()
+        // The same places can now be other pages.
+        loadInk()
         onPagesChanged?.invoke()
     }
 
@@ -96,13 +100,18 @@ class EditorSession {
     fun onViewportChanged() {
         val first = (viewport.firstVisiblePage - LOADED_AROUND).coerceAtLeast(0)
         val last = (viewport.lastVisiblePage + LOADED_AROUND).coerceAtMost(pages.lastIndex)
-        if (first != loadedPages.first || last != loadedPages.last) loadedPages = first..last
+        if (first != loadedPages.first || last != loadedPages.last) {
+            loadedPages = first..last
+            loadInk()
+        }
         // Compared first, because a StateFlow boxes its value and takes a lock.
         if (viewport.currentPage != shownPage) {
             shownPage = viewport.currentPage
             _currentPage.value = shownPage
         }
     }
+
+    private fun loadInk() = ink.keepLoaded(pages.slice(loadedPages))
 
     private class PageToShow(val id: UUID, val updatedAt: Long, val evenOnScreen: Boolean)
 }

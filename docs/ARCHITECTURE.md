@@ -73,7 +73,7 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | `width` | micrometers |
 | `x`, `y` | micrometers, delta-encoded packed `sint32` |
 | `t` | milliseconds since the stroke started, delta-encoded |
-| `pressure`, `tilt`, `orientation` | optional 32-bit floats, 0 to 1 then radians; saved now for the later pressure tools |
+| `pressure`, `tilt`, `orientation` | optional 32-bit floats, 0 to 1 then radians (`orientation` as ink counts it: 0 to 2π, 0 along the x axis, clockwise); saved now for the later pressure tools |
 
 **Journal record**: `schemaVersion`, strokes added + strokes whose `deletedAt` changes (`id`,
 `updatedAt`, `deletedAt?`), for one edit. Schema: `app/src/main/proto/page.proto`.
@@ -113,21 +113,26 @@ cache/export/                       PDFs being shared
 Engine: ADR 0003.
 
 ```
-stylus event → InProgressStrokesView + prediction → wet stroke on screen
-pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
-                              └→ queue → page writer (IO) → journal
+stylus event → StrokeRecorder (page units) → InProgressStrokesView + prediction → wet stroke
+pen up       → Stroke → NotebookInk (in memory, marked as wet) → queue → page writer (IO) → journal
+                              └→ undo history
+hand-over    → the stroke is not wet any more → dry stroke
 ```
 
 1. `InkCanvasView` hosts the dry layer and, exactly on top of it, one `InProgressStrokesView`
    covering the viewport.
 2. Pen down picks the page under the tip. The stroke belongs to that page until pen up. While wet it
    may cross the page edge or the toolbar (no `maskPath`); dry, it is clipped to its page.
-3. Input is converted to page units by the matrix given to `startStroke`. The screen never
-   influences what is stored.
-4. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
-   the dry layer and leaves the wet layer **in the same frame**.
-5. The edit is then sent to the page writer through a queue (`StrokeRepository.save`). The main
-   thread never waits for it. Pages whose edits cannot be written are in `unsavedPages`.
+3. `StylusWriter` converts the points to the units of the model (whole micrometers and
+   milliseconds) as they arrive, keeps them in `StrokeRecorder` and gives ink **those same points**,
+   never the events. So the wet stroke, the dry one and the one read from the file have the same
+   shape. A tool that changes the points (the ruler) does it before the recorder.
+4. Pen up saves the stroke at once (`NotebookInk.addWetStroke`), from our own points: it joins the
+   strokes of the page, is given to the page writer through a queue (`StrokeRepository.save`) and
+   enters the undo history. The main thread never waits for the disk. Pages whose edits cannot be
+   written are in `unsavedPages`, and the notebook screen says so.
+5. When ink hands it over (at pen up, or up to 500 ms later during fast writing), the stroke joins
+   the dry layer and leaves the wet layer **in the same frame**. This only changes who draws it.
 
 - **Predicted points** are only displayed, never stored.
 - **Dry layer**: bitmap tiles of 512 px of the visible part of each page at the current zoom (one
@@ -136,9 +141,12 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
   is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
   directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
   `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
-  The background is recorded in page units, by `PageRenderer`, which draws on any canvas.
-- **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths
-  until the ink engine of ADR 0003 is built.
+  The tiles are transparent: the background is recorded apart, in page units, by `PageRenderer`,
+  which draws on any canvas. The preview draws the pen as plain lines, which is much quicker.
+- **Threads**: the ink of a page is an immutable `PageInk`; an edit makes another one. The workers
+  only read the one they were given, the main thread decides whether their result is still wanted.
+- **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths:
+  at this size they look like those of ink.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
   size, from the density the screen reports. It is kept by the session, so a rotation keeps the
   place. When the page list changes, the page being read stays where it is on screen.
@@ -155,19 +163,39 @@ pen up       → Stroke → EditorSession (in memory) → dry stroke on screen
 - **What floats over the canvas** (the toolbar) is told to `InkCanvasView` as a `CoveredArea`: a
   pointer that lands there is ignored, because Compose sends the whole multi-touch event to the view
   as soon as one pointer is on it.
+- **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
+  nor zoom from pen down to the hand-over (1 s at most after pen up).
 - **Highlighter**: drawn above pen ink while wet, under it as soon as it is dry.
 - **Dark mode**: one function maps a real color to its displayed color, for wet and dry strokes and
-  backgrounds. The export does not use it.
+  backgrounds. The export does not use it. For the strokes, it belongs in `drawnColor`.
 - **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
-  these pages only.
+  these pages only. The journal of a page is merged when the page is unloaded, and those of the
+  loaded pages when the app goes to the background.
+- **Read-only pages**: checked at pen down (`NotebookInk.target`). A page still being read accepts
+  strokes, but keeps them as drafts: they get their order key and are saved when the read ends, or
+  are refused with a message if the page is read-only. An undo waits for them, and `OpenNotebooks`
+  saves them first when the notebook is left before the read ends.
+- **Order**: a new stroke gets a key after the last one of its page, deleted strokes included.
 - A cancelled stylus event (`ACTION_CANCEL`, `FLAG_CANCELED`) cancels the stroke: nothing is saved.
 - **Tile updates**: a tile is out of date when a stroke that touches it is added, deleted or
-  restored. Counting the strokes, as the prototype does, only works for added ones. A new highlighter
-  stroke may show above pen ink until its tiles are redrawn.
+  restored. `PageInk` remembers its last changes with their bounds, so a tile asks what changed in
+  its area since it was drawn. A new highlighter stroke may show above pen ink, and a deleted stroke
+  may stay, until the tiles are redrawn.
 - **Finished but not handed over**: for up to 500 ms a finished stroke is still in the wet layer. It
-  already counts as ink: leaving the notebook, removing its empty last pages, undo and going to the
-  background must all take it into account. Ink's `flush()` and `requestHandoff()` are restricted to
-  the library, so they cannot be used for this.
+  is already saved, in the undo history and in `NotebookInk`, only marked as wet so that the dry
+  layer does not draw it twice. Leaving the notebook, removing its empty last pages, undo and the
+  background therefore need nothing special. Deleted or undone while wet, it never becomes dry; ink
+  cannot take it back, so it stays visible until the hand-over. `WaitingStrokes` matches the IDs of
+  ink with ours.
+- **The wet view is replaced** when its surface goes away or changes (rotation, 180 degrees included,
+  background) while a stroke is being drawn, waits, or was handed over less than 1 s ago: ink 1.0.0
+  may then never hand over again. The finished strokes become dry at once, the unfinished one is
+  dropped. The same happens if strokes still wait 1 s after pen up. Otherwise the view is kept,
+  because ink never stops the thread of an old one. `StrokeWriter` decides this, without Android.
+- **Direct drawing**: at most 64 strokes per frame are drawn over the tiles by the main thread, the
+  topmost of each tile first; the others wait for their tiles. A stroke over several tiles counts
+  once. The few strokes a preview misses (32 at most) are always drawn. The workers run at a lower
+  priority.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
 
 ## Undo and redo
@@ -202,8 +230,13 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 | `export` | PDF export | `model`, `data` interfaces, `ink` rendering |
 | `ui` | one package per screen (Compose + ViewModel), theme | all, never `data` implementations |
 
-- `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the loaded
-  pages, the viewport, the selection and the undo history.
+- `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
+  the loaded pages (`NotebookInk`), the viewport, the selection and the undo history.
+- Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
+  undo or a redo with `apply`. It keeps the memory, the files and the screen equal, and never saves
+  on a read-only page.
+- `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
+  finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
   (active tool, undo available, errors), never strokes.
 - Every page action of the notebook screen goes through `NotebookViewModel.editPages`, or `movePage`

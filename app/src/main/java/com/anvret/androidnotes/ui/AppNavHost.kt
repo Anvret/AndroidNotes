@@ -88,6 +88,7 @@ fun AppNavHost(container: AppContainer) {
                             container.toolSettingsRepository,
                             container.strokeRepository,
                             container.openNotebooks,
+                            container.deviceIdStore::get,
                         )
                     },
                 onBack = backToLibrary,

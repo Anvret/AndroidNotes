@@ -12,10 +12,12 @@ import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.strokes.stroke
+import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.StrokeTool
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -68,6 +70,8 @@ class UndoRedoTest {
                 FakeToolSettingsRepository(),
                 strokes,
                 OpenNotebooks(repository, CoroutineScope(Dispatchers.Unconfined)),
+                deviceId = { TEST_DEVICE_ID },
+                computing = Dispatchers.Unconfined,
             )
             .apply { session.viewport.resize(2400, 1600, 10.0) }
     }
@@ -227,6 +231,33 @@ class UndoRedoTest {
         viewModel.redo()
         val restored = strokes.strokes.getValue(page.id).single()
         assertEquals(drawn, restored.copy(updatedAt = drawn.updatedAt))
+    }
+
+    @Test
+    fun `a stroke and a page action are undone in the order they were made`() {
+        viewModel.setPageBackground(pages[0].id, PageBackground.GRID)
+        val target = checkNotNull(session.ink.target(pages[0]))
+        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+
+        viewModel.undo()
+        assertTrue(strokes.strokes.getValue(pages[0].id).single().deletedAt != null)
+        assertEquals(PageBackground.GRID, session.pages[0].background)
+        viewModel.undo()
+        assertEquals(PageBackground.LINED, session.pages[0].background)
+    }
+
+    @Test
+    fun `a stroke finished on a page deleted meanwhile is saved and can be undone`() {
+        val target = checkNotNull(session.ink.target(pages[0]))
+        viewModel.deletePage(pages[0].id)
+        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+        assertEquals(listOf(drawn?.stroke), strokes.strokes[pages[0].id])
+
+        viewModel.undo()
+        assertTrue(strokes.strokes.getValue(pages[0].id).single().deletedAt != null)
+        viewModel.undo()
+        assertEquals(pages[0].id, session.pages[0].id)
+        assertNull(state.pageError)
     }
 
     private fun assertButtons(canUndo: Boolean, canRedo: Boolean) {

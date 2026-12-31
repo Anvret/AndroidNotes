@@ -1,0 +1,66 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.model.Stroke
+
+/** Added around the points of a stroke, on top of its width: more than the brush needs. */
+private const val BOUNDS_MARGIN_MM = 0.5f
+
+/** A stroke of a loaded page. Immutable, so any thread can read it. */
+class PageStroke(
+    val stroke: Stroke,
+    /** Finished, but still drawn by the wet layer: the dry layer must not draw it yet. */
+    val isWet: Boolean,
+    val shape: StrokeShape,
+) {
+    constructor(stroke: Stroke, isWet: Boolean) : this(stroke, isWet, StrokeShape(stroke))
+
+    /** Whether the dry layer shows it. */
+    val isShown: Boolean
+        get() = !isWet && stroke.deletedAt == null
+
+    /** The same ink with another tombstone, or once dry. */
+    fun with(stroke: Stroke = this.stroke, isWet: Boolean = this.isWet) =
+        PageStroke(stroke, isWet, shape)
+
+    companion object {
+        val DRAWING_ORDER: Comparator<PageStroke> = Comparator { a, b ->
+            Stroke.DRAWING_ORDER.compare(a.stroke, b.stroke)
+        }
+    }
+}
+
+/** What the points and the brush of a stroke give, computed once. */
+class StrokeShape(private val stroke: Stroke) {
+    /** Contains all the ink of the stroke, maybe a bit more. */
+    val bounds: MmBox = boundsOf(stroke)
+
+    /**
+     * The outline computed by ink. The first thread that asks for it computes it, off the main
+     * thread as far as possible.
+     */
+    val ink: androidx.ink.strokes.Stroke by lazy { stroke.toInkStroke() }
+}
+
+private fun boundsOf(stroke: Stroke): MmBox {
+    val points = stroke.points
+    if (points.size == 0) return MmBox.EMPTY
+    var left = Int.MAX_VALUE
+    var top = Int.MAX_VALUE
+    var right = Int.MIN_VALUE
+    var bottom = Int.MIN_VALUE
+    for (index in 0 until points.size) {
+        val x = points.x(index)
+        val y = points.y(index)
+        if (x < left) left = x
+        if (x > right) right = x
+        if (y < top) top = y
+        if (y > bottom) bottom = y
+    }
+    val margin = stroke.width / MICROMETERS_PER_MM + BOUNDS_MARGIN_MM
+    return MmBox(
+        left / MICROMETERS_PER_MM - margin,
+        top / MICROMETERS_PER_MM - margin,
+        right / MICROMETERS_PER_MM + margin,
+        bottom / MICROMETERS_PER_MM + margin,
+    )
+}

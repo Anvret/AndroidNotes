@@ -274,5 +274,6 @@ private val PageError.message: Int
             PageError.HAS_INK -> R.string.page_error_has_ink
             PageError.MISSING -> R.string.page_error_missing
             PageError.READ_ONLY -> R.string.page_error_read_only
+            PageError.NOT_WRITABLE -> R.string.page_error_not_writable
             PageError.STORAGE -> R.string.page_error_storage
         }

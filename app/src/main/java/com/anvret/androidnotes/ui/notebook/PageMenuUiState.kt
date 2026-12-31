@@ -34,6 +34,8 @@ enum class PageError {
     HAS_INK,
     MISSING,
     READ_ONLY,
+    /** The stylus landed on a read-only page. */
+    NOT_WRITABLE,
     STORAGE,
 }
 

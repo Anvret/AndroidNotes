@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.view.AttachedSurfaceControl
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -28,7 +29,8 @@ fun interface CoveredArea {
 
 /**
  * Shows the pages of a [session] and moves them with the fingers. Only fingers scroll and zoom: the
- * stylus is for ink. It is a [FrameLayout] so that the wet strokes get their own view on top.
+ * stylus is for ink. It is a [FrameLayout] so that the wet strokes get their own view on top: see
+ * [StylusWriter] for them, and [DryLayer] for the finished ones.
  *
  * A pointer that lands in the [coveredArea] is ignored until it is lifted. Compose does not send it
  * alone, but does send it along with a pointer that is already on the canvas.
@@ -41,15 +43,28 @@ class InkCanvasView(
 ) : FrameLayout(context) {
     private val viewport = session.viewport
 
-    // Dry layer.
+    // Pages.
     private var renderer: PageRenderer? = null
     private var colors: PageColors? = null
     private var shownPages: List<Page> = emptyList()
     private var shownRange = IntRange.EMPTY
 
     /** The loaded pages, in the order of [shownRange]. */
-    private var pageNodes: List<PageNodes> = emptyList()
+    private var backgrounds: List<BackgroundNode> = emptyList()
     private val shadowPaint = Paint()
+    private val dryLayer = DryLayer(requestFrame = ::postInvalidateOnAnimation)
+
+    // Stylus.
+    private val stylus = StylusWriter(this, session, dryLayer)
+
+    /** Turning the tablet by 180 degrees changes the surface, but neither the size nor the view. */
+    private val onSurfaceTurned = AttachedSurfaceControl.OnBufferTransformHintChangedListener {
+        onSurfaceChanged()
+    }
+    private var surfaceControl: AttachedSurfaceControl? = null
+
+    /** Called when the stylus lands on a page that cannot be written on. */
+    var onReadOnlyPage: (() -> Unit)? by stylus::onReadOnlyPage
 
     // Fingers.
     private val configuration = ViewConfiguration.get(context)
@@ -99,6 +114,7 @@ class InkCanvasView(
 
     init {
         setWillNotDraw(false)
+        stylus.onLand = ::stopPages
     }
 
     fun setColors(colors: PageColors) {
@@ -112,7 +128,7 @@ class InkCanvasView(
             resources.getDimension(R.dimen.page_shadow_offset),
             SHADOW_COLOR,
         )
-        releasePages()
+        for (background in backgrounds) background.release()
         invalidate()
     }
 
@@ -120,18 +136,34 @@ class InkCanvasView(
         super.onAttachedToWindow()
         session.onPagesChanged = ::resetNewPageSwipe
         session.onPageShown = { scroller.forceFinished(true) }
+        session.ink.onInkChanged = ::invalidate
+        stylus.open()
+        surfaceControl = rootSurfaceControl?.also {
+            it.addOnBufferTransformHintChangedListener(onSurfaceTurned)
+        }
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         session.onPagesChanged = null
         session.onPageShown = null
+        surfaceControl?.removeOnBufferTransformHintChangedListener(onSurfaceTurned)
+        surfaceControl = null
+        stylus.close()
+        session.ink.onInkChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
         removeCallbacks(longPressTimeout)
         resetNewPageSwipe()
-        releasePages()
+        for (background in backgrounds) background.release()
+        dryLayer.release()
         super.onDetachedFromWindow()
+    }
+
+    /** The surface of the wet strokes goes away with the window, and comes back with it. */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) stylus.open() else stylus.onSurfaceLost()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -139,6 +171,15 @@ class InkCanvasView(
         viewport.resize(w, h, resources.displayMetrics.xdpi / MM_PER_INCH)
         resetNewPageSwipe()
         onViewportChanged()
+        if (oldw != 0 && oldh != 0) onSurfaceChanged()
+    }
+
+    /** The surface of the wet strokes changes too. Later: views cannot be added in a layout. */
+    private fun onSurfaceChanged() {
+        post {
+            stylus.onSurfaceLost()
+            if (isAttachedToWindow && windowVisibility == VISIBLE) stylus.open()
+        }
     }
 
     // Drawing
@@ -148,36 +189,45 @@ class InkCanvasView(
         val renderer = renderer ?: return
         // Same instances as long as nothing changed.
         if (session.pages !== shownPages || session.loadedPages !== shownRange) loadPages()
-        // Those off screen too: a scroll must not pay for the first drawing of a page.
-        for (index in pageNodes.indices) pageNodes[index].record(renderer)
-
         val scale = viewport.pixelsPerMm.toFloat()
+        dryLayer.beginFrame(scale)
+        // Those off screen too: a scroll must not pay for the first drawing of a page.
+        for (index in backgrounds.indices) {
+            val background = backgrounds[index]
+            background.record(renderer)
+            val pageId = background.page.id
+            session.ink.pageInk(pageId)?.let { dryLayer.prepare(pageId, background.size, it) }
+        }
+
         for (index in viewport.firstVisiblePage..viewport.lastVisiblePage) {
-            val nodes = pageNodes[index - shownRange.first]
-            val size = nodes.size
+            val background = backgrounds[index - shownRange.first]
+            val size = background.size
+            val left = viewport.pageLeftPx(index)
+            val top = viewport.pageTopPx(index)
             canvas.save()
-            canvas.translate(viewport.pageLeftPx(index), viewport.pageTopPx(index))
+            canvas.translate(left, top)
             canvas.drawRect(0f, 0f, size.widthMm * scale, size.heightMm * scale, shadowPaint)
             canvas.scale(scale, scale)
-            nodes.draw(canvas)
+            background.draw(canvas)
             canvas.restore()
+            val pageId = background.page.id
+            val drafts = session.ink.dryDrafts(pageId)
+            dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts)
         }
+        dryLayer.endFrame()
     }
 
     /** Follows the pages to keep loaded. Those already recorded and unchanged are kept. */
     private fun loadPages() {
         shownPages = session.pages
         shownRange = session.loadedPages
-        val previous = pageNodes.associateByTo(HashMap()) { it.page }
-        pageNodes = shownRange.map { index ->
+        val previous = backgrounds.associateByTo(HashMap()) { it.page }
+        backgrounds = shownRange.map { index ->
             val page = shownPages[index]
-            previous.remove(page) ?: PageNodes(page)
+            previous.remove(page) ?: BackgroundNode(page)
         }
-        for (nodes in previous.values) nodes.release()
-    }
-
-    private fun releasePages() {
-        for (nodes in pageNodes) nodes.release()
+        for (background in previous.values) background.release()
+        dryLayer.keepPages(backgrounds.mapTo(HashSet()) { it.page.id })
     }
 
     private fun onViewportChanged() {
@@ -198,6 +248,7 @@ class InkCanvasView(
             if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) finishOverscroll()
         }
         val isIgnored = isIgnoredChange(event)
+        stylus.onTouchEvent(event, isIgnored)
         followLongPress(event, isIgnored)
         val doubleTapFingers = followDoubleTaps(event, isIgnored)
         // After a long press, the fingers neither scroll nor fling.
@@ -221,6 +272,12 @@ class InkCanvasView(
         if (doubleTapFingers == 2) onUndo?.invoke()
         if (doubleTapFingers == 3) onRedo?.invoke()
         return true
+    }
+
+    /** The stylus lands: nothing must move under it. */
+    private fun stopPages() {
+        scroller.forceFinished(true)
+        finishOverscroll()
     }
 
     /** Whether [event] only says that an ignored pointer landed or was lifted. */
@@ -318,7 +375,9 @@ class InkCanvasView(
                     newPageSwipe.cancel()
                 } else if (!isLast) {
                     newPageSwipe.ignoreTouch()
-                } else if (gesture.canFling(event.eventTime)) {
+                } else if (
+                    gesture.canFling(event.eventTime) && !stylus.holdsPages(event.eventTime)
+                ) {
                     fling(event.getPointerId(event.actionIndex))
                 }
                 if (newPageSwipe.release()) onNewPage?.invoke()
@@ -343,6 +402,12 @@ class InkCanvasView(
     }
 
     private fun onFingersMoved(event: MotionEvent) {
+        if (stylus.holdsPages(event.eventTime)) {
+            // The scroll will start from here, not from where the fingers were before.
+            gesture.changeFingers(centerX, centerY, span)
+            velocityTracker.clear()
+            return
+        }
         velocityTracker.addMovement(event)
         val hasStep = gesture.move(centerX, centerY, span)
         if (gesture.isMoving) doubleTaps.cancel()

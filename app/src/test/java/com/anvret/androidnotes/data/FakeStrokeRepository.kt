@@ -4,6 +4,7 @@ import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -18,19 +19,33 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
     /** By page ID, in the order they were saved. */
     val strokes = mutableMapOf<UUID, List<Stroke>>()
 
+    /** The pages that open read-only. */
+    val readOnlyPages = mutableMapOf<UUID, ReadOnlyReason>()
+
+    /** While set, a read takes the strokes, then waits for it. */
+    var loadGate: CompletableDeferred<Unit>? = null
+
+    /** In the order of the calls. */
+    val loadedPages = mutableListOf<UUID>()
+    val compactedPages = mutableListOf<UUID>()
+
     override val unsavedPages = MutableStateFlow(emptySet<UUID>())
 
     override suspend fun hasInk(page: Page): Boolean {
         failure?.let { throw it }
-        return page.id in inkedPages
+        return page.id in inkedPages || page.id in strokes
     }
 
     override suspend fun load(page: Page): PageStrokes {
         failure?.let { throw it }
-        return PageStrokes(strokes[page.id].orEmpty())
+        loadedPages += page.id
+        val content = PageStrokes(strokes[page.id].orEmpty(), readOnlyPages[page.id])
+        loadGate?.await()
+        return content
     }
 
     override fun save(page: Page, edit: StrokeEdit) {
+        check(page.id !in readOnlyPages) { "Would be tried again for ever" }
         val changes = edit.deletionChanges.associateBy { it.strokeId }
         val changed =
             strokes[page.id].orEmpty().map { stroke ->
@@ -40,7 +55,9 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
         strokes[page.id] = changed + edit.added
     }
 
-    override fun compact(page: Page): Unit = notFaked()
+    override fun compact(page: Page) {
+        compactedPages += page.id
+    }
 
     override suspend fun saveNewPage(page: Page, strokes: List<Stroke>): Unit = notFaked()
 

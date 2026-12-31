@@ -14,10 +14,13 @@ import com.anvret.androidnotes.data.FakeToolbarRepository
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.ink.TEST_DEVICE_ID
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.StrokePoints
+import com.anvret.androidnotes.model.StrokeTool
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +40,7 @@ class NewPageTest {
 
     /** While set, the page actions wait for it. */
     private var gate: CompletableDeferred<Unit>? = null
+    private val strokes = FakeStrokeRepository(storage.inkedPages)
     private val repository =
         object : NotebookRepository by storage {
             override suspend fun appendPage(notebookId: UUID): PageEdit {
@@ -46,6 +50,7 @@ class NewPageTest {
 
             override suspend fun deleteEmptyLastPages(notebookId: UUID): List<PageEdit> {
                 gate?.await()
+                storage.inkedPages += strokes.strokes.keys
                 return storage.deleteEmptyLastPages(notebookId)
             }
         }
@@ -123,6 +128,33 @@ class NewPageTest {
     }
 
     @Test
+    fun `leaving keeps a last page written on before it was read`() {
+        val screen = ViewModelStore()
+        val viewModel = open(screen)
+        viewModel.createPage()
+        val page = livePages.last()
+        strokes.loadGate = CompletableDeferred()
+        val ink = viewModel.session.ink
+        ink.keepLoaded(emptyList())
+        ink.keepLoaded(listOf(page))
+        val target = checkNotNull(ink.target(page))
+        val stroke =
+            ink.addWetStroke(
+                target,
+                StrokeTool.PEN,
+                0,
+                500,
+                StrokePoints(IntArray(1), IntArray(1), IntArray(1)),
+            )
+        strokes.loadGate = null
+
+        screen.clear()
+
+        assertEquals(listOf(stroke?.stroke?.id), strokes.strokes[page.id]?.map { it.id })
+        assertEquals(2, livePages.size)
+    }
+
+    @Test
     fun `a page that cannot be removed stays without a crash`() {
         val screen = ViewModelStore()
         open(screen).createPage()
@@ -171,8 +203,10 @@ class NewPageTest {
                     FakeSettingsRepository(),
                     FakeToolbarRepository(),
                     FakeToolSettingsRepository(),
-                    FakeStrokeRepository(storage.inkedPages),
+                    strokes,
                     openNotebooks,
+                    deviceId = { TEST_DEVICE_ID },
+                    computing = Dispatchers.Unconfined,
                 )
             }
         }

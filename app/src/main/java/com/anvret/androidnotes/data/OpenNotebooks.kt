@@ -27,15 +27,21 @@ class OpenNotebooks(
         cleanups[notebookId]?.join()
     }
 
-    /** To call once for each [open], when the user can no longer draw in the notebook. */
-    fun close(notebookId: UUID) {
+    /**
+     * To call once for each [open], when the user can no longer draw in the notebook.
+     *
+     * @param saveLastStrokes runs first: a page that receives ink there is not empty
+     */
+    fun close(notebookId: UUID, saveLastStrokes: suspend () -> Unit = {}) {
         val left = (openCounts[notebookId] ?: 1) - 1
         if (left > 0) {
             openCounts[notebookId] = left
+            scope.launch { saveLastStrokes() }
             return
         }
         openCounts.remove(notebookId)
         cleanups[notebookId] = scope.launch {
+            saveLastStrokes()
             try {
                 repository.deleteEmptyLastPages(notebookId)
             } catch (_: IOException) {

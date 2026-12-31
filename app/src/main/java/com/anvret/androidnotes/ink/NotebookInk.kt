@@ -1,0 +1,333 @@
+package com.anvret.androidnotes.ink
+
+import com.anvret.androidnotes.data.InkEdit
+import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.Stroke
+import com.anvret.androidnotes.model.StrokePoints
+import com.anvret.androidnotes.model.StrokeTool
+import java.io.IOException
+import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Before the last attempt to read a page whose strokes are not saved yet. */
+private val RETRY_DELAY = 300.milliseconds
+
+/** In a draft, until the page is read. */
+private val NO_DEVICE = UUID(0, 0)
+private val NO_INK = PageInk(PageStrokes(emptyList()))
+
+/**
+ * The ink of an open notebook: the strokes of its loaded pages, which are always what
+ * [StrokeRepository] has. Every edit goes through here, so that the screen, the files and the undo
+ * [history] agree.
+ *
+ * A stroke is saved and undoable as soon as the pen is up, even though the wet layer goes on
+ * drawing it for up to half a second. On a page still being read, it waits for the end of the read.
+ * Until [dry] is called, it is only marked as wet.
+ *
+ * Main thread only. [scope] ends when the notebook is closed; what is given to the repository is
+ * written all the same.
+ */
+class NotebookInk(
+    private val repository: StrokeRepository,
+    private val scope: CoroutineScope,
+    private val history: EditHistory,
+    private val deviceId: suspend () -> UUID,
+    private val now: () -> Long = System::currentTimeMillis,
+    /** Where the strokes of a page are measured when it is loaded. */
+    private val computing: CoroutineDispatcher = Dispatchers.Default,
+) {
+    private class LoadedPage(var page: Page) {
+        /** Null while the page is being read. */
+        var ink: PageInk? = null
+        var loading: Job? = null
+
+        /** Saved while the page is being read: what is read may or may not contain them. */
+        val missedEdits = ArrayList<StrokeEdit>()
+    }
+
+    /**
+     * A stroke finished on a page that is still being read. It gets its place and is saved once the
+     * page is known to be writable, never before.
+     */
+    private class Draft(val page: Page, val stroke: PageStroke) {
+        /** Whether it was saved. The history waits for it, so that an undo comes after. */
+        val isSaved = CompletableDeferred<Boolean>()
+    }
+
+    /** By page ID. */
+    private val loadedPages = HashMap<UUID, LoadedPage>()
+
+    /** The finished strokes that the wet layer still draws. */
+    private val wetIds = HashSet<UUID>()
+    private var knownDeviceId: UUID? = null
+
+    /** The pages asked for. A page with drafts stays a bit longer, until it is read. */
+    private var wantedIds = emptySet<UUID>()
+    private var drafts: List<Draft> = emptyList()
+
+    private val _readOnlyPages = MutableStateFlow(emptyMap<UUID, ReadOnlyReason>())
+
+    /** The loaded pages that cannot be written on, by ID. */
+    val readOnlyPages: StateFlow<Map<UUID, ReadOnlyReason>> = _readOnlyPages.asStateFlow()
+
+    /** Called when the ink of a loaded page changes. Set by the view while it is on screen. */
+    var onInkChanged: (() -> Unit)? = null
+
+    /** Called when a finished stroke cannot be kept: its page turned out to be read-only. */
+    var onStrokeRefused: (() -> Unit)? = null
+
+    /** The ink of a page, or null if it is not loaded. */
+    fun pageInk(pageId: UUID): PageInk? = loadedPages[pageId]?.ink
+
+    // Loading
+
+    /** Loads [pages] and unloads all the others. */
+    fun keepLoaded(pages: List<Page>) {
+        wantedIds = pages.mapTo(HashSet()) { it.id }
+        val left = loadedPages.values.filter { it.page.id !in wantedIds && !hasDrafts(it.page.id) }
+        left.forEach { unload(it) }
+        for (page in pages) {
+            val loaded = loadedPages[page.id]
+            if (loaded == null) load(page) else loaded.page = page
+        }
+    }
+
+    private fun load(page: Page) {
+        val loaded = LoadedPage(page)
+        loadedPages[page.id] = loaded
+        loaded.loading = scope.launch {
+            val content = read(page)
+            val ink = withContext(computing) { PageInk(content) }
+            loaded.ink = loaded.missedEdits.fold(ink) { result, edit -> result.with(edit, wetIds) }
+            loaded.missedEdits.clear()
+            content.readOnly?.let { _readOnlyPages.value += page.id to it }
+            settleDrafts(page.id)
+            // An undo that waited for the drafts may already have unloaded it.
+            val isStillLoaded = loadedPages[page.id] === loaded
+            if (isStillLoaded && page.id !in wantedIds) unload(loaded)
+            onInkChanged?.invoke()
+        }
+    }
+
+    private suspend fun read(page: Page): PageStrokes {
+        val content =
+            try {
+                repository.load(page)
+            } catch (_: IOException) {
+                // Its strokes are unknown: nothing must be written.
+                return PageStrokes(emptyList(), ReadOnlyReason.UNREADABLE)
+            }
+        try {
+            if (knownDeviceId == null) knownDeviceId = deviceId()
+        } catch (_: IOException) {
+            // A stroke cannot be saved without it. The next page to load tries again.
+            return content.copy(readOnly = content.readOnly ?: ReadOnlyReason.UNREADABLE)
+        }
+        return content
+    }
+
+    private fun unload(loaded: LoadedPage) {
+        loaded.loading?.cancel()
+        loadedPages.remove(loaded.page.id)
+        _readOnlyPages.value -= loaded.page.id
+        // Not read yet, so nothing was written: the compaction would read it all for nothing.
+        if (loaded.ink != null || loaded.missedEdits.isNotEmpty()) repository.compact(loaded.page)
+    }
+
+    /** Merges the journals of the loaded pages. To call when the app goes to the background. */
+    fun compact() {
+        for (loaded in loadedPages.values) repository.compact(loaded.page)
+    }
+
+    /**
+     * The notebook is left. What is finished is already saved, except on the pages still being
+     * read: [saveLastDrafts] must follow, in a scope that outlives the notebook.
+     */
+    fun close() {
+        lastDrafts = drafts
+        drafts = emptyList()
+        keepLoaded(emptyList())
+    }
+
+    /** Set by [close], then only read. */
+    private var lastDrafts: List<Draft> = emptyList()
+
+    /** Saves the strokes that [close] left. Any thread. Does not use the loaded pages. */
+    suspend fun saveLastDrafts() {
+        for ((page, drafts) in lastDrafts.groupBy { it.page.id }.values.map { it[0].page to it }) {
+            var ink = PageInk(read(page))
+            if (ink.readOnly == ReadOnlyReason.UNREADABLE) {
+                // Maybe only for a moment, and there is no other chance.
+                delay(RETRY_DELAY)
+                ink = PageInk(read(page))
+            }
+            if (ink.readOnly != null) continue
+            for (draft in drafts) {
+                val edit = StrokeEdit(added = listOf(placed(draft, ink)))
+                repository.save(page, edit)
+                ink = ink.with(edit)
+            }
+            repository.compact(page)
+        }
+    }
+
+    // Writing
+
+    /** The page that receives the stroke being drawn. Its [ink] is null if it is being read. */
+    class Target internal constructor(internal val page: Page, internal val ink: PageInk?)
+
+    /**
+     * To call when the pen lands on [page]. Null if it is read-only. A page still being read
+     * accepts the stroke, and [addWetStroke] tells later whether it can be kept.
+     */
+    fun target(page: Page): Target? {
+        val loaded = loadedPages[page.id] ?: return null
+        return if (loaded.ink?.readOnly == null) Target(page, loaded.ink) else null
+    }
+
+    /**
+     * Saves a finished stroke, at once, or as soon as its page is read. It is wet until [dry] is
+     * called with its ID. Returns null if the page turned out to be read-only while it was drawn:
+     * then the stroke is refused.
+     *
+     * @param width in micrometers
+     */
+    fun addWetStroke(
+        target: Target,
+        tool: StrokeTool,
+        color: Int,
+        width: Int,
+        points: StrokePoints,
+    ): PageStroke? {
+        val page = target.page
+        // A page action may have unloaded the page while the pen was down.
+        val ink = pageInk(page.id) ?: target.ink
+        if (ink?.readOnly != null) return null
+        val time = now()
+        val stroke =
+            Stroke(
+                id = UUID.randomUUID(),
+                // Both are replaced in a draft.
+                deviceId = knownDeviceId ?: NO_DEVICE,
+                orderKey = (ink ?: NO_INK).nextOrderKey(),
+                createdAt = time,
+                updatedAt = time,
+                deletedAt = null,
+                tool = tool,
+                brushVersion = BRUSH_VERSION,
+                color = color,
+                width = width,
+                points = points,
+            )
+        wetIds += stroke.id
+        if (ink == null) return addDraft(page, stroke)
+        save(page, StrokeEdit(added = listOf(stroke)))
+        // In the queue of the history now: an undo asked right after undoes this stroke.
+        scope.launch { history.perform { InkEdit(page, added = listOf(stroke.id)) } }
+        return pageInk(page.id)?.strokes?.find { it.stroke.id == stroke.id }
+            ?: PageStroke(stroke, isWet = true)
+    }
+
+    private fun addDraft(page: Page, stroke: Stroke): PageStroke {
+        val draft = Draft(page, PageStroke(stroke, isWet = true))
+        drafts = drafts + draft
+        scope.launch {
+            history.perform {
+                if (draft.isSaved.await()) InkEdit(page, added = listOf(stroke.id)) else null
+            }
+        }
+        // Unloaded while the pen was down: read again, only to save the stroke.
+        if (page.id !in loadedPages) load(page)
+        return draft.stroke
+    }
+
+    private fun hasDrafts(pageId: UUID) = drafts.any { it.page.id == pageId }
+
+    /** The page is read: its drafts are saved above its strokes, or refused. */
+    private fun settleDrafts(pageId: UUID) {
+        val (settled, others) = drafts.partition { it.page.id == pageId }
+        if (settled.isEmpty()) return
+        drafts = others
+        val canWrite = checkNotNull(pageInk(pageId)).readOnly == null
+        if (canWrite) {
+            for (draft in settled) {
+                val stroke = placed(draft, checkNotNull(pageInk(pageId)))
+                val shapes = mapOf(stroke.id to draft.stroke.shape)
+                save(draft.page, StrokeEdit(added = listOf(stroke)), shapes)
+            }
+        }
+        // Only now: an undo that waits for them runs at once, and can unload this page.
+        for (draft in settled) draft.isSaved.complete(canWrite)
+        if (!canWrite) onStrokeRefused?.invoke()
+    }
+
+    /** The stroke as it is saved, above all those of [ink]. */
+    private fun placed(draft: Draft, ink: PageInk): Stroke =
+        draft.stroke.stroke.copy(
+            deviceId = checkNotNull(knownDeviceId) { "The page is read-only without it" },
+            orderKey = ink.nextOrderKey(),
+        )
+
+    /**
+     * The strokes to show on a page still being read: finished, and handed over by the wet layer.
+     */
+    fun dryDrafts(pageId: UUID): List<PageStroke> =
+        // Nearly always empty, and asked for at each frame.
+        if (drafts.isEmpty()) emptyList()
+        else
+            drafts
+                .filter { it.page.id == pageId && it.stroke.stroke.id !in wetIds }
+                .map { it.stroke }
+
+    /** The dry layer draws the strokes [ids] from now on, unless they were deleted meanwhile. */
+    fun dry(ids: Set<UUID>) {
+        if (ids.isEmpty()) return
+        wetIds -= ids
+        for (loaded in loadedPages.values) loaded.ink = loaded.ink?.dried(ids)
+        onInkChanged?.invoke()
+    }
+
+    /**
+     * Does an edit of the history again, or undoes it once reversed.
+     *
+     * @throws IOException if the page cannot be written. Nothing has changed.
+     */
+    suspend fun apply(edit: InkEdit) {
+        val ink = pageInk(edit.pageId)
+        val content =
+            if (ink != null) PageStrokes(ink.strokes.map { it.stroke }, ink.readOnly)
+            else repository.load(edit.page)
+        if (content.readOnly != null) throw IOException("The page is read-only")
+        val change = edit.toStrokeEdit(content.strokes, now())
+        if (!change.isEmpty) save(edit.page, change)
+    }
+
+    /** The only way to the files. The page must not be read-only: the edit would wait for ever. */
+    private fun save(
+        page: Page,
+        edit: StrokeEdit,
+        shapes: Map<UUID, StrokeShape> = emptyMap(),
+    ) {
+        repository.save(page, edit)
+        val loaded = loadedPages[page.id] ?: return
+        val ink = loaded.ink
+        if (ink == null) loaded.missedEdits += edit else loaded.ink = ink.with(edit, wetIds, shapes)
+        onInkChanged?.invoke()
+    }
+}
