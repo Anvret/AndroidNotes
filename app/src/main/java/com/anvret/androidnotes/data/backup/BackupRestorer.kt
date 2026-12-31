@@ -65,6 +65,8 @@ internal class BackupRestorer(
                     context.ensureActive()
                     onProgress(BackupProgress(BackupStep.CHECKING, count, size ?: 0))
                 }
+            // The last moment to stop without any change.
+            context.ensureActive()
             onChecked()
             BackupEntries(open, backup.manifest) { context.ensureActive() }
                 .use { entries ->

@@ -1,0 +1,258 @@
+package com.anvret.androidnotes.data.backup
+
+import com.anvret.androidnotes.data.BackupError
+import com.anvret.androidnotes.data.BackupException
+import com.anvret.androidnotes.data.BackupProgress
+import com.anvret.androidnotes.data.BackupReport
+import com.anvret.androidnotes.data.BackupRepository
+import com.anvret.androidnotes.data.BackupStatus
+import com.anvret.androidnotes.data.BackupTask
+import com.anvret.androidnotes.data.BackupTask.Kind
+import com.anvret.androidnotes.data.InterruptedRestore
+import com.anvret.androidnotes.data.LastBackup
+import com.anvret.androidnotes.data.RestoreReport
+import com.anvret.androidnotes.data.SavedBackup
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** The names of the files, to not open every file of a folder such as the downloads. */
+private const val NAME_PREFIX = "AndroidNotes"
+
+/**
+ * There must be one instance for the whole app: it runs one backup or restore at a time, in
+ * [scope], which outlives the screens. If the app is killed meanwhile, a backup leaves a temporary
+ * file that a later one deletes, and a restore is remembered as interrupted.
+ */
+internal class FolderBackupRepository(
+    private val store: BackupStore,
+    private val storage: BackupStorage,
+    private val creator: BackupCreator,
+    private val restorer: BackupRestorer,
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : BackupRepository {
+    /** Held by what runs. */
+    private val running = Mutex()
+
+    private val _task = MutableStateFlow<BackupTask?>(null)
+    override val task: StateFlow<BackupTask?> = _task.asStateFlow()
+
+    /** What [startBackup] or [startRestore] started. */
+    private var job: Job? = null
+
+    /** Increases to look at the folder again. */
+    private val folderChecks = MutableStateFlow(0)
+
+    override val status: Flow<BackupStatus> =
+        combine(store.memory, folderChecks) { memory, _ ->
+                val folderName =
+                    memory.folderUri?.let { uri ->
+                        try {
+                            storage.folder(uri).name
+                        } catch (_: IOException) {
+                            null
+                        }
+                    }
+                BackupStatus(
+                    folderName ?: memory.folderName,
+                    isFolderMissing = memory.folderUri != null && folderName == null,
+                    memory.lastBackup,
+                    memory.interruptedRestore,
+                )
+            }
+            .flowOn(dispatcher)
+
+    override suspend fun chooseFolder(uri: String) =
+        withContext(dispatcher) {
+            val previous = store.memory.first().folderUri
+            storage.keepFolder(uri)
+            store.saveFolder(uri, storage.folder(uri).name)
+            if (previous != null && previous != uri) storage.releaseFolder(previous)
+            // The same folder can have come back.
+            folderChecks.update { it + 1 }
+        }
+
+    override fun startBackup() =
+        start(Kind.BACKUP) { onProgress ->
+            BackupTask.BackedUp(createBackup(isAutomatic = false, onProgress))
+        }
+
+    override fun startRestore(uri: String) {
+        var isPartial = false
+        start(Kind.RESTORE, isPartial = { isPartial }) { onProgress ->
+            BackupTask.Restored(restore(uri, onProgress) { isPartial = true })
+        }
+    }
+
+    /** @param isPartial whether a restore that stops has already changed something */
+    private fun start(
+        kind: Kind,
+        isPartial: () -> Boolean = { false },
+        action: suspend ((BackupProgress) -> Unit) -> BackupTask,
+    ) {
+        // One that is being cancelled still runs.
+        if (job?.isCompleted == false) return
+        _task.value = BackupTask.Running(kind)
+        val started = scope.launch {
+            _task.value =
+                try {
+                    running.withLock {
+                        action { progress ->
+                            _task.update {
+                                (it as? BackupTask.Running)?.copy(progress = progress) ?: it
+                            }
+                        }
+                    }
+                } catch (e: IOException) {
+                    BackupTask.Failed(kind, e.toBackupError(), isPartial())
+                }
+            folderChecks.update { it + 1 }
+        }
+        job = started
+        // Also if it is cancelled before it starts.
+        started.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                val result = if (isPartial()) BackupTask.RestoreCancelled else null
+                // The next one may have started already.
+                _task.update {
+                    if ((it as? BackupTask.Running)?.isCancelling == true) result else it
+                }
+            }
+        }
+    }
+
+    override fun cancel() {
+        _task.update { (it as? BackupTask.Running)?.copy(isCancelling = true) ?: it }
+        job?.cancel()
+    }
+
+    override fun dismissTask() = _task.update { it as? BackupTask.Running }
+
+    private suspend fun restore(
+        uri: String,
+        onProgress: (BackupProgress) -> Unit,
+        onStarted: () -> Unit,
+    ): RestoreReport =
+        withContext(dispatcher) {
+            val previous = store.memory.first().interruptedRestore
+            storage.keepFile(uri)
+            var isRemembered = previous?.uri == uri
+            try {
+                val file = storage.file(uri)
+                val report =
+                    restorer.restore(
+                        file::openInput,
+                        file.size(),
+                        onChecked = {
+                            store.saveInterruptedRestore(InterruptedRestore(uri, file.name))
+                            isRemembered = true
+                            if (previous != null && previous.uri != uri) {
+                                storage.releaseFile(previous.uri)
+                            }
+                            onStarted()
+                        },
+                        onProgress,
+                    )
+                if (report.incomplete == null) {
+                    store.saveInterruptedRestore(null)
+                    isRemembered = false
+                }
+                report
+            } finally {
+                if (!isRemembered) storage.releaseFile(uri)
+            }
+        }
+
+    override suspend fun forgetInterruptedRestore() =
+        withContext(dispatcher) {
+            val restore = store.memory.first().interruptedRestore ?: return@withContext
+            store.saveInterruptedRestore(null)
+            storage.releaseFile(restore.uri)
+        }
+
+    override suspend fun backUp(isAutomatic: Boolean): BackupReport =
+        try {
+            running.withLock { createBackup(isAutomatic) {} }
+        } finally {
+            folderChecks.update { it + 1 }
+        }
+
+    private suspend fun createBackup(
+        isAutomatic: Boolean,
+        onProgress: (BackupProgress) -> Unit,
+    ): BackupReport =
+        withContext(dispatcher) {
+            val uri =
+                store.memory.first().folderUri ?: throw BackupException(BackupError.FOLDER_MISSING)
+            val folder = storage.folder(uri)
+            // Before: what changes during the backup may not be in it.
+            val state = creator.currentState()
+            val created =
+                try {
+                    creator.create(folder, isAutomatic, onProgress)
+                } catch (e: IOException) {
+                    // Whatever failed, if the folder is gone that is why. Else this does nothing.
+                    storage.folder(uri)
+                    throw e
+                }
+            try {
+                val name = created.report.fileName
+                store.saveLastBackup(uri, LastBackup(created.createdAt, name, isAutomatic), state)
+            } catch (_: IOException) {
+                // The backup is there all the same.
+            }
+            created.report
+        }
+
+    override suspend fun hasChangedSinceLastBackup(): Boolean =
+        store.memory.first().lastState.let { it == null || it != creator.currentState() }
+
+    override suspend fun backups(): List<SavedBackup> =
+        withContext(dispatcher) {
+            folder().list().mapNotNull { savedBackup(it) }.sortedByDescending { it.createdAt }
+        }
+
+    private suspend fun folder(): BackupFolder {
+        val uri = store.memory.first().folderUri
+        return storage.folder(uri ?: throw BackupException(BackupError.FOLDER_MISSING))
+    }
+
+    private fun savedBackup(document: BackupDocument): SavedBackup? {
+        val name = document.name
+        if (!name.startsWith(NAME_PREFIX) || BackupNames.isTemporary(name)) return null
+        val header =
+            try {
+                readHeader(document::openInput)
+            } catch (_: BackupException) {
+                // Another file, or one that this app could not restore.
+                return null
+            }
+        return SavedBackup(document.uri, name, header.createdAt, header.isAutomatic)
+    }
+
+    override suspend fun deleteAutomaticBackup(backup: SavedBackup) =
+        withContext(dispatcher) {
+            val document = folder().list().find { it.uri == backup.uri } ?: return@withContext
+            // What the file says now: it could have been replaced by one made by hand.
+            if (savedBackup(document) != backup || !backup.isAutomatic) {
+                throw IOException("${backup.fileName} is not an automatic backup")
+            }
+            document.delete()
+        }
+}

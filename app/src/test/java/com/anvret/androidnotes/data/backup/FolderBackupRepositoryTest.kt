@@ -1,0 +1,292 @@
+package com.anvret.androidnotes.data.backup
+
+import com.anvret.androidnotes.data.BackupError
+import com.anvret.androidnotes.data.BackupException
+import com.anvret.androidnotes.data.BackupStatus
+import com.anvret.androidnotes.data.BackupStep
+import com.anvret.androidnotes.data.BackupTask
+import com.anvret.androidnotes.data.BackupTask.Kind
+import com.anvret.androidnotes.data.InterruptedRestore
+import com.anvret.androidnotes.data.LastBackup
+import com.anvret.androidnotes.data.MemoryPreferences
+import com.anvret.androidnotes.data.SavedBackup
+import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.merge.NOTEBOOK
+import com.anvret.androidnotes.data.strokes.PAGE
+import com.anvret.androidnotes.data.strokes.stroke
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class FolderBackupRepositoryTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val storage = MemoryBackupStorage()
+    private val backups = MemoryFolder("Backups")
+    private val preferences = MemoryPreferences()
+
+    @Test
+    fun `without a folder there is no backup`() = runTest {
+        val repository = repository(device())
+        assertEquals(BackupStatus(), repository.status.first())
+
+        repository.startBackup()
+        repository.awaitEnd()
+
+        assertEquals(
+            BackupTask.Failed(Kind.BACKUP, BackupError.FOLDER_MISSING),
+            repository.task.value,
+        )
+    }
+
+    @Test
+    fun `a backup is made in the chosen folder, and remembered after a restart`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+
+        repository.startBackup()
+        assertEquals(BackupTask.Running(Kind.BACKUP), repository.task.value)
+        // Ignored: one at a time.
+        repository.startRestore("other")
+        repository.awaitEnd()
+
+        val name = backups.files.keys.single()
+        val report = (repository.task.value as BackupTask.BackedUp).report
+        assertEquals(name, report.fileName)
+        val expected = BackupStatus("Backups", false, LastBackup(device.now, name, false))
+        assertEquals(expected, repository(device).status.first())
+        repository.dismissTask()
+        assertNull(repository.task.value)
+    }
+
+    @Test
+    fun `a folder that is gone is told, and works again once it is chosen again`() = runTest {
+        val repository = repository(device())
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        backups.onChange = { backups.isGone = true }
+
+        repository.startBackup()
+        repository.awaitEnd()
+
+        assertEquals(
+            BackupTask.Failed(Kind.BACKUP, BackupError.FOLDER_MISSING),
+            repository.task.value,
+        )
+        assertEquals(BackupStatus("Backups", isFolderMissing = true), repository.status.first())
+
+        storage.folders["new"] = MemoryFolder("New")
+        repository.chooseFolder("new")
+        assertEquals(BackupStatus("New"), repository.status.first())
+        assertEquals(setOf("new"), storage.keptFolders)
+        repository.backUp(isAutomatic = false)
+    }
+
+    @Test
+    fun `a folder that Android refuses does not replace the one of now`() = runTest {
+        val repository = repository(device())
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        try {
+            repository.chooseFolder("unknown")
+            fail()
+        } catch (e: BackupException) {
+            assertEquals(BackupError.FOLDER_MISSING, e.error)
+        }
+        assertEquals("Backups", repository.status.first().folderName)
+        assertTrue("uri" in storage.keptFolders)
+    }
+
+    @Test
+    fun `an interrupted restore is remembered until it ends or is forgotten`() = runTest {
+        val from = device("from")
+        from.backUp(backups)
+        storage.folders["uri"] = backups
+        val uri = backups.list().single().uri
+        val interrupted = InterruptedRestore(uri, backups.files.keys.single())
+        val device = TestDevice(this, File(folder.root, "to"))
+
+        // Refused before anything changes: nothing to remember.
+        val whole = backups.files.getValue(interrupted.fileName)
+        backups.files[interrupted.fileName] = whole.copyOf(whole.size / 2)
+        val repository = repository(device)
+        repository.startRestore(uri)
+        repository.awaitEnd()
+        assertEquals(BackupTask.Failed(Kind.RESTORE, BackupError.DAMAGED), repository.task.value)
+        assertNull(repository.status.first().interruptedRestore)
+        assertTrue(device.content().isEmpty())
+        assertTrue(storage.keptFiles.isEmpty())
+        backups.files[interrupted.fileName] = whole
+
+        // The disk is full after the first write.
+        device.failure = "No space left on device"
+        device.failFrom = device.steps + 1
+        repository.startRestore(uri)
+        repository.awaitEnd()
+        assertEquals(
+            BackupTask.Failed(Kind.RESTORE, BackupError.FULL, isPartial = true),
+            repository.task.value,
+        )
+        device.restart()
+        val restarted = repository(device)
+        assertEquals(interrupted, restarted.status.first().interruptedRestore)
+        assertEquals(setOf(uri), storage.keptFiles)
+
+        restarted.startRestore(uri)
+        restarted.awaitEnd()
+        assertTrue(restarted.task.value is BackupTask.Restored)
+        assertNull(restarted.status.first().interruptedRestore)
+        assertTrue(storage.keptFiles.isEmpty())
+        assertEquals(from.content(), device.content())
+    }
+
+    @Test
+    fun `a cancelled restore says what it did, and a cancelled backup nothing`() = runTest {
+        val from = device("from")
+        from.backUp(backups)
+        storage.folders["uri"] = backups
+        val uri = backups.list().single().uri
+        val device = TestDevice(this, File(folder.root, "to"))
+        val repository = repository(device)
+
+        for (step in listOf(BackupStep.CHECKING, BackupStep.RESTORING_PAGES)) {
+            // At once: the steps follow each other without a pause.
+            val watching =
+                launch(UnconfinedTestDispatcher(testScheduler)) {
+                    repository.task.first { (it as? BackupTask.Running)?.progress?.step == step }
+                    repository.cancel()
+                    val running = repository.task.value as BackupTask.Running
+                    assertTrue(running.isCancelling)
+                }
+            repository.startRestore(uri)
+            watching.join()
+            repository.awaitEnd()
+            val isPartial = step == BackupStep.RESTORING_PAGES
+            assertEquals(
+                if (isPartial) BackupTask.RestoreCancelled else null,
+                repository.task.value,
+            )
+            val remembered = repository.status.first().interruptedRestore
+            assertEquals(isPartial, remembered != null)
+        }
+        repository.forgetInterruptedRestore()
+        assertNull(repository.status.first().interruptedRestore)
+        assertTrue(storage.keptFiles.isEmpty())
+
+        repository.dismissTask()
+        repository.chooseFolder("uri")
+        repository.startBackup()
+        repository.cancel()
+        // Too early: the first one has not stopped yet.
+        repository.startBackup()
+        repository.awaitEnd()
+        assertNull(repository.task.value)
+        assertEquals(1, backups.files.size)
+    }
+
+    // For the automatic backup.
+
+    @Test
+    fun `a change since the last backup is known, after a restart too`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        assertTrue(repository.hasChangedSinceLastBackup())
+
+        repository.backUp(isAutomatic = true)
+        assertNull(repository.task.value)
+        assertFalse(repository.hasChangedSinceLastBackup())
+        assertFalse(repository(device).hasChangedSinceLastBackup())
+
+        // Written while the next backup runs, after its page was read.
+        device.afterRead = {
+            device.app.strokes.save(PAGE, StrokeEdit(listOf(stroke(1))))
+            device.afterRead = {}
+        }
+        repository.backUp(isAutomatic = true)
+        runCurrent()
+        assertTrue(repository.hasChangedSinceLastBackup())
+
+        // Another folder has nothing yet.
+        repository.backUp(isAutomatic = true)
+        assertFalse(repository.hasChangedSinceLastBackup())
+        storage.folders["new"] = MemoryFolder("New")
+        repository.chooseFolder("new")
+        assertTrue(repository.hasChangedSinceLastBackup())
+    }
+
+    @Test
+    fun `only automatic backups can be deleted, whatever their name`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        device.now += 5_000
+        repository.backUp(isAutomatic = false)
+        backups.files["AndroidNotes photo.zip"] = byteArrayOf(1, 2)
+        backups.files["other.txt"] = byteArrayOf(1, 2)
+
+        val (manual, automatic) = repository.backups()
+        assertEquals(2, repository.backups().size)
+        assertEquals(listOf(false, true), listOf(manual, automatic).map { it.isAutomatic })
+        assertEquals(5_000, manual.createdAt - automatic.createdAt)
+
+        assertFailsToDelete(repository, manual)
+        assertFailsToDelete(repository, manual.copy(isAutomatic = true))
+        // The user put the other one in its place.
+        val automaticFile = backups.files.getValue(automatic.fileName)
+        backups.files[automatic.fileName] = backups.files.getValue(manual.fileName)
+        assertFailsToDelete(repository, automatic)
+        backups.files[automatic.fileName] = automaticFile
+
+        repository.deleteAutomaticBackup(automatic)
+        assertEquals(listOf(manual), repository.backups())
+    }
+
+    private suspend fun assertFailsToDelete(
+        repository: FolderBackupRepository,
+        backup: SavedBackup,
+    ) {
+        val names = backups.files.keys.toSet()
+        try {
+            repository.deleteAutomaticBackup(backup)
+            fail()
+        } catch (_: IOException) {}
+        assertEquals(names, backups.files.keys)
+    }
+
+    private suspend fun FolderBackupRepository.awaitEnd() {
+        task.first { it !is BackupTask.Running }
+    }
+
+    private fun TestScope.repository(device: TestDevice) =
+        FolderBackupRepository(
+            BackupStore(preferences),
+            storage,
+            device.app.creator,
+            device.app.restorer,
+            backgroundScope,
+            StandardTestDispatcher(testScheduler),
+        )
+
+    private suspend fun TestScope.device(name: String = "device") =
+        TestDevice(this, File(folder.root, name)).apply { put(notebook(NOTEBOOK, stroke(0))) }
+}
