@@ -197,6 +197,11 @@
         <item quantity="one">Sauvegarde terminée et vérifiée : %1$d carnet, dans « %2$s ».</item>
         <item quantity="other">Sauvegarde terminée et vérifiée : %1$d carnets, dans « %2$s ».</item>
     </plurals>
+    <string name="backup_incomplete">Cette sauvegarde est incomplète. Gardez aussi les précédentes.</string>
+    <plurals name="backup_done_incomplete">
+        <item quantity="one">Fichier enregistré : %1$d carnet, dans « %2$s ».</item>
+        <item quantity="other">Fichier enregistré : %1$d carnets, dans « %2$s ».</item>
+    </plurals>
     <plurals name="restore_done">
         <item quantity="one">Restauration terminée : %1$d carnet dans la sauvegarde.</item>
         <item quantity="other">Restauration terminée : %1$d carnets dans la sauvegarde.</item>
@@ -221,6 +226,10 @@
     <string name="backup_error_storage">La sauvegarde n\'a pas pu être écrite. Réessayez, ou choisissez un autre dossier.</string>
     <string name="restore_error_storage">L\'appareil n\'a pas pu enregistrer les carnets.</string>
     <!-- What to know after a backup or a restore. The titles of the notebooks follow. -->
+    <plurals name="backup_note_not_saved">
+        <item quantity="one">%d page n\'a pas pu être lue sur cet appareil. Elle n\'est pas dans la sauvegarde, ou pas entièrement.</item>
+        <item quantity="other">%d pages n\'ont pas pu être lues sur cet appareil. Elles ne sont pas dans la sauvegarde, ou pas entièrement.</item>
+    </plurals>
     <plurals name="backup_note_saved_as_damaged">
         <item quantity="one">%d page n\'est pas entièrement lisible. Son fichier est gardé tel quel dans la sauvegarde.</item>
         <item quantity="other">%d pages ne sont pas entièrement lisibles. Leurs fichiers sont gardés tels quels dans la sauvegarde.</item>

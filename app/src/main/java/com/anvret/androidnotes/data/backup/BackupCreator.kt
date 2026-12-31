@@ -141,7 +141,10 @@ internal class BackupCreator(
     /** A notebook whose pages are written. */
     private class WrittenNotebook(
         val saved: SavedNotebook,
+        /** Their files are saved as they are. */
         val damagedPages: Int,
+        /** A file of them at least could not be saved. */
+        val lostPages: Int,
         val assets: Set<AssetHash>,
     )
 
@@ -173,6 +176,7 @@ internal class BackupCreator(
         val pages = LinkedHashMap<UUID, SavedPage>()
         val used = LinkedHashSet<AssetHash>()
         var damagedPages = 0
+        var lostPages = 0
         while (true) {
             val left = withIOExceptions { dao.allPages(notebookId) }.filter { it.id !in pages }
             if (left.isEmpty()) break
@@ -191,7 +195,8 @@ internal class BackupCreator(
                 for (file in read.stored.damagedFiles) {
                     writer.writeDamagedPage(page.id, file.kind, file.bytes)
                 }
-                if (isUnreadable || read.stored.damagedFiles.isNotEmpty()) damagedPages++
+                if (read.stored.hasLostFiles) lostPages++
+                else if (isUnreadable || read.stored.damagedFiles.isNotEmpty()) damagedPages++
                 pages[page.id] = SavedPage(page, isUnreadable)
                 used += read.assets
                 content.images.mapTo(used) { it.assetHash }
@@ -202,7 +207,7 @@ internal class BackupCreator(
         val notebook = liveRow(notebookId)?.toModel() ?: return null
         val inOrder =
             pages.values.sortedWith(compareBy({ it.page.orderKey }, { it.page.id.toString() }))
-        return WrittenNotebook(SavedNotebook(notebook, inOrder), damagedPages, used)
+        return WrittenNotebook(SavedNotebook(notebook, inOrder), damagedPages, lostPages, used)
     }
 
     private class ReadPage(
@@ -251,6 +256,9 @@ internal class BackupCreator(
     ): List<BackupNote> = buildList {
         for (notebook in notebooks) {
             val title = notebook.saved.notebook.title
+            if (notebook.lostPages > 0) {
+                add(BackupNote(BackupNoteKind.NOT_SAVED, title, notebook.lostPages))
+            }
             if (notebook.damagedPages > 0) {
                 add(BackupNote(BackupNoteKind.SAVED_AS_DAMAGED, title, notebook.damagedPages))
             }

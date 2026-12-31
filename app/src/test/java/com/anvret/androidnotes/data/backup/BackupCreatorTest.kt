@@ -3,6 +3,7 @@ package com.anvret.androidnotes.data.backup
 import com.anvret.androidnotes.data.BackupError
 import com.anvret.androidnotes.data.BackupException
 import com.anvret.androidnotes.data.BackupNote
+import com.anvret.androidnotes.data.BackupNoteKind
 import com.anvret.androidnotes.data.BackupStep
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.merge.NOTEBOOK
@@ -148,6 +149,19 @@ class BackupCreatorTest {
 
         assertEquals(setOf(PAGE.id, second.id), pages.map { it.page.id }.toSet())
         assertEquals(2, pages.size)
+    }
+
+    @Test
+    fun `a page that the disk does not give back is told as missing, not as saved`() = runTest {
+        val device = device()
+        device.files.unreadable = setOf(device.pageFile(PAGE))
+        val backups = MemoryFolder()
+
+        val report = device.app.creator.create(backups, isAutomatic = false) {}.report
+
+        assertEquals(listOf(BackupNote(BackupNoteKind.NOT_SAVED, "Maths")), report.notes)
+        assertFalse(report.isComplete)
+        assertEquals(listOf(stroke(1)), backups.files.values.single().ink(second))
     }
 
     // In the folder.

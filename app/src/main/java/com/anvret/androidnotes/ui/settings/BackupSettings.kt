@@ -233,9 +233,11 @@ private fun Result(task: BackupTask, onDismiss: () -> Unit) {
             is BackupTask.Running -> {}
             is BackupTask.BackedUp -> {
                 val report = task.report
+                if (!report.isComplete) ErrorText(stringResource(R.string.backup_incomplete))
                 Text(
                     pluralStringResource(
-                        R.plurals.backup_done,
+                        if (report.isComplete) R.plurals.backup_done
+                        else R.plurals.backup_done_incomplete,
                         report.notebookCount,
                         report.notebookCount,
                         report.fileName,
@@ -368,6 +370,7 @@ private fun BackupError.message(kind: BackupTask.Kind): Int =
 private val BackupNoteKind.message: Int
     get() =
         when (this) {
+            BackupNoteKind.NOT_SAVED -> R.plurals.backup_note_not_saved
             BackupNoteKind.SAVED_AS_DAMAGED -> R.plurals.backup_note_saved_as_damaged
             BackupNoteKind.MISSING_ASSETS -> R.plurals.backup_note_missing_assets
             BackupNoteKind.DAMAGED_IN_BACKUP -> R.plurals.backup_note_damaged_in_backup

@@ -39,7 +39,7 @@ internal data class NotebookContent(
 /** What stays when the app is killed, in [root], and the [app]. The page files are real. */
 internal class TestDevice(private val test: TestScope, private val root: File) {
     val dao = FakeNotebookDao()
-    private val files = FailingFileLayer { stepFails() }
+    val files = FailingFileLayer { stepFails() }
     val notebooksDirectory = File(root, "notebooks")
     private val assetsDirectory = File(root, "assets")
 

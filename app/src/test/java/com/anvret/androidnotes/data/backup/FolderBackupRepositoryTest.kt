@@ -233,6 +233,20 @@ class FolderBackupRepositoryTest {
     }
 
     @Test
+    fun `after an incomplete backup, another one is never useless`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        assertFalse(repository.hasChangedSinceLastBackup())
+
+        device.files.unreadable = setOf(device.pageFile(PAGE))
+        assertFalse(repository.backUp(isAutomatic = true).isComplete)
+        assertTrue(repository.hasChangedSinceLastBackup())
+    }
+
+    @Test
     fun `only automatic backups can be deleted, whatever their name`() = runTest {
         val device = device()
         val repository = repository(device)

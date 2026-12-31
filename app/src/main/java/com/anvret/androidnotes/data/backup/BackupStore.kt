@@ -47,14 +47,18 @@ internal class BackupStore(private val preferences: DataStore<Preferences>) {
         }
     }
 
-    /** Does nothing if another folder was chosen since. */
-    suspend fun saveLastBackup(folderUri: String, backup: LastBackup, state: String) {
+    /**
+     * Does nothing if another folder was chosen since.
+     *
+     * @param state null if the backup misses something: the next one is then never useless
+     */
+    suspend fun saveLastBackup(folderUri: String, backup: LastBackup, state: String?) {
         preferences.edit {
             if (it[FOLDER_URI] != folderUri) return@edit
             it[LAST_AT] = backup.at
             it[LAST_NAME] = backup.fileName
             it[LAST_IS_AUTOMATIC] = backup.isAutomatic
-            it[LAST_STATE] = state
+            if (state == null) it -= LAST_STATE else it[LAST_STATE] = state
         }
     }
 

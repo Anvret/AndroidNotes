@@ -212,8 +212,8 @@ internal class FolderBackupRepository(
                     throw e
                 }
             try {
-                val name = created.report.fileName
-                store.saveLastBackup(uri, LastBackup(created.createdAt, name, isAutomatic), state)
+                val backup = LastBackup(created.createdAt, created.report.fileName, isAutomatic)
+                store.saveLastBackup(uri, backup, state.takeIf { created.report.isComplete })
             } catch (_: IOException) {
                 // The backup is there all the same.
             }

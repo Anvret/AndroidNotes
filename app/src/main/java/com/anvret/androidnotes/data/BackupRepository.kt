@@ -147,7 +147,11 @@ data class BackupReport(
     val fileName: String,
     val notebookCount: Int,
     val notes: List<BackupNote> = emptyList(),
-)
+) {
+    /** Whether all the ink of this device is in it, damaged files included. */
+    val isComplete: Boolean
+        get() = notes.none { it.kind == BackupNoteKind.NOT_SAVED }
+}
 
 data class RestoreReport(
     val notebookCount: Int,
@@ -167,6 +171,9 @@ data class BackupNote(
 
 enum class BackupNoteKind {
     // When a backup is made.
+
+    /** Pages that the disk did not give back. What they hold is missing in the backup. */
+    NOT_SAVED,
 
     /** Pages that cannot be read entirely. Their files are in the backup, as they are. */
     SAVED_AS_DAMAGED,

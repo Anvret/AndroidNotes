@@ -146,6 +146,8 @@ class StoredPage(
      * for a journal cut at a damaged edit.
      */
     val damagedFiles: List<DamagedFile>,
+    /** The disk did not give back all the [damagedFiles]: what they hold is unknown. */
+    val hasLostFiles: Boolean = false,
 )
 
 /** The bytes of a file of a page, whatever they are worth. */

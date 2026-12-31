@@ -114,25 +114,28 @@ internal class PageStore(
         val files = readFiles()
         pending.forEach { files.merge(it) }
         val content = files.toPageContent()
-        val isReadable = files.readOnly == null
+        val kinds =
+            when {
+                files.readOnly != null -> PageFileKind.entries
+                files.isJournalCorrupted -> listOf(PageFileKind.JOURNAL)
+                else -> emptyList()
+            }
+        var hasLostFiles = false
+        val damagedFiles = kinds.mapNotNull { kind ->
+            try {
+                this.files.read(fileOf(kind))?.let { DamagedFile(kind, it) }
+            } catch (_: IOException) {
+                // The disk itself does not give it back.
+                hasLostFiles = true
+                null
+            }
+        }
         return StoredPage(
             PageStrokes(content.strokes, files.readOnly, content.images),
-            if (isReadable && !files.isJournalCorrupted) emptyList()
-            else
-                listOfNotNull(
-                    if (isReadable) null else damagedFile(PageFileKind.PAGE, pageFile),
-                    damagedFile(PageFileKind.JOURNAL, journalFile),
-                ),
+            damagedFiles,
+            hasLostFiles,
         )
     }
-
-    private fun damagedFile(kind: PageFileKind, file: File): DamagedFile? =
-        try {
-            files.read(file)?.let { DamagedFile(kind, it) }
-        } catch (_: IOException) {
-            // The disk itself does not give it back.
-            null
-        }
 
     /**
      * Writes the page file again from another copy of the page, for a page file that cannot be
