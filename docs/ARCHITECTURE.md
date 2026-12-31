@@ -144,7 +144,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   tile around the view asked in advance), drawn by `CanvasStrokeRenderer` on a software canvas on
   worker threads; a bounded cache drops the least recently drawn. A small preview of each whole page
   is shown until its tiles are ready, and after a zoom. Strokes not yet in a tile are drawn over it
-  directly, so a new dry stroke shows in the same frame. Stroke meshes are never kept in a
+  directly, so a new dry stroke shows in the same frame. `DirectStrokeRenderer` fills
+  the outline of ink as a path, the same shape as in the tile, never with the meshes of ink: on the
+  GPU of a Samsung S24 Ultra they were deformed for a frame at pen up. Stroke meshes are never kept in a
   `RenderNode`: on the tablet they blanked the pages after a fast scroll (ADR 0003).
   The tiles are transparent: the background is recorded apart, in page units, by `PageRenderer`,
   which draws on any canvas. The preview draws the pen as plain lines, which is much quicker.
