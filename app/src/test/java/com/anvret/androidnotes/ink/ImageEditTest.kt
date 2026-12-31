@@ -6,6 +6,7 @@ import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.strokes.assetHash
+import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.model.PageImage
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -149,6 +150,45 @@ class ImageEditTest {
         assertEquals(listOf(moved), second.ink.pageInk(page.id)!!.images)
     }
 
+    @Test
+    fun `strokes and images change together, in one save and one undo step`() {
+        val image = add()
+        ink.add(page.id, listOf(stroke(1)))
+        val written = ink.pageInk(page.id)!!.strokes
+        val saves = storage.savedEdits
+        val moved = image.movedBy(5_000.0, 0.0, page.size)
+        val copies = ink.changeTogether(page.id, written, listOf(moved)) { it.copy(color = 7) }!!
+        assertEquals(1, storage.savedEdits - saves)
+        assertEquals(7, copies.single().stroke.color)
+        assertEquals(moved.centerX, shown().single().centerX)
+
+        undo()
+        assertEquals(image.look(), shown().single().look())
+        assertEquals(written.single().stroke.id, liveStrokes().single().id)
+        redo()
+        assertEquals(moved.centerX, shown().single().centerX)
+        assertEquals(7, liveStrokes().single().color)
+
+        // Both deleted, then both back.
+        val deleted = shown().map { it.copy(deletedAt = 1) }
+        val strokes = ink.pageInk(page.id)!!.find(listOf(copies.single().stroke.id))!!
+        assertEquals(emptyList<PageStroke>(), ink.changeTogether(page.id, strokes, deleted, null))
+        assertEquals(0, shown().size + liveStrokes().size)
+        undo()
+        assertEquals(1 to 1, shown().size to liveStrokes().size)
+    }
+
+    @Test
+    fun `nothing changes if one of the images is gone`() {
+        val image = add()
+        ink.add(page.id, listOf(stroke(1)))
+        val written = ink.pageInk(page.id)!!.strokes
+        ink.deleteImage(page.id, image)
+        assertNull(ink.changeTogether(page.id, written, listOf(image)) { it.copy(color = 7) })
+        assertNull(ink.changeTogether(page.id, emptyList(), emptyList(), null))
+        assertEquals(written.single().stroke.id, liveStrokes().single().id)
+    }
+
     // The selection
 
     @Test
@@ -206,6 +246,9 @@ class ImageEditTest {
     private fun saved() = storage.images[page.id].orEmpty()
 
     private fun images() = ink.pageInk(page.id)!!.images
+
+    private fun liveStrokes() =
+        ink.pageInk(page.id)!!.strokes.map { it.stroke }.filter { it.deletedAt == null }
 
     private fun shown() = images().filter { it.deletedAt == null }
 

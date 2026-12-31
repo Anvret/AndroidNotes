@@ -23,6 +23,10 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
     /** By page ID, in drawing order, like the files. */
     val images = mutableMapOf<UUID, List<PageImage>>()
 
+    /** How many times [save] was called: one journal record each. */
+    var savedEdits = 0
+        private set
+
     /** The pages that open read-only. */
     val readOnlyPages = mutableMapOf<UUID, ReadOnlyReason>()
 
@@ -58,6 +62,7 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
 
     override fun save(page: Page, edit: StrokeEdit) {
         check(page.id !in readOnlyPages) { "Would be tried again for ever" }
+        savedEdits++
         val changes = edit.deletionChanges.associateBy { it.strokeId }
         val changed =
             strokes[page.id].orEmpty().map { stroke ->

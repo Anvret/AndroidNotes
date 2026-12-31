@@ -462,6 +462,38 @@ class NotebookInk(
         return true
     }
 
+    /**
+     * Changes strokes and images of a page together: one edit, one journal record. One of the lists
+     * can be empty.
+     *
+     * @param images the new state of each image, as for [changeImage]: a tombstone deletes it
+     * @param change as for [replace], or null to delete the strokes
+     * @return the copies of [strokes], none if they are deleted, or null if nothing was done: as
+     *   for [replace], or one of the images is gone
+     */
+    fun changeTogether(
+        pageId: UUID,
+        strokes: List<PageStroke>,
+        images: List<PageImage>,
+        change: ((Stroke) -> Stroke)?,
+    ): List<PageStroke>? {
+        if (strokes.isEmpty() && images.isEmpty()) return null
+        val current = if (strokes.isEmpty()) emptyList() else editable(pageId, strokes)
+        val ink = pageInk(pageId)
+        if (current == null || ink == null || ink.readOnly != null) return null
+        val time = now()
+        val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
+        val imageChanges = images.map { state ->
+            val before =
+                ink.images.find { it.id == state.id && it.deletedAt == null } ?: return null
+            ImageChange(before, before.changedTo(state, device, time))
+        }
+        val copies =
+            if (change == null) emptyList()
+            else current.map { change(it).asNew(device, it.orderKey, time) }
+        return saveChange(pageId, added = copies, deleted = current, time, imageChanges)
+    }
+
     /** The [strokes] as they are now, or null if they cannot all be changed. */
     private fun editable(pageId: UUID, strokes: List<PageStroke>): List<Stroke>? {
         val ink = pageInk(pageId) ?: return null
@@ -476,11 +508,19 @@ class NotebookInk(
         added: List<Stroke>,
         deleted: List<Stroke>,
         time: Long,
+        images: List<ImageChange> = emptyList(),
     ): List<PageStroke> {
         val page = loadedPages.getValue(pageId).page
         val changes = deleted.map { DeletionChange(it.withDeletedAt(time, time)) }
-        save(page, StrokeEdit(added = added, deletionChanges = changes))
-        val edit = InkEdit(page, added = added.map { it.id }, deleted = deleted.map { it.id })
+        val states = images.map { it.after }
+        save(page, StrokeEdit(added = added, deletionChanges = changes, images = states))
+        val edit =
+            InkEdit(
+                page,
+                added = added.map { it.id },
+                deleted = deleted.map { it.id },
+                images = images,
+            )
         scope.launch { history.perform { edit } }
         if (added.isEmpty()) return emptyList()
         return checkNotNull(pageInk(pageId)?.find(added.map { it.id }))

@@ -142,7 +142,7 @@ cache/import/<uuid>                 a copy of an image being imported, deleted a
   the trash always find their assets.
 - **Import of an image** (`ImageImporter`, for every way to add one): the picked file is copied first,
   because the source can be another app or the cloud. Then `ImageCodec` checks it entirely, turns it
-  upright (EXIF) and reduces it to 4,000 px, in bands of rows, so that a large image is never whole in
+  upright (EXIF), writes it again if it is progressive or interlaced, and reduces it to 4,000 px, in bands of rows, so that a large image is never whole in
   memory. The result is the asset; an upright image that is small enough keeps its bytes. JPEG stays
   JPEG and PNG stays PNG. What is wrong with the image is an `ImageImportException` with its reason;
   any other `IOException` is the storage. A cancellation never waits for the source.
@@ -442,7 +442,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
   eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
-  `replace` or `delete`, a paste with `add`, an image with `addImage`, `changeImage` or `deleteImage`, an undo or a redo with `apply`. It keeps the memory, the
+  `replace` or `delete`, a paste with `add`, an image with `addImage`, `changeImage` or `deleteImage`,
+  strokes and images in one edit with `changeTogether`, an undo or a redo with `apply`. It keeps the memory, the
   files and the screen equal, and never saves on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
