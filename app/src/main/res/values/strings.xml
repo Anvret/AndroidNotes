@@ -101,6 +101,8 @@
     <string name="option_width">Épaisseur</string>
     <string name="option_eraser_size">Taille</string>
     <string name="option_millimeters">%1$.2f mm</string>
+    <string name="option_opacity">Opacité</string>
+    <string name="option_percent">%1$d %%</string>
     <string name="option_highlighter_only">Surligneur seulement</string>
     <string name="lasso_touched">Traits touchés par le lasso</string>
     <string name="lasso_enclosed">Traits entièrement entourés</string>
