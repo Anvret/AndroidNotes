@@ -191,6 +191,56 @@ class FileAssetRepositoryTest {
     }
 
     @Test
+    fun `a purge during an import of several files keeps them all until their rows are saved`() =
+        runTest {
+            val repository = repository()
+            val texts = listOf("a", "b", "c", "a")
+
+            repository.importAll {
+                val hashes = texts.map { text ->
+                    import(open(text), null).also { repository.deleteUnused() }
+                }
+                // As a new page with its assets, inserted in one transaction.
+                assertEquals(3, directory.list()?.size)
+                hashes.drop(1).forEach { dao.rows += PageAssetEntity(PAGE.id, it.value) }
+            }
+            repository.deleteUnused()
+            assertEquals(dao.rows.map { it.hash }.toSet(), directory.list()?.toSet())
+
+            dao.rows.clear()
+            repository.deleteUnused()
+            assertStored()
+        }
+
+    @Test
+    fun `one file of several that fails releases the others`() = runTest {
+        val repository = repository()
+
+        val result = runCatching {
+            repository.importAll {
+                import(open("a"), null)
+                import(open("b"), ABC)
+            }
+        }
+        assertTrue(result.exceptionOrNull() is IOException)
+        assertEquals(1, directory.list()?.size)
+
+        repository.deleteUnused()
+        assertStored()
+    }
+
+    @Test
+    fun `an importer kept after its import stores nothing`() = runTest {
+        val repository = repository()
+        val importer = repository.importAll { this }
+
+        val result = runCatching { importer.import(open("abc"), null) }
+
+        assertTrue(result.exceptionOrNull() is IllegalStateException)
+        assertStored()
+    }
+
+    @Test
     fun `a page cannot use an asset that was purged`() = runTest {
         val repository = repository()
         repository.import(open("abc")) { repository.addToPage(PAGE.id, it) }

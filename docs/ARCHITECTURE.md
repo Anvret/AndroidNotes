@@ -73,7 +73,7 @@ A third table, `page_asset` (`pageId`, `hash`), has no other field: it says whic
 - The Room schema of each version is exported to `app/schemas/` and committed.
 - A page **has received ink** when its page file or journal exists, so an image counts. This one rule decides whether
   the format can still change and which empty pages at the end are removed. There is no flag to keep
-  in step.
+  in step. A page with a `page_asset` row is not removed either: its first image may be on its way.
 
 **Page file** (`PageFile` protobuf): `schemaVersion`, `pageId`, `strokes`, `images`. A stroke has:
 
@@ -133,8 +133,9 @@ cache/thumbnails/<pageId>-dark.webp the same page in dark mode
   and one at a time. After the image, the file holds what it was drawn from (background, size, source,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
 - **Assets** (`AssetRepository`): always in this order: the file, written and synced under a temporary
-  name then renamed; the `page_asset` row; the page or the image that shows it. `import` keeps the
-  asset from the purge until the rows are saved. A row only goes away with its page row, so undo and
+  name then renamed; the `page_asset` row; the page or the image that shows it. `import`, or
+  `importAll` for several files, keeps the assets from the purge until its block, which saves the
+  rows, returns: save them inside, never after. A row only goes away with its page row, so undo and
   the trash always find their assets.
 - **Purge of the assets** (`AssetRepository.deleteUnused`): at the end of every trash purge, so at
   each app start too. It deletes the assets that no row names, and what interrupted imports left. The

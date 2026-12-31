@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data.assets
 
 import com.anvret.androidnotes.data.AssetDao
+import com.anvret.androidnotes.data.AssetImporter
 import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.PageAssetEntity
 import com.anvret.androidnotes.data.strokes.DiskFileLayer
@@ -47,36 +48,53 @@ internal class FileAssetRepository(
     /** How many running imports hold each asset, which may have no row yet. As above. */
     private val holds = HashMap<AssetHash, Int>()
 
-    override suspend fun <T> import(
-        open: () -> InputStream,
-        expected: AssetHash?,
-        use: suspend (AssetHash) -> T,
-    ): T =
+    override suspend fun <T> importAll(block: suspend AssetImporter.() -> T): T =
         withContext(dispatcher) {
-            val temporary = File(directory, "${UUID.randomUUID()}$TEMPORARY_SUFFIX")
-            var held: AssetHash? = null
-            mutex.withLock { temporaryFiles += temporary }
+            val importer = Importer()
             try {
-                val hash = write(open, temporary)
-                if (expected != null && hash != expected) {
-                    throw IOException("The asset is $hash instead of $expected")
-                }
-                mutex.withLock {
-                    // Over the same file if it is already there: that repairs a damaged one.
-                    files.replace(temporary, file(hash))
-                    holds[hash] = (holds[hash] ?: 0) + 1
-                    held = hash
-                }
-                use(hash)
+                importer.block()
             } finally {
-                withContext(NonCancellable) {
+                withContext(NonCancellable) { importer.close() }
+            }
+        }
+
+    private inner class Importer : AssetImporter {
+        /** One entry per import. Null once closed. Protected by [mutex], like [holds]. */
+        private var held: MutableList<AssetHash>? = ArrayList()
+
+        override suspend fun import(open: () -> InputStream, expected: AssetHash?): AssetHash =
+            withContext(dispatcher) {
+                val temporary = File(directory, "${UUID.randomUUID()}$TEMPORARY_SUFFIX")
+                mutex.withLock { temporaryFiles += temporary }
+                try {
+                    val hash = write(open, temporary)
+                    if (expected != null && hash != expected) {
+                        throw IOException("The asset is $hash instead of $expected")
+                    }
                     mutex.withLock {
-                        held?.let(::release) ?: deleteQuietly(temporary)
-                        temporaryFiles -= temporary
+                        val held = checkNotNull(held) { "This import is over" }
+                        // Over the same file if it is already there: that repairs a damaged one.
+                        files.replace(temporary, file(hash))
+                        holds[hash] = (holds[hash] ?: 0) + 1
+                        held += hash
+                    }
+                    hash
+                } finally {
+                    withContext(NonCancellable) {
+                        mutex.withLock {
+                            // Already renamed if it succeeded.
+                            deleteQuietly(temporary)
+                            temporaryFiles -= temporary
+                        }
                     }
                 }
             }
+
+        suspend fun close() = mutex.withLock {
+            held?.forEach(::release)
+            held = null
         }
+    }
 
     override suspend fun addToPage(pageId: UUID, hash: AssetHash) =
         withContext(dispatcher) {
