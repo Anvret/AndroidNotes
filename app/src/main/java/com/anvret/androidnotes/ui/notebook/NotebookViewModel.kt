@@ -123,6 +123,7 @@ class NotebookViewModel(
         PdfExport(viewModelScope) { state -> _uiState.update { it.copy(export = state) } }
 
     private var loading: Job? = null
+    private var settingsFollowing: Job? = null
     private var inkCheck: Job? = null
     private var pageCreation: Job? = null
 
@@ -155,7 +156,7 @@ class NotebookViewModel(
         viewModelScope.launch {
             session.tools.tool.collect { tool -> updateToolbar { it.copy(tool = tool) } }
         }
-        viewModelScope.launch { followSettings() }
+        followSettings()
         viewModelScope.launch { loadToolbar() }
         load()
     }
@@ -190,8 +191,19 @@ class NotebookViewModel(
     /** The stylus landed on a read-only page, which may not be the one being read. */
     fun onReadOnlyPageTouched() = _uiState.update { it.copy(pageError = PageError.NOT_WRITABLE) }
 
-    /** The app is not on screen any more. */
+    /**
+     * The notebook is on screen, maybe again after the settings. If they could not be read, they
+     * are now.
+     */
+    fun onStart() {
+        if (settingsFollowing?.isActive != true) followSettings()
+    }
+
+    /** The notebook is not on screen any more: the app is in the background, or another screen. */
     fun onStop() = session.ink.compact()
+
+    /** To call before another screen opens: the stylus may still be writing. */
+    fun onLeaving() = session.finishGestures()
 
     // Thumbnail view of the pages
 
@@ -318,7 +330,11 @@ class NotebookViewModel(
         it.copy(toolbar = transform(it.toolbar))
     }
 
-    private suspend fun followSettings() {
+    private fun followSettings() {
+        settingsFollowing = viewModelScope.launch { applySettings() }
+    }
+
+    private suspend fun applySettings() {
         try {
             settingsRepository.settings.collect { settings ->
                 session.tools.mode = settings.stylusButtonMode

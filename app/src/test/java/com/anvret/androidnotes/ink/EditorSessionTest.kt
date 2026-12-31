@@ -140,6 +140,28 @@ class EditorSessionTest {
     }
 
     @Test
+    fun `the place and the zoom are those of the last view when another one replaces it`() {
+        val session = testSession()
+        session.setPages(testPages(20))
+        val viewport = session.viewport
+        viewport.resize(1600, 2560, 10.0)
+        viewport.zoomBy(1.5f, 300f, 400f)
+        viewport.scrollBy(70f, 9_000f)
+        session.onViewportChanged()
+        val place = place(viewport)
+
+        // Back from another screen, then after a rotation there and another one back.
+        viewport.resize(1600, 2560, 10.0)
+        assertEquals(place, place(viewport))
+        viewport.resize(2560, 1600, 10.0)
+        assertEquals("the top of the screen", place[2], viewport.yMmAt(0f), 0.0)
+        assertEquals(place[0], viewport.zoom, 0.0)
+    }
+
+    private fun place(viewport: Viewport) =
+        listOf(viewport.zoom, viewport.xMmAt(0f), viewport.yMmAt(0f))
+
+    @Test
     fun `a notebook without pages loads nothing`() {
         session.setPages(emptyList())
         assertTrue(session.loadedPages.isEmpty())

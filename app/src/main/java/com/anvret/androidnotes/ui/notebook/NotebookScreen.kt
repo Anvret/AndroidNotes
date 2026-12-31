@@ -34,8 +34,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.data.ReadOnlyReason
@@ -52,12 +51,16 @@ import com.anvret.androidnotes.ui.theme.rulerColors
  * the canvas must not recompose with the toolbar or the counter.
  */
 @Composable
-fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
+fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit, onOpenSettings: () -> Unit) {
     val uiState = viewModel.uiState.collectAsStateWithLifecycle()
     val loadFailed by remember { derivedStateOf { uiState.value.loadFailed } }
     val toolbarPlacement = remember { ToolbarPlacement() }
     val selectionPlacement = remember(toolbarPlacement) { SelectionBarPlacement(toolbarPlacement) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.onStop() }
+    // Another screen of the app removes this one before its lifecycle stops.
+    LifecycleStartEffect(viewModel) {
+        viewModel.onStart()
+        onStopOrDispose { viewModel.onStop() }
+    }
 
     Scaffold(
         containerColor = AppTheme.colors.canvas,
@@ -97,7 +100,7 @@ fun NotebookScreen(viewModel: NotebookViewModel, onBack: () -> Unit) {
                 )
             }
             SelectionBar(uiState, selectionPlacement, viewModel)
-            NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack)
+            NotebookToolbar(uiState, toolbarPlacement, viewModel, onBack, onOpenSettings)
             PageMenu(uiState, viewModel)
             PageOverview(uiState, viewModel)
         }
@@ -117,6 +120,7 @@ private fun NotebookToolbar(
     placement: ToolbarPlacement,
     viewModel: NotebookViewModel,
     onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val toolbar by remember(uiState) { derivedStateOf { uiState.value.toolbar } }
     var editor by rememberSaveable { mutableStateOf<ToolEditor?>(null) }
@@ -125,7 +129,14 @@ private fun NotebookToolbar(
         placement = placement,
         actions =
             ToolbarActions(
-                onBack = onBack,
+                onBack = {
+                    viewModel.onLeaving()
+                    onBack()
+                },
+                onOpenSettings = {
+                    viewModel.onLeaving()
+                    onOpenSettings()
+                },
                 onUndo = viewModel::undo,
                 onRedo = viewModel::redo,
                 onSelectTool = viewModel::selectTool,

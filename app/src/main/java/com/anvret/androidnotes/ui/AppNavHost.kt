@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ui
 
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -35,6 +36,12 @@ fun AppNavHost(container: AppContainer) {
     val backToLibrary: () -> Unit = {
         navController.popBackStack<LibraryRoute>(inclusive = false)
     }
+    // Over the screen that asks, once: not if it is already going away.
+    val openSettings: (NavBackStackEntry) -> Unit = { from ->
+        if (navController.currentBackStackEntry?.id == from.id) {
+            navController.navigate(SettingsRoute)
+        }
+    }
     val openSection: (LibrarySection) -> Unit = { section ->
         when (section) {
             LibrarySection.DOCUMENTS -> backToLibrary()
@@ -43,7 +50,7 @@ fun AppNavHost(container: AppContainer) {
     }
 
     NavHost(navController, startDestination = LibraryRoute) {
-        composable<LibraryRoute> {
+        composable<LibraryRoute> { entry ->
             SidebarLayout(selected = LibrarySection.DOCUMENTS, onSelect = openSection) {
                 LibraryScreen(
                     viewModel =
@@ -61,9 +68,7 @@ fun AppNavHost(container: AppContainer) {
                             launchSingleTop = true
                         }
                     },
-                    onOpenSettings = {
-                        navController.navigate(SettingsRoute) { launchSingleTop = true }
-                    },
+                    onOpenSettings = { openSettings(entry) },
                 )
             }
         }
@@ -95,12 +100,14 @@ fun AppNavHost(container: AppContainer) {
                         )
                     },
                 onBack = backToLibrary,
+                onOpenSettings = { openSettings(entry) },
             )
         }
         composable<SettingsRoute> {
             SettingsScreen(
                 viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
-                onBack = backToLibrary,
+                // To the library or the notebook. A second tap finds no settings to close.
+                onBack = { navController.popBackStack<SettingsRoute>(inclusive = true) },
             )
         }
     }

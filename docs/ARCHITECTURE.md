@@ -207,7 +207,7 @@ hand-over    → the stroke is not wet any more → dry stroke
   moment keeps its look until it is dry.
 - **Loading**: the pages on screen plus two on each side. Opening a notebook reads its metadata and
   these pages only. The journal of a page is merged when the page is unloaded, and those of the
-  loaded pages when the app goes to the background.
+  loaded pages when the notebook is not on screen any more (background, settings).
 - **Read-only pages**: checked at pen down (`NotebookInk.target`). A page still being read accepts
   strokes, but keeps them as drafts: they get their order key and are saved when the read ends, or
   are refused with a message if the page is read-only. An undo waits for them, and `OpenNotebooks`
@@ -327,6 +327,12 @@ hand-over    → the stroke is not wet any more → dry stroke
   topmost of each tile first; the others wait for their tiles. A stroke over several tiles counts
   once. The few strokes a preview misses (32 at most) are always drawn. The workers run at a lower
   priority.
+- **Leaving with the stylus down**, by a button of the toolbar (library, settings):
+  `EditorSession.finishGestures` comes before the navigation. The stroke ends where it is and is saved
+  like any other, but never taken for a scribble; an eraser gesture is saved, a move of the selection
+  is given up. The stylus then does nothing until it lands again. Later would be too late: the touch
+  is cancelled when the view goes away. The back gesture of Android does not go through this: it still
+  drops the unfinished stroke.
 - App killed mid-stroke: every finished stroke survives; the unfinished one is dropped.
 
 ## Undo and redo
@@ -456,9 +462,17 @@ In both, the highlighter is transparent and under pen ink.
 
 ## Screens and navigation
 
-Library (start) → Notebook, Trash, Settings. Navigation Compose with typed routes; only the notebook
+Library (start) → Notebook, Trash, Settings; Notebook → Settings. Navigation Compose with typed routes; only the notebook
 ID is passed. The page thumbnails are a view inside Notebook, not a destination. Layout: Figma file
 linked in `AGENTS.md`.
+
+**Settings over a notebook.** The settings go back to the screen that opened them. Meanwhile the
+notebook stays in the back stack: its view is gone, but its `NotebookViewModel` and `EditorSession` are
+not, also after a rotation or a theme change. So the page list, place, zoom, tool, selection, ruler and
+undo history are found again as they were, the notebook does not count as closed (`OpenNotebooks`), and
+its ViewModel goes on following the settings. The new view takes the theme when it is created and draws
+everything again from the session. Only if Android killed the app meanwhile does the notebook open again
+at its first page.
 
 ## Long-term goal
 
