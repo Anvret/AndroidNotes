@@ -12,10 +12,12 @@ import com.anvret.androidnotes.data.MemoryPreferences
 import com.anvret.androidnotes.data.SavedBackup
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.merge.NOTEBOOK
+import com.anvret.androidnotes.data.strokes.DEVICE_ID
 import com.anvret.androidnotes.data.strokes.PAGE
 import com.anvret.androidnotes.data.strokes.stroke
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -339,6 +341,10 @@ class FolderBackupRepositoryTest {
         device.files.unreadable = setOf(device.pageFile(PAGE))
         assertFalse(repository.backUp(isAutomatic = true).isComplete)
         assertTrue(repository.hasChangedSinceLastBackup())
+        // Unless the automatic backup asks whether it would be the same incomplete one.
+        assertFalse(repository.hasChangedSinceLastBackup(evenIfIncomplete = true))
+        device.dao.notebooks.computeIfPresent(NOTEBOOK.id) { _, row -> row.copy(title = "new") }
+        assertTrue(repository.hasChangedSinceLastBackup(evenIfIncomplete = true))
     }
 
     @Test
@@ -366,8 +372,108 @@ class FolderBackupRepositoryTest {
         assertFailsToDelete(repository, automatic)
         backups.files[automatic.fileName] = automaticFile
 
-        repository.deleteAutomaticBackup(automatic)
+        assertEquals(
+            setOf(automatic.fileName),
+            repository.deleteAutomaticBackups { listOf(automatic) },
+        )
         assertEquals(listOf(manual), repository.backups())
+    }
+
+    @Test
+    fun `a backup being restored is deleted only once the restore has ended`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        val backup = repository.backups().single()
+
+        repository.startRestore(backup.uri)
+        val deleting = launch { repository.deleteAutomaticBackups { listOf(backup) } }
+        repository.awaitEnd()
+
+        assertTrue(repository.task.value is BackupTask.Restored)
+        deleting.join()
+        assertTrue(backups.files.isEmpty())
+    }
+
+    @Test
+    fun `a backup named by an interrupted restore is never deleted`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        device.now += 5_000
+        repository.backUp(isAutomatic = true)
+        val (second, first) = repository.backups()
+        val store = BackupStore(preferences)
+        store.addInterruptedRestore(InterruptedRestore(first.uri, "picked.zip"))
+        // The picker of files can give another URI for the same file.
+        store.addInterruptedRestore(InterruptedRestore("content://picked", second.fileName))
+
+        assertEquals(
+            emptySet<String>(),
+            repository.deleteAutomaticBackups { listOf(first, second) },
+        )
+
+        assertEquals(setOf(first.fileName, second.fileName), backups.files.keys)
+    }
+
+    @Test
+    fun `a backup is restorable only if the whole file is right`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        val backup = repository.backups().single()
+        assertTrue(repository.isRestorable(backup))
+
+        val file = backups.files.getValue(backup.fileName)
+        // Cut in the middle: the header is still there. The ZIP list at the end is not read.
+        backups.files[backup.fileName] = file.copyOf(file.size / 2)
+        assertEquals(listOf(backup), repository.backups())
+        assertFalse(repository.isRestorable(backup))
+
+        backups.files.remove(backup.fileName)
+        assertFalse(repository.isRestorable(backup))
+
+        backups.isGone = true
+        try {
+            repository.isRestorable(backup)
+            fail()
+        } catch (e: BackupException) {
+            assertEquals(BackupError.FOLDER_MISSING, e.error)
+        }
+    }
+
+    @Test
+    fun `the backups of another device are told apart by their header`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        device.deviceId = UUID(7, 7)
+        device.now += 5_000
+        repository.backUp(isAutomatic = true)
+        device.deviceId = DEVICE_ID
+
+        val (other, ours) = repository.backups()
+        assertFalse(other.isFromThisDevice)
+        assertTrue(ours.isFromThisDevice)
+    }
+
+    @Test
+    fun `whether there is a folder is known without looking at it`() = runTest {
+        val repository = repository(device())
+        assertFalse(repository.hasFolder.first())
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        backups.isGone = true
+
+        assertTrue(repository.hasFolder.first())
     }
 
     private suspend fun assertFailsToDelete(
@@ -376,7 +482,7 @@ class FolderBackupRepositoryTest {
     ) {
         val names = backups.files.keys.toSet()
         try {
-            repository.deleteAutomaticBackup(backup)
+            repository.deleteAutomaticBackups { listOf(backup) }
             fail()
         } catch (_: IOException) {}
         assertEquals(names, backups.files.keys)

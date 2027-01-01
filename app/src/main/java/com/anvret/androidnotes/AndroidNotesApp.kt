@@ -3,6 +3,7 @@ package com.anvret.androidnotes
 import android.app.Application
 import android.app.UiModeManager
 import android.util.Log
+import com.anvret.androidnotes.data.backup.followAutoBackup
 import com.anvret.androidnotes.model.ThemeMode
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,7 @@ class AndroidNotesApp : Application() {
             }
         }
         scope.launch { followThemeSetting() }
+        scope.launch { scheduleAutoBackup() }
         scope.launch {
             try {
                 container.trashPurge.purgeExpired()
@@ -37,6 +39,22 @@ class AndroidNotesApp : Application() {
                 // Not fatal: the next start tries again.
                 Log.w("AndroidNotesApp", "Could not purge the trash", e)
             }
+        }
+    }
+
+    /**
+     * Keeps the background work of the automatic backup in line with its setting and its folder.
+     */
+    private suspend fun scheduleAutoBackup() {
+        try {
+            followAutoBackup(
+                container.autoBackupRepository.state,
+                container.backupRepository.hasFolder,
+                container.autoBackupScheduler,
+            )
+        } catch (e: IOException) {
+            // Not fatal: what was scheduled stays, and the next launch tries again.
+            Log.w("AndroidNotesApp", "Could not read the automatic backup setting", e)
         }
     }
 

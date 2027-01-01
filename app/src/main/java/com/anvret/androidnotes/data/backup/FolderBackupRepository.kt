@@ -13,18 +13,23 @@ import com.anvret.androidnotes.data.LastBackup
 import com.anvret.androidnotes.data.RestoreReport
 import com.anvret.androidnotes.data.SavedBackup
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -47,6 +52,9 @@ internal class FolderBackupRepository(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BackupRepository {
+    override val hasFolder: Flow<Boolean> =
+        store.memory.map { it.folderUri != null }.distinctUntilChanged()
+
     /** Held by what runs. */
     private val running = Mutex()
 
@@ -78,11 +86,11 @@ internal class FolderBackupRepository(
             }
             .flowOn(dispatcher)
 
-    private fun lastBackup(folder: BackupFolder, memory: BackupMemory): LastBackup? =
+    private suspend fun lastBackup(folder: BackupFolder, memory: BackupMemory): LastBackup? =
         try {
             val files = folder.list()
             memory.lastBackup?.takeIf { last -> files.any { it.name == last.fileName } }
-                ?: savedBackups(files).firstOrNull()?.let {
+                ?: savedBackups(files, creator.deviceId()).firstOrNull()?.let {
                     LastBackup(it.createdAt, it.fileName, it.isAutomatic)
                 }
         } catch (_: IOException) {
@@ -236,17 +244,20 @@ internal class FolderBackupRepository(
                 }
             try {
                 val backup = LastBackup(created.createdAt, created.report.fileName, isAutomatic)
-                store.saveLastBackup(uri, backup, state.takeIf { created.report.isComplete })
+                store.saveLastBackup(uri, backup, state, created.report.isComplete)
             } catch (_: IOException) {
                 // The backup is there all the same.
             }
             created.report
         }
 
-    override suspend fun hasChangedSinceLastBackup(): Boolean =
+    override suspend fun hasChangedSinceLastBackup(evenIfIncomplete: Boolean): Boolean =
         withContext(dispatcher) {
             val memory = store.memory.first()
-            val lastState = memory.lastState ?: return@withContext true
+            val lastState =
+                memory.lastState
+                    ?: memory.lastIncompleteState.takeIf { evenIfIncomplete }
+                    ?: return@withContext true
             val isThere =
                 try {
                     folder().list().any { it.name == memory.lastBackup?.fileName }
@@ -258,18 +269,18 @@ internal class FolderBackupRepository(
         }
 
     override suspend fun backups(): List<SavedBackup> =
-        withContext(dispatcher) { savedBackups(folder().list()) }
+        withContext(dispatcher) { savedBackups(folder().list(), creator.deviceId()) }
 
     /** The newest first. */
-    private fun savedBackups(files: List<BackupDocument>): List<SavedBackup> =
-        files.mapNotNull { savedBackup(it) }.sortedByDescending { it.createdAt }
+    private fun savedBackups(files: List<BackupDocument>, deviceId: UUID): List<SavedBackup> =
+        files.mapNotNull { savedBackup(it, deviceId) }.sortedByDescending { it.createdAt }
 
     private suspend fun folder(): BackupFolder {
         val uri = store.memory.first().folderUri
         return storage.folder(uri ?: throw BackupException(BackupError.FOLDER_MISSING))
     }
 
-    private fun savedBackup(document: BackupDocument): SavedBackup? {
+    private fun savedBackup(document: BackupDocument, deviceId: UUID): SavedBackup? {
         val name = document.name
         if (!name.startsWith(NAME_PREFIX) || BackupNames.isTemporary(name)) return null
         val header =
@@ -279,16 +290,58 @@ internal class FolderBackupRepository(
                 // Another file, or one that this app could not restore.
                 return null
             }
-        return SavedBackup(document.uri, name, header.createdAt, header.isAutomatic)
+        return SavedBackup(
+            document.uri,
+            name,
+            header.createdAt,
+            header.isAutomatic,
+            isFromThisDevice = header.deviceId == deviceId,
+        )
     }
 
-    override suspend fun deleteAutomaticBackup(backup: SavedBackup) =
+    override suspend fun isRestorable(backup: SavedBackup): Boolean =
         withContext(dispatcher) {
-            val document = folder().list().find { it.uri == backup.uri } ?: return@withContext
-            // What the file says now: it could have been replaced by one made by hand.
-            if (savedBackup(document) != backup || !backup.isAutomatic) {
-                throw IOException("${backup.fileName} is not an automatic backup")
+            val document = folder().list().find { it.uri == backup.uri } ?: return@withContext false
+            val context = currentCoroutineContext()
+            try {
+                checkBackup(document::openInput) { context.ensureActive() }
+                true
+            } catch (e: BackupException) {
+                // That one may be read another time.
+                if (e.error == BackupError.FILE_UNREADABLE) throw e
+                false
             }
-            document.delete()
+        }
+
+    override suspend fun deleteAutomaticBackups(
+        choose: suspend (List<SavedBackup>) -> List<SavedBackup>,
+    ): Set<String> =
+        try {
+            running.withLock {
+                withContext(dispatcher) {
+                    val deviceId = creator.deviceId()
+                    val files = folder().list()
+                    val chosen = choose(savedBackups(files, deviceId))
+                    // Read now: a restore may have been interrupted since the last look.
+                    val restores = store.memory.first().interruptedRestores
+                    val deleted = mutableSetOf<String>()
+                    for (backup in chosen) {
+                        val isRestored = restores.any {
+                            it.uri == backup.uri || it.fileName == backup.fileName
+                        }
+                        if (isRestored) continue
+                        val document = files.find { it.uri == backup.uri } ?: continue
+                        // What the file says now: it could have been replaced by one made by hand.
+                        if (savedBackup(document, deviceId) != backup || !backup.isAutomatic) {
+                            throw IOException("${backup.fileName} is not an automatic backup")
+                        }
+                        document.delete()
+                        deleted += backup.fileName
+                    }
+                    deleted
+                }
+            }
+        } finally {
+            folderChecks.update { it + 1 }
         }
 }

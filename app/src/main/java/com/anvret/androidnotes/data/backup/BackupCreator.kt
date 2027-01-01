@@ -52,7 +52,8 @@ internal class BackupCreator(
     private val strokes: StrokeRepository,
     private val assets: AssetRepository,
     private val openNotebooks: OpenNotebooks,
-    private val deviceId: suspend () -> UUID,
+    /** Written in the header of each backup. */
+    val deviceId: suspend () -> UUID,
     private val main: CoroutineDispatcher = Dispatchers.Main,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
