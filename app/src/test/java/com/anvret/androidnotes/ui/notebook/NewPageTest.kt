@@ -145,6 +145,7 @@ class NewPageTest {
                 StrokeTool.PEN,
                 0,
                 500,
+                null,
                 StrokePoints(IntArray(1), IntArray(1), IntArray(1)),
             )
         strokes.loadGate = null

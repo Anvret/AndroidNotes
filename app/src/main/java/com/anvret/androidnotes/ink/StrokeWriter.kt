@@ -36,6 +36,7 @@ class StrokeWriter<K>(
         val tool: StrokeTool,
         val color: Int,
         val width: Int,
+        val opacity: Int?,
     )
 
     /** The stroke being drawn. */
@@ -72,8 +73,9 @@ class StrokeWriter<K>(
         tool: StrokeTool,
         color: Int,
         width: Int,
+        opacity: Int?,
     ) {
-        writing = Writing(key, pointerId, target, tool, color, width)
+        writing = Writing(key, pointerId, target, tool, color, width, opacity)
     }
 
     /** The stylus lands, wherever it is. Until it is lifted, nothing must move under it. */
@@ -100,6 +102,7 @@ class StrokeWriter<K>(
                 writing.tool,
                 writing.color,
                 writing.width,
+                writing.opacity,
                 points,
             )
         if (stroke == null) {

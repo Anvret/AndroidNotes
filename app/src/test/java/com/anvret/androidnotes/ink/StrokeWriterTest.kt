@@ -44,6 +44,18 @@ class StrokeWriterTest {
     }
 
     @Test
+    fun `a stroke is saved with the opacity it was started with`() {
+        val target = checkNotNull(ink.target(page))
+        writer.start(1, 0, target, StrokeTool.HIGHLIGHTER, 0, 500, opacity = 90)
+        val stroke = checkNotNull(writer.finish(POINTS, 1_000)).stroke
+        assertEquals(90, stroke.opacity)
+        assertEquals(listOf(stroke), storage.strokes[page.id])
+
+        start(2)
+        assertNull("the pen has none", checkNotNull(writer.finish(POINTS, 2_000)).stroke.opacity)
+    }
+
+    @Test
     fun `a cancelled stroke is not saved, and only once`() {
         start(1)
         repeat(2) { writer.cancel(1_000) }
@@ -84,7 +96,7 @@ class StrokeWriterTest {
         val scribbles = mutableListOf<PageStroke>()
         val writer = StrokeWriter(ink, wetLayer) { _, stroke -> scribbles += stroke }
         writer.landPen(pointerId = 0)
-        writer.start(1, 0, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500)
+        writer.start(1, 0, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500, null)
         writer.finish(POINTS, 1_000, canBeScribble = false)
         assertTrue("never erases", scribbles.isEmpty())
 
@@ -185,7 +197,7 @@ class StrokeWriterTest {
     }
 
     private fun start(key: Int, pointerId: Int = 0) =
-        writer.start(key, pointerId, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500)
+        writer.start(key, pointerId, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500, null)
 
     private fun saved() = storage.strokes[page.id].orEmpty().size
 

@@ -349,7 +349,7 @@ class ScribbleEraserTest {
             }
         val scribbles = ScribbleEraser(session) { PolylineHitTest }
         val writer = StrokeWriter(session.ink, wetLayer, scribbles::onStrokeFinished)
-        writer.start(1, 0, checkNotNull(session.ink.target(page)), tool, 0, 500)
+        writer.start(1, 0, checkNotNull(session.ink.target(page)), tool, 0, 500, null)
         return checkNotNull(writer.finish(points, 1_000, canBeScribble = !isGuided)).stroke.id
     }
 

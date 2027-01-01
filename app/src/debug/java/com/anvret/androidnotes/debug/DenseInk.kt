@@ -131,12 +131,13 @@ internal fun denseStrokes(
                 color = brush.color,
                 width = brush.width,
                 points = points,
+                opacity = brush.opacity,
             )
     }
     return strokes
 }
 
-private class Brush(val tool: StrokeTool, val color: Int, val width: Int) {
+private class Brush(val tool: StrokeTool, val color: Int, val width: Int, val opacity: Int?) {
     companion object {
         /** The widest favorites are not for writing. */
         private const val USED_WIDTHS = 3
@@ -148,6 +149,7 @@ private class Brush(val tool: StrokeTool, val color: Int, val width: Int) {
                 tool,
                 favorites.favoriteColors.random(random),
                 favorites.favoriteWidths.take(USED_WIDTHS).random(random),
+                favorites.opacity,
             )
         }
     }

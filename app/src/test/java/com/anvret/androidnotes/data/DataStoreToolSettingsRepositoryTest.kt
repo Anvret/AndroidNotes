@@ -43,7 +43,8 @@ class DataStoreToolSettingsRepositoryTest {
                     it.withFavoriteColor(5, 0xFF123456.toInt()).withFavoriteWidth(0, 450)
                 }
                 .withBrush(StrokeTool.HIGHLIGHTER) {
-                    it.withFavoriteWidth(5, 9_990).copy(color = 0xFF654321.toInt(), width = 4_000)
+                    it.withFavoriteWidth(5, 9_990)
+                        .copy(color = 0xFF654321.toInt(), width = 4_000, opacity = 77)
                 }
 
         launchApp { store -> DataStoreToolSettingsRepository(store).update { changed } }
@@ -61,6 +62,10 @@ class DataStoreToolSettingsRepositoryTest {
                 it[intPreferencesKey("penFavoriteColor1")] = 0x00123456
                 it[intPreferencesKey("penWidth")] = 1_000_000
                 it[stringPreferencesKey("highlighterFavoriteWidth3")] = "wide"
+                // Invisible.
+                it[intPreferencesKey("highlighterOpacity")] = 0
+                // The pen is always opaque.
+                it[intPreferencesKey("penOpacity")] = 100
                 it[stringPreferencesKey("eraserHighlighterOnly")] = "maybe"
                 it[intPreferencesKey("eraserSize")] = -1
                 it[stringPreferencesKey("lassoMode")] = "MAGIC"
@@ -72,6 +77,43 @@ class DataStoreToolSettingsRepositoryTest {
         val expected =
             ToolSettings().withBrush(StrokeTool.PEN) { pen ->
                 pen.withFavoriteColor(0, 0xFF123456.toInt()).copy(color = pen.color)
+            }
+        assertEquals(expected, tools)
+    }
+
+    @Test
+    fun `an opacity of another type is replaced by the default`() {
+        val tools = launchApp { store ->
+            store.edit { it[stringPreferencesKey("highlighterOpacity")] = "strong" }
+            readTools(store)
+        }
+
+        assertEquals(ToolSettings(), tools)
+    }
+
+    @Test
+    fun `an opacity above those of the slider is replaced by the default`() {
+        val tools = launchApp { store ->
+            store.edit { it[intPreferencesKey("highlighterOpacity")] = 255 }
+            readTools(store)
+        }
+
+        assertEquals(ToolSettings(), tools)
+    }
+
+    @Test
+    fun `settings saved before the opacity existed keep their values and get the default one`() {
+        val tools = launchApp { store ->
+            store.edit {
+                it[intPreferencesKey("highlighterColor")] = 0xFF654321.toInt()
+                it[intPreferencesKey("highlighterWidth")] = 4_000
+            }
+            readTools(store)
+        }
+
+        val expected =
+            ToolSettings().withBrush(StrokeTool.HIGHLIGHTER) {
+                it.copy(color = 0xFF654321.toInt(), width = 4_000, opacity = 128)
             }
         assertEquals(expected, tools)
     }

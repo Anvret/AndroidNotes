@@ -144,7 +144,7 @@ class UndoRedoTest {
         val points =
             StrokePoints(intArrayOf(20_000, 60_000), intArrayOf(40_000, 40_000), IntArray(2))
         val target = checkNotNull(session.ink.target(pages[0]))
-        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, points)
+        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, points)
         val ink = checkNotNull(session.ink.pageInk(pages[0].id))
         session.selection.select(pages[0], ink.strokes)
         viewModel.copySelection()
@@ -324,7 +324,7 @@ class UndoRedoTest {
     fun `a stroke and a page action are undone in the order they were made`() {
         viewModel.setPageBackground(pages[0].id, PageBackground.GRID)
         val target = checkNotNull(session.ink.target(pages[0]))
-        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+        session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, stroke(1).points)
 
         viewModel.undo()
         assertTrue(strokes.strokes.getValue(pages[0].id).single().deletedAt != null)
@@ -337,7 +337,7 @@ class UndoRedoTest {
     fun `a stroke finished on a page deleted meanwhile is saved and can be undone`() {
         val target = checkNotNull(session.ink.target(pages[0]))
         viewModel.deletePage(pages[0].id)
-        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, stroke(1).points)
         assertEquals(listOf(drawn?.stroke), strokes.strokes[pages[0].id])
 
         viewModel.undo()
@@ -350,7 +350,7 @@ class UndoRedoTest {
     @Test
     fun `the bar of the selection deletes it, and an undo brings the strokes back`() {
         val target = checkNotNull(session.ink.target(pages[0]))
-        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, stroke(1).points)
+        val drawn = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, stroke(1).points)
         session.selection.select(pages[0], listOfNotNull(drawn))
         assertTrue(state.hasSelection)
 

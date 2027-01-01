@@ -238,6 +238,7 @@ class NotebookInk(
         tool: StrokeTool,
         color: Int,
         width: Int,
+        opacity: Int?,
         points: StrokePoints,
     ): PageStroke? {
         val page = target.page
@@ -259,6 +260,7 @@ class NotebookInk(
                 color = color,
                 width = width,
                 points = points,
+                opacity = opacity,
             )
         wetIds += stroke.id
         if (ink == null) return addDraft(page, stroke)

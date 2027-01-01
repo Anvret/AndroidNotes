@@ -9,6 +9,7 @@ import com.anvret.androidnotes.model.PageTheme.LIGHT
 import com.anvret.androidnotes.ui.notebook.HsvColor
 import com.anvret.androidnotes.ui.theme.appColorsFor
 import com.anvret.androidnotes.ui.theme.shownPaper
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,9 +40,71 @@ class PageThemeTest {
     @Test
     fun `ink has its real color without a theme, as in a PDF`() {
         for (color in colors) {
-            assertEquals(color, drawnColor(StrokeTool.PEN, color))
+            assertEquals(color, drawnColor(StrokeTool.PEN, color, opacity = null))
             val transparent = (color and 0xFFFFFF) or (0x80 shl 24)
-            assertEquals(transparent, drawnColor(StrokeTool.HIGHLIGHTER, color))
+            assertEquals(transparent, drawnColor(StrokeTool.HIGHLIGHTER, color, opacity = null))
+        }
+    }
+
+    @Test
+    fun `only the transparency follows the opacity of a highlighter, in both themes`() {
+        for (theme in PageTheme.entries) {
+            for (color in highlighterColors) {
+                val shown = theme.shown(StrokeTool.HIGHLIGHTER, color) and 0xFFFFFF
+                for (opacity in listOf(0, 51, 128, 204, 255)) {
+                    val drawn = drawnColor(StrokeTool.HIGHLIGHTER, color, opacity, theme)
+                    assertEquals(opacity, drawn ushr 24)
+                    assertEquals(shown, drawn and 0xFFFFFF)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the pen stays opaque even if a file gives it an opacity`() {
+        assertEquals(BLACK, drawnColor(StrokeTool.PEN, BLACK, opacity = 10))
+    }
+
+    @Test
+    fun `a new highlighter has the look of the strokes without an opacity`() {
+        val opacity = BrushSettings.defaultFor(StrokeTool.HIGHLIGHTER).opacity
+        assertEquals(128, opacity)
+        for (theme in PageTheme.entries) {
+            for (color in highlighterColors) {
+                assertEquals(
+                    drawnColor(StrokeTool.HIGHLIGHTER, color, opacity = null, theme),
+                    drawnColor(StrokeTool.HIGHLIGHTER, color, opacity, theme),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the lightest highlighter is seen on the paper, and the pen is seen under the strongest`() {
+        val percents = BrushSettings.OPACITY_PERCENTS
+        for (theme in PageTheme.entries) {
+            val paper = appColorsFor(dark = theme == DARK).shownPaper
+            for (color in highlighterColors) {
+                fun over(percent: Int, below: Color): Color {
+                    val opacity = BrushSettings.opacityOf(percent)
+                    return Color(drawnColor(StrokeTool.HIGHLIGHTER, color, opacity, theme))
+                        .compositeOver(below)
+                }
+                // In levels of 255, on the channel where it shows most.
+                val lightest = over(percents.first, paper)
+                val difference =
+                    255 *
+                        maxOf(
+                            abs(lightest.red - paper.red),
+                            abs(lightest.green - paper.green),
+                            abs(lightest.blue - paper.blue),
+                        )
+                assertTrue("$theme ${hex(color)}: $difference", difference >= 14f)
+
+                val pen = Color(theme.shown(StrokeTool.PEN, penColors.first()))
+                val wet = contrast(over(percents.last, pen), over(percents.last, paper))
+                assertTrue("$theme ${hex(color)}: $wet", wet >= 1.2f)
+            }
         }
     }
 

@@ -102,6 +102,7 @@
 
     <!-- Options of the tools. -->
     <dimen name="option_row_height">48dp</dimen>
+    <dimen name="opacity_preview_height">48dp</dimen>
     <dimen name="color_wheel_size">240dp</dimen>
     <dimen name="color_marker_radius">10dp</dimen>
 

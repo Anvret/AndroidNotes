@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 private class BrushKeys(prefix: String) {
     val color = intPreferencesKey("${prefix}Color")
     val width = intPreferencesKey("${prefix}Width")
+    val opacity = intPreferencesKey("${prefix}Opacity")
     val favoriteColors = favorites("${prefix}FavoriteColor")
     val favoriteWidths = favorites("${prefix}FavoriteWidth")
 
@@ -71,6 +72,13 @@ private fun Map<Preferences.Key<*>, Any>.brush(keys: BrushKeys, tool: StrokeTool
         width = width(keys.width, defaults.width),
         favoriteColors = keys.favoriteColors.zip(defaults.favoriteColors, ::color),
         favoriteWidths = keys.favoriteWidths.zip(defaults.favoriteWidths, ::width),
+        // The pen has none.
+        opacity =
+            defaults.opacity?.let { default ->
+                int(keys.opacity, default) {
+                    BrushSettings.percentOf(it) in BrushSettings.OPACITY_PERCENTS
+                }
+            },
     )
 }
 
@@ -95,6 +103,7 @@ private fun MutablePreferences.write(settings: ToolSettings) {
 private fun MutablePreferences.write(keys: BrushKeys, brush: BrushSettings) {
     this[keys.color] = brush.color
     this[keys.width] = brush.width
+    brush.opacity?.let { this[keys.opacity] = it }
     keys.favoriteColors.zip(brush.favoriteColors) { key, color -> this[key] = color }
     keys.favoriteWidths.zip(brush.favoriteWidths) { key, width -> this[key] = width }
 }

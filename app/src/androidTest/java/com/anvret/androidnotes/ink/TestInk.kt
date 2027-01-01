@@ -36,6 +36,7 @@ fun testStroke(
     widthMm: Int = 2,
     tool: StrokeTool = StrokeTool.PEN,
     stepMs: Int = 0,
+    opacity: Int? = null,
 ) =
     Stroke(
         id = UUID.randomUUID(),
@@ -54,4 +55,5 @@ fun testStroke(
                 y = IntArray(pointsMm.size) { pointsMm[it].second * 1000 },
                 t = IntArray(pointsMm.size) { it * stepMs },
             ),
+        opacity = opacity,
     )

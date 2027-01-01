@@ -81,6 +81,7 @@ class StylusWriter(
     private var brushTool = StrokeTool.PEN
     private var brushColor = 0
     private var brushWidth = 0
+    private var brushOpacity: Int? = null
     private var brushTheme = PageTheme.LIGHT
 
     /** How the next strokes are shown. Those already wet keep their look until they are dry. */
@@ -338,7 +339,7 @@ class StylusWriter(
         val id =
             wetView.startStroke(
                 inkInput(recorder.x(0), recorder.y(0), recorder.t(0)),
-                brush(tool, settings.color, settings.width),
+                brush(tool, settings.color, settings.width, settings.opacity),
                 pageToView,
             )
         strokes.start(
@@ -348,6 +349,7 @@ class StylusWriter(
             tool,
             settings.color,
             settings.width,
+            settings.opacity,
         )
     }
 
@@ -521,13 +523,14 @@ class StylusWriter(
         }
     }
 
-    private fun brush(tool: StrokeTool, color: Int, width: Int): Brush {
+    private fun brush(tool: StrokeTool, color: Int, width: Int, opacity: Int?): Brush {
         val last = brush
         if (
             last != null &&
                 tool == brushTool &&
                 color == brushColor &&
                 width == brushWidth &&
+                opacity == brushOpacity &&
                 theme == brushTheme
         ) {
             return last
@@ -535,7 +538,8 @@ class StylusWriter(
         brushTool = tool
         brushColor = color
         brushWidth = width
+        brushOpacity = opacity
         brushTheme = theme
-        return inkBrush(tool, color, width, theme).also { brush = it }
+        return inkBrush(tool, color, width, opacity, theme).also { brush = it }
     }
 }
