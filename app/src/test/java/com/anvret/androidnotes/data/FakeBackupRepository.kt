@@ -56,5 +56,7 @@ class FakeBackupRepository : BackupRepository {
 
     override suspend fun isRestorable(backup: SavedBackup) = throw NotImplementedError()
 
-    override suspend fun deleteAutomaticBackup(backup: SavedBackup) = throw NotImplementedError()
+    override suspend fun deleteAutomaticBackups(
+        choose: suspend (List<SavedBackup>) -> List<SavedBackup>,
+    ) = throw NotImplementedError()
 }

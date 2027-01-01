@@ -310,13 +310,35 @@ internal class FolderBackupRepository(
             }
         }
 
-    override suspend fun deleteAutomaticBackup(backup: SavedBackup) =
-        withContext(dispatcher) {
-            val document = folder().list().find { it.uri == backup.uri } ?: return@withContext
-            // What the file says now: it could have been replaced by one made by hand.
-            if (savedBackup(document, creator.deviceId()) != backup || !backup.isAutomatic) {
-                throw IOException("${backup.fileName} is not an automatic backup")
+    override suspend fun deleteAutomaticBackups(
+        choose: suspend (List<SavedBackup>) -> List<SavedBackup>,
+    ): Set<String> =
+        try {
+            running.withLock {
+                withContext(dispatcher) {
+                    val deviceId = creator.deviceId()
+                    val files = folder().list()
+                    val chosen = choose(savedBackups(files, deviceId))
+                    // Read now: a restore may have been interrupted since the last look.
+                    val restores = store.memory.first().interruptedRestores
+                    val deleted = mutableSetOf<String>()
+                    for (backup in chosen) {
+                        val isRestored = restores.any {
+                            it.uri == backup.uri || it.fileName == backup.fileName
+                        }
+                        if (isRestored) continue
+                        val document = files.find { it.uri == backup.uri } ?: continue
+                        // What the file says now: it could have been replaced by one made by hand.
+                        if (savedBackup(document, deviceId) != backup || !backup.isAutomatic) {
+                            throw IOException("${backup.fileName} is not an automatic backup")
+                        }
+                        document.delete()
+                        deleted += backup.fileName
+                    }
+                    deleted
+                }
             }
-            document.delete()
+        } finally {
+            folderChecks.update { it + 1 }
         }
 }

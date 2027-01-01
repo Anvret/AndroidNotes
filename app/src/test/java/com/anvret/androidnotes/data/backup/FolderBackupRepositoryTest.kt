@@ -368,8 +368,52 @@ class FolderBackupRepositoryTest {
         assertFailsToDelete(repository, automatic)
         backups.files[automatic.fileName] = automaticFile
 
-        repository.deleteAutomaticBackup(automatic)
+        assertEquals(
+            setOf(automatic.fileName),
+            repository.deleteAutomaticBackups { listOf(automatic) },
+        )
         assertEquals(listOf(manual), repository.backups())
+    }
+
+    @Test
+    fun `a backup being restored is deleted only once the restore has ended`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        val backup = repository.backups().single()
+
+        repository.startRestore(backup.uri)
+        val deleting = launch { repository.deleteAutomaticBackups { listOf(backup) } }
+        repository.awaitEnd()
+
+        assertTrue(repository.task.value is BackupTask.Restored)
+        deleting.join()
+        assertTrue(backups.files.isEmpty())
+    }
+
+    @Test
+    fun `a backup named by an interrupted restore is never deleted`() = runTest {
+        val device = device()
+        val repository = repository(device)
+        storage.folders["uri"] = backups
+        repository.chooseFolder("uri")
+        repository.backUp(isAutomatic = true)
+        device.now += 5_000
+        repository.backUp(isAutomatic = true)
+        val (second, first) = repository.backups()
+        val store = BackupStore(preferences)
+        store.addInterruptedRestore(InterruptedRestore(first.uri, "picked.zip"))
+        // The picker of files can give another URI for the same file.
+        store.addInterruptedRestore(InterruptedRestore("content://picked", second.fileName))
+
+        assertEquals(
+            emptySet<String>(),
+            repository.deleteAutomaticBackups { listOf(first, second) },
+        )
+
+        assertEquals(setOf(first.fileName, second.fileName), backups.files.keys)
     }
 
     @Test
@@ -434,7 +478,7 @@ class FolderBackupRepositoryTest {
     ) {
         val names = backups.files.keys.toSet()
         try {
-            repository.deleteAutomaticBackup(backup)
+            repository.deleteAutomaticBackups { listOf(backup) }
             fail()
         } catch (_: IOException) {}
         assertEquals(names, backups.files.keys)

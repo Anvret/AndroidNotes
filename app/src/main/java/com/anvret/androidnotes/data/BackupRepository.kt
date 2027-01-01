@@ -79,8 +79,17 @@ interface BackupRepository {
      */
     suspend fun isRestorable(backup: SavedBackup): Boolean
 
-    /** Deletes a backup that the app made by itself. Fails for one made by hand. */
-    suspend fun deleteAutomaticBackup(backup: SavedBackup)
+    /**
+     * While no backup or restore runs (it waits for them, and none starts meanwhile), gives
+     * [choose] the backups of the folder, as [backups] does, and deletes those it returns. Each one
+     * is read again first: a backup made by hand fails. One that an interrupted restore names, by
+     * its URI or its name, is never deleted.
+     *
+     * @return the names of those deleted
+     */
+    suspend fun deleteAutomaticBackups(
+        choose: suspend (List<SavedBackup>) -> List<SavedBackup>,
+    ): Set<String>
 }
 
 data class BackupStatus(

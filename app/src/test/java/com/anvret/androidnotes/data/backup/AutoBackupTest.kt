@@ -225,7 +225,9 @@ class AutoBackupTest {
         app.runDays(3)
         val failing =
             object : BackupRepository by app.repository {
-                override suspend fun backups() = throw BackupException(BackupError.FOLDER_MISSING)
+                override suspend fun deleteAutomaticBackups(
+                    choose: suspend (List<SavedBackup>) -> List<SavedBackup>,
+                ) = throw BackupException(BackupError.FOLDER_MISSING)
             }
         val auto = AutoBackup(failing, settings, { app.device.now }, { ZoneOffset.UTC })
         app.change("new")

@@ -88,14 +88,14 @@ internal class AutoBackup(
     private suspend fun deleteOldBackups(newFileName: String) {
         try {
             val own = settings.state.first().ownBackups
-            val found = backups.backups()
-            val old =
-                automaticBackupsToDelete(found, own, newFileName, now(), backups::isRestorable)
-            for (backup in old) backups.deleteAutomaticBackup(backup)
+            var found = emptySet<String>()
+            // Under the lock of the backups and restores: a restore never loses its file.
+            val deleted = backups.deleteAutomaticBackups { list ->
+                found = list.mapTo(HashSet()) { it.fileName }
+                automaticBackupsToDelete(list, own, newFileName, now(), backups::isRestorable)
+            }
             // Those that are gone, whoever deleted them, are forgotten.
-            settings.keepOwnBackups(
-                found.map { it.fileName }.toSet() - old.map { it.fileName }.toSet(),
-            )
+            settings.keepOwnBackups(found - deleted)
         } catch (_: IOException) {
             // The new backup is there all the same.
         }
