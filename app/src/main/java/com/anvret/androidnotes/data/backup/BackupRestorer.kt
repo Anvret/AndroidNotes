@@ -201,9 +201,14 @@ internal class BackupRestorer(
             if (result.notebook == NotebookOutcome.BEING_PURGED) {
                 return note(BackupNoteKind.BEING_DELETED, 1)
             }
+            // Unreadable, or with a cut journal whose readable part only is restored.
             note(
                 BackupNoteKind.DAMAGED_IN_BACKUP,
-                countPages { it is PageOutcome.NotReadable && !it.isHere },
+                saved.pages.count { (page) ->
+                    val outcome = result.pages[page.inNotebook(id).id]
+                    (outcome is PageOutcome.NotReadable && !outcome.isHere) ||
+                        damagedPageEntry(page.id, PageFileKind.JOURNAL) in manifest.entries
+                },
             )
             note(
                 BackupNoteKind.NOT_READABLE_HERE,

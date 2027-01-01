@@ -241,7 +241,7 @@ class BackupRoundTripTest {
 
         val to = device("to")
         assertEquals(
-            listOf(BackupNote(BackupNoteKind.DAMAGED_IN_BACKUP, "Maths")),
+            listOf(BackupNote(BackupNoteKind.DAMAGED_IN_BACKUP, "Maths", 2)),
             to.restore(backup).notes,
         )
         assertArrayEquals(damaged, to.pageFile(PAGE).readBytes())

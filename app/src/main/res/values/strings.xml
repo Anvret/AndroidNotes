@@ -239,8 +239,8 @@
         <item quantity="other">Il manque %d fichiers d\'images ou de PDF. L\'écriture, elle, est bien là.</item>
     </plurals>
     <plurals name="backup_note_damaged_in_backup">
-        <item quantity="one">%d page était déjà endommagée lors de la sauvegarde.</item>
-        <item quantity="other">%d pages étaient déjà endommagées lors de la sauvegarde.</item>
+        <item quantity="one">%d page était déjà endommagée lors de la sauvegarde : une partie de son encre manque.</item>
+        <item quantity="other">%d pages étaient déjà endommagées lors de la sauvegarde : une partie de leur encre manque.</item>
     </plurals>
     <plurals name="backup_note_not_readable_here">
         <item quantity="one">%d page de cet appareil n\'est pas lisible et n\'a pas pu être complétée. Elle n\'a pas été modifiée.</item>
