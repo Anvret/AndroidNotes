@@ -186,6 +186,8 @@ class InkCanvasView(
         longPress.cancel()
         removeCallbacks(longPressTimeout)
         resetNewPageSwipe()
+        // Its end would never come.
+        session.ink.touches.end()
         for (background in backgrounds) background.release()
         dryLayer.release()
         super.onDetachedFromWindow()
@@ -280,6 +282,17 @@ class InkCanvasView(
     }
 
     // Input
+
+    /** Around all that handles the touch, so that a finished stroke is saved before the end. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) session.ink.touches.start()
+        val isHandled = super.dispatchTouchEvent(event)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            session.ink.touches.end()
+        }
+        return isHandled
+    }
 
     @SuppressLint("ClickableViewAccessibility") // Scroll and zoom only, nothing to click.
     override fun onTouchEvent(event: MotionEvent): Boolean {

@@ -384,6 +384,61 @@ class RoomNotebookRepositoryTest {
         assertTrue(write.exceptionOrNull() is IOException)
     }
 
+    @Test
+    fun aMergedRowReplacesOnlyTheOneItWasMadeFrom() = runTest {
+        val row = create("Maths").toEntity()
+        val merged =
+            row.copy(
+                title = "Physics",
+                defaultFormat = PageFormat.A5,
+                defaultOrientation = PageOrientation.LANDSCAPE,
+                defaultBackground = PageBackground.DOTTED,
+                createdAt = 5,
+                updatedAt = 900,
+                deletedAt = 800,
+                deviceId = UUID.randomUUID(),
+            )
+
+        assertEquals(0, replace(merged, seenUpdatedAt = row.updatedAt - 1))
+        assertEquals(row, dao.notebook(row.id))
+        assertEquals(1, replace(merged, seenUpdatedAt = row.updatedAt))
+        assertEquals(merged, dao.notebook(row.id))
+        val added = merged.copy(id = UUID.randomUUID(), deletedAt = null)
+        dao.insertNotebook(added)
+        assertEquals(added, dao.notebook(added.id))
+    }
+
+    @Test
+    fun aPurgeFromElsewhereStartsWhetherTheNotebookIsInTheTrashOrNot() = runTest {
+        val live = create("Maths")
+        val trashed = create("Physics")
+        val other = create("Other")
+        repository.deleteNotebook(trashed.id)
+
+        trashDao.startPurgeOf(live.id, now = 5_000)
+        trashDao.startPurgeOf(trashed.id, now = 5_000)
+        val started = dao.notebook(live.id)
+        trashDao.startPurgeOf(live.id, now = 9_000)
+
+        assertEquals(setOf(live.id, trashed.id), trashDao.notebooksToPurge().toSet())
+        assertEquals(started, dao.notebook(live.id))
+        assertEquals(listOf(other), notebooks())
+    }
+
+    private suspend fun replace(row: NotebookEntity, seenUpdatedAt: Long): Int =
+        dao.replaceNotebook(
+            row.id,
+            seenUpdatedAt,
+            row.title,
+            row.defaultFormat,
+            row.defaultOrientation,
+            row.defaultBackground,
+            row.createdAt,
+            row.updatedAt,
+            row.deletedAt,
+            row.deviceId,
+        )
+
     private fun runTest(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }
 
     private suspend fun notebooks(): List<Notebook> = repository.notebooks.first()

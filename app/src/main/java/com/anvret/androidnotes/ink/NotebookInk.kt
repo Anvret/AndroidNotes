@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.DeletionChange
 import com.anvret.androidnotes.data.Edit
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.InkEdits
+import com.anvret.androidnotes.data.OpenInk
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
@@ -55,7 +56,13 @@ class NotebookInk(
     private val now: () -> Long = System::currentTimeMillis,
     /** Where the strokes of a page are measured when it is loaded. */
     private val computing: CoroutineDispatcher = Dispatchers.Default,
-) {
+) : OpenInk {
+    /** Told by the view. A merge waits for the end of a touch. */
+    val touches = ScreenTouches()
+
+    /** For the [EditorSession], which has the list of the pages. */
+    internal val mergedPages = MergedPages()
+
     private class LoadedPage(var page: Page) {
         /** Null while the page is being read. */
         var ink: PageInk? = null
@@ -63,6 +70,9 @@ class NotebookInk(
 
         /** Saved while the page is being read: what is read may or may not contain them. */
         val missedEdits = ArrayList<StrokeEdit>()
+
+        /** The same for what a merge gave. */
+        val missedMerges = ArrayList<PageStrokes>()
     }
 
     /**
@@ -130,7 +140,18 @@ class NotebookInk(
         loadedPages[page.id] = loaded
         loaded.loading = scope.launch {
             val content = read(page)
-            val ink = withContext(computing) { PageInk(content) }
+            var ink = withContext(computing) { PageInk(content) }
+            // Others can come while these ones are computed.
+            while (loaded.missedMerges.isNotEmpty()) {
+                val copies = loaded.missedMerges.toList()
+                loaded.missedMerges.clear()
+                val older = ink
+                ink =
+                    withContext(computing) {
+                        copies.fold(older) { result, copy -> result.mergedWith(copy.strokes) }
+                    }
+            }
+            // From here on nothing suspends until the page has its ink.
             val unsaved = if (ink.readOnly == null) erasing?.unsavedEdit(page.id) else null
             loaded.ink =
                 (loaded.missedEdits + listOfNotNull(unsaved)).fold(ink) { result, edit ->
@@ -185,6 +206,8 @@ class NotebookInk(
     fun close() {
         // The view may go away later: its end of the gesture would come after the compaction.
         erasing?.finish()
+        touches.onEnd = null
+        touches.end()
         lastDrafts = drafts
         drafts = emptyList()
         keepLoaded(emptyList())
@@ -548,6 +571,40 @@ class NotebookInk(
         edits.forEachIndexed { index, edit ->
             val change = edit.toStrokeEdit(contents[index].strokes, time)
             if (!change.isEmpty) save(edit.page, change)
+        }
+    }
+
+    // Merge of another copy of the notebook. It is not in the history.
+
+    override suspend fun awaitSettled(pageId: UUID) {
+        do {
+            // The end of the read gives the strokes finished meanwhile to be saved.
+            awaitLoaded(pageId)
+            touches.awaitEnd()
+            // The touch may have scrolled away and back: the page is then read again.
+        } while (loadedPages[pageId]?.loading?.isActive == true)
+    }
+
+    override fun expectPage(page: Page) = mergedPages.expect(page)
+
+    override suspend fun showMerged(pageId: UUID, content: PageStrokes) {
+        while (true) {
+            val loaded = loadedPages[pageId] ?: return
+            val ink = loaded.ink
+            if (ink == null) {
+                // What is being read may be older.
+                loaded.missedMerges += content
+                return
+            }
+            val merged = withContext(computing) { ink.mergedWith(content.strokes) }
+            touches.awaitEnd()
+            // Unless a stroke was written meanwhile: then start again from it.
+            if (loadedPages[pageId] !== loaded || loaded.ink !== ink) continue
+            if (merged !== ink) {
+                loaded.ink = merged
+                notifyChanged()
+            }
+            return
         }
     }
 

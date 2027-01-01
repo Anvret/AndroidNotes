@@ -9,6 +9,7 @@ import com.anvret.androidnotes.data.DataStoreSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
+import com.anvret.androidnotes.data.NotebookMerger
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
 import com.anvret.androidnotes.data.OpenNotebooks
@@ -21,6 +22,7 @@ import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.assets.FileAssetRepository
+import com.anvret.androidnotes.data.merge.RoomNotebookMerger
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.thumbnails.FileThumbnailRepository
@@ -70,9 +72,11 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             database.assetDao(),
         )
 
-    /** One instance for the whole app: it runs the page actions one at a time. */
-    val notebookRepository: NotebookRepository =
+    private val roomNotebookRepository =
         RoomNotebookRepository(database.notebookDao(), deviceIdStore, strokeRepository)
+
+    /** One instance for the whole app: it runs the page actions one at a time. */
+    val notebookRepository: NotebookRepository = roomNotebookRepository
 
     /** One instance for the whole app: it draws one thumbnail at a time. */
     val thumbnailRepository: ThumbnailRepository =
@@ -112,4 +116,15 @@ class AppContainer(context: Context, scope: CoroutineScope) {
         }
 
     val openNotebooks = OpenNotebooks(notebookRepository, scope)
+
+    /** One instance for the whole app: it runs one merge at a time. */
+    val notebookMerger: NotebookMerger =
+        RoomNotebookMerger(
+            database.notebookDao(),
+            roomNotebookRepository,
+            strokeRepository,
+            assetRepository,
+            trashPurge,
+            openNotebooks,
+        )
 }

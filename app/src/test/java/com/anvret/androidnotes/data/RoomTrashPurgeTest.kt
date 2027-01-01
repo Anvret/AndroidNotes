@@ -64,6 +64,15 @@ class RoomTrashPurgeTest {
     }
 
     @Test
+    fun `a notebook purged elsewhere goes, in the trash or not, and nothing else`() = runTest {
+        purge().purgeNotebook(kept)
+        purge().purgeNotebook(recent)
+        purge().purgeNotebook(UUID(0, 99))
+
+        assertOnlyLeft(expired, otherExpired)
+    }
+
+    @Test
     fun `an interrupted emptying is finished at the next start, even for a recent notebook`() =
         runTest {
             // A failure at any step: each file, then the folder, of each notebook.
@@ -192,6 +201,10 @@ class RoomTrashPurgeTest {
             deletedAt.replaceAll { _, date ->
                 if (date != null && date > 0 && date < deletedBefore) 0L else date
             }
+        }
+
+        override suspend fun startPurgeOf(id: UUID, now: Long) {
+            if (id in deletedAt) deletedAt[id] = 0L
         }
 
         override suspend fun notebooksToPurge() = deletedAt.filterValues { it == 0L }.keys.toList()

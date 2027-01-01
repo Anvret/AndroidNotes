@@ -70,9 +70,13 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
         images: List<PageImage>,
     ): Unit = notFaked()
 
+    override suspend fun merge(page: Page, copy: PageStrokes): PageStrokes = notFaked()
+
     override fun inkVersions(page: Page): Flow<String> = notFaked()
 
     override suspend fun deleteNotebook(notebookId: UUID): Unit = notFaked()
+
+    override fun allowNotebook(notebookId: UUID): Unit = notFaked()
 
     private fun notFaked(): Nothing = error("Not faked yet")
 }

@@ -105,6 +105,19 @@ internal class FileAssetRepository(
             }
         }
 
+    override suspend fun addAllToPage(pageId: UUID, hashes: Set<AssetHash>): Set<AssetHash> =
+        if (hashes.isEmpty()) emptySet()
+        else
+            withContext(dispatcher) {
+                // Held for both: a file found here is not one that the purge is about to delete.
+                mutex.withLock {
+                    withIOExceptions {
+                        for (hash in hashes) dao.insert(PageAssetEntity(pageId, hash.value))
+                    }
+                    hashes.filterTo(LinkedHashSet()) { !file(it).isFile }
+                }
+            }
+
     override suspend fun find(hash: AssetHash): File? =
         withContext(dispatcher) { file(hash).takeIf { it.isFile } }
 
