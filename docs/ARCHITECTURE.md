@@ -478,7 +478,9 @@ last, only if it did not change meanwhile.
   rules, also for merges that came while the page was being read: a merged image shows at once,
   and a finger never changes its old state. An image change is not another picture `version`: only
   the image layer draws it. A selected image that the merge changes follows it, one it deletes is
-  dropped, and a crop in progress is given up, like after an undo. It is not in the undo history, whose edits only hold IDs: they
+  dropped, and a crop in progress is given up, like after an undo. A selection (finger or
+  lasso) is dropped when a merge gives its page another paper, and the image menu closes when the
+  images of its page change. It is not in the undo history, whose edits only hold IDs: they
   work on the merged strokes. An undo of an image writes its old state with a new `updatedAt`, so
   it wins over what a merge brought before it. Deletions and purges of what is on screen wait for the first merge after it is closed.
 - **A deletion** runs in `OpenNotebooks.runIfClosed`: only if the notebook was neither opened nor
