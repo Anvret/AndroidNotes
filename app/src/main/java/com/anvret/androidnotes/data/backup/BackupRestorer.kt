@@ -142,7 +142,14 @@ internal class BackupRestorer(
             NotebookCopy(
                 saved.notebook.copy(id = id),
                 saved.pages.map { copyOf(it, id) },
-                trashedAt = restoredAt,
+                // After all its ink and its deletion, even with the clock of this device behind:
+                // else the next merge would see newer ink and take it out of the trash.
+                trashedAt =
+                    maxOf(
+                        restoredAt,
+                        manifest.header.createdAt,
+                        saved.notebook.deletedAt ?: Long.MIN_VALUE,
+                    ),
                 repairsPages = true,
             )
 

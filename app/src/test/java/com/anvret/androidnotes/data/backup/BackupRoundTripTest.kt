@@ -66,7 +66,10 @@ class BackupRoundTripTest {
             assertEquals("case $case", 6, report.notebookCount)
             assertNull(report.incomplete)
             assertEquals(emptyList<BackupNote>(), report.notes)
-            val expected = notebooks.map { it.inTrashSince(5_000_000) }
+            // Or at its deletion in the backup, if it is later.
+            val expected = notebooks.map {
+                it.inTrashSince(maxOf(5_000_000, it.notebook.deletedAt ?: 0))
+            }
             assertEquals(expected.associateBy { it.notebook.id }, to.content())
             for (hash in assetsOf(notebooks)) assertTrue(to.assetFile(hash).isFile)
             assertEquals(assetRowsOf(notebooks), to.dao.assets)
@@ -93,6 +96,27 @@ class BackupRoundTripTest {
 
         assertEquals(listOf(stroke(0)), to.inkOf(PAGE))
         assertEquals(to.now, to.dao.notebooks.getValue(NOTEBOOK.id).deletedAt)
+    }
+
+    @Test
+    fun `a notebook put in the trash by a backup of a clock ahead stays there`() = runTest {
+        val from = device("from")
+        from.now = 9_000_000
+        val late = stroke(0).copy(createdAt = 8_000_000, updatedAt = 8_000_000)
+        val deleted = NOTEBOOK.copy(updatedAt = 8_500_000, deletedAt = 8_500_000)
+        from.put(notebook(deleted, late))
+        val backup = from.backUp()
+        val to = device("to")
+        to.now = 2_000_000
+        to.put(notebook(NOTEBOOK, stroke(0)))
+
+        repeat(2) {
+            to.restore(backup)
+
+            val row = to.dao.notebooks.getValue(NOTEBOOK.id)
+            assertEquals("restore $it", 9_000_000L, row.deletedAt)
+            assertEquals(listOf(late), to.inkOf(PAGE))
+        }
     }
 
     @Test
