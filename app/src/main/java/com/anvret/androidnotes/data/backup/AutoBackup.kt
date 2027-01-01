@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.first
 /** How many automatic backups of this device stay in the folder (docs/v2.md). */
 internal const val KEPT_AUTOMATIC_BACKUPS = 3
 
+/** The results of a run that made a backup. */
+private val MADE = setOf(AutoBackupResult.DONE, AutoBackupResult.INCOMPLETE)
+
 /** What a run of [AutoBackup] did. */
 internal enum class AutoBackupOutcome {
     /** Turned off in the settings. */
@@ -60,10 +63,15 @@ internal class AutoBackup(
                 if (!backups.hasChangedSinceLastBackup(evenIfIncomplete = true)) {
                     return AutoBackupOutcome.UNCHANGED
                 }
+                // Stays if the run is stopped or the app killed: the settings tell it did not end.
+                settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.STARTED))
                 backups.backUp(isAutomatic = true)
             } catch (e: IOException) {
                 val error = e.toBackupError()
-                if (error == BackupError.NOTHING_TO_SAVE) return AutoBackupOutcome.NOTHING_TO_SAVE
+                if (error == BackupError.NOTHING_TO_SAVE) {
+                    settings.saveLastRun(state.lastRun)
+                    return AutoBackupOutcome.NOTHING_TO_SAVE
+                }
                 settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.FAILED, error))
                 return AutoBackupOutcome.FAILED
             }
@@ -80,7 +88,7 @@ internal class AutoBackup(
 
     /** On the same day of the calendar, in the time zone of now. */
     private fun AutoBackupState.hasMadeOneOn(time: Long): Boolean {
-        val last = lastRun?.takeIf { it.result != AutoBackupResult.FAILED } ?: return false
+        val last = lastRun?.takeIf { it.result in MADE } ?: return false
         return dateOf(last.at) == dateOf(time)
     }
 

@@ -16,7 +16,8 @@ interface AutoBackupRepository {
     /** The app has offered to choose a folder: it never does it again. */
     suspend fun setFolderOffered()
 
-    suspend fun saveLastRun(run: AutoBackupRun)
+    /** @param run null to forget the last one */
+    suspend fun saveLastRun(run: AutoBackupRun?)
 
     /** The app has just made this automatic backup: see [AutoBackupState.ownBackups]. */
     suspend fun addOwnBackup(fileName: String, isComplete: Boolean)
@@ -29,7 +30,7 @@ data class AutoBackupState(
     /** On by default: without a folder it does nothing anyway. */
     val isEnabled: Boolean = true,
     val wasFolderOffered: Boolean = false,
-    /** The last run that made a backup or failed. Null if there was none. */
+    /** The last run that made a backup, tried to, or is making one. Null if there was none. */
     val lastRun: AutoBackupRun? = null,
     /**
      * The automatic backups that this install made, by file name, and whether each one is complete.
@@ -55,4 +56,7 @@ enum class AutoBackupResult {
 
     /** No backup was made. */
     FAILED,
+
+    /** It started to make one, and never ended: stopped by Android, or the app was killed. */
+    STARTED,
 }

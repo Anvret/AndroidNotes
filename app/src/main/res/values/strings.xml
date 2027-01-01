@@ -188,6 +188,7 @@
     <string name="auto_backup_never">Aucune sauvegarde automatique pour le moment.</string>
     <string name="auto_backup_last_done">Dernière sauvegarde automatique : %1$s, réussie.</string>
     <string name="auto_backup_last_incomplete">Dernière sauvegarde automatique : %1$s, incomplète. Une partie de l\'encre n\'a pas pu être lue : les sauvegardes précédentes sont gardées.</string>
+    <string name="auto_backup_last_started">Dernière sauvegarde automatique : commencée %1$s, pas terminée. Android l\'a peut-être arrêtée : elle sera refaite.</string>
     <string name="auto_backup_last_failed">Dernière sauvegarde automatique : %1$s, échouée.</string>
     <string name="auto_backup_offer_title">Sauvegarder vos carnets chaque jour ?</string>
     <string name="auto_backup_offer_message">Choisissez un dossier : l\'application y fera une sauvegarde de tous vos carnets chaque jour où quelque chose a changé. Sans dossier, aucune sauvegarde automatique n\'est faite. Vous pourrez le choisir plus tard dans les paramètres.</string>

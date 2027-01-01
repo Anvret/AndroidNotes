@@ -33,8 +33,14 @@ class DataStoreAutoBackupRepository(private val preferences: DataStore<Preferenc
         preferences.edit { it[FOLDER_OFFERED] = true }
     }
 
-    override suspend fun saveLastRun(run: AutoBackupRun) {
+    override suspend fun saveLastRun(run: AutoBackupRun?) {
         preferences.edit {
+            if (run == null) {
+                it -= LAST_AT
+                it -= LAST_RESULT
+                it -= LAST_ERROR
+                return@edit
+            }
             it[LAST_AT] = run.at
             it[LAST_RESULT] = run.result.name
             if (run.error == null) it -= LAST_ERROR else it[LAST_ERROR] = run.error.name

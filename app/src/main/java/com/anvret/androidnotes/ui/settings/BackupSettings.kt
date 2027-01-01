@@ -198,6 +198,7 @@ private fun LastAutoBackup(run: AutoBackupRun) {
             ErrorText(stringResource(R.string.auto_backup_last_failed, at))
             run.error?.let { ErrorText(stringResource(it.message(BackupTask.Kind.BACKUP))) }
         }
+        AutoBackupResult.STARTED -> ErrorText(stringResource(R.string.auto_backup_last_started, at))
     }
 }
 

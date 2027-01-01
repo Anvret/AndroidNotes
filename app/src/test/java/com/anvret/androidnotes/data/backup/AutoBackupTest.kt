@@ -17,6 +17,7 @@ import java.io.File
 import java.io.IOException
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -109,6 +110,26 @@ class AutoBackupTest {
 
         backups.isGone = false
         app.device.now = FIRST_DAY + 2 * HOUR
+        assertEquals(AutoBackupOutcome.DONE, app.auto.run())
+    }
+
+    @Test
+    fun `a run that is stopped is shown as not ended, and does not count for the day`() = runTest {
+        val app = app()
+        app.chooseFolder()
+        app.device.now = FIRST_DAY + HOUR
+        lateinit var run: Job
+        // Android stops the work during the backup.
+        backups.onChange = { run.cancel() }
+        run = launch { app.auto.run() }
+        run.join()
+
+        assertEquals(
+            AutoBackupRun(FIRST_DAY + HOUR, AutoBackupResult.STARTED),
+            settings.saved.value.lastRun,
+        )
+        assertTrue(backups.files.isEmpty())
+        backups.onChange = {}
         assertEquals(AutoBackupOutcome.DONE, app.auto.run())
     }
 

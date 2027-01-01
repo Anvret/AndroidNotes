@@ -45,6 +45,18 @@ class DataStoreAutoBackupRepositoryTest {
     }
 
     @Test
+    fun `a run that did not end is read back, and the last run can be forgotten`() = runTest {
+        repository.saveLastRun(AutoBackupRun(5, AutoBackupResult.STARTED))
+        assertEquals(
+            AutoBackupRun(5, AutoBackupResult.STARTED),
+            DataStoreAutoBackupRepository(preferences).state.first().lastRun,
+        )
+
+        repository.saveLastRun(null)
+        assertEquals(AutoBackupState(), repository.state.first())
+    }
+
+    @Test
     fun `a run without error forgets the error of the one before`() = runTest {
         repository.saveLastRun(AutoBackupRun(5, AutoBackupResult.FAILED, BackupError.FULL))
         repository.saveLastRun(AutoBackupRun(9, AutoBackupResult.DONE))
