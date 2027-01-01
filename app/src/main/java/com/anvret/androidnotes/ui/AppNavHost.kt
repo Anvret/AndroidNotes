@@ -130,6 +130,8 @@ fun AppNavHost(container: AppContainer) {
                             container.toolbarRepository,
                             container.toolSettingsRepository,
                             container.strokeRepository,
+                            container.assetRepository,
+                            container.imageImporter,
                             container.openNotebooks,
                             container.notebookExporter,
                             container.deviceIdStore::get,

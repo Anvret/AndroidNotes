@@ -1,9 +1,12 @@
 package com.anvret.androidnotes.export
 
+import com.anvret.androidnotes.data.FakeAssetRepository
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
+import com.anvret.androidnotes.data.ImageFile
 import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.export.ExportException.Reason
 import com.anvret.androidnotes.ink.testPages
@@ -14,6 +17,7 @@ import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PdfStrokeStyle
 import com.anvret.androidnotes.model.Stroke
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.UUID
@@ -35,6 +39,7 @@ class PdfNotebookExporterTest {
     private val folder = FakeExportFolder()
     private val notebooks = FakeNotebookRepository()
     private val strokes = FakeStrokeRepository(notebooks.inkedPages)
+    private val assets = FakeAssetRepository()
     private val settings = FakeSettingsRepository()
     private val documents = mutableListOf<FakeDocument>()
     private val exporter =
@@ -42,11 +47,12 @@ class PdfNotebookExporterTest {
             folder,
             notebooks,
             strokes,
+            assets,
             settings,
             ExportNames("Sans titre") { title, number -> "$title - page $number" },
             Dispatchers.Unconfined,
-        ) {
-            FakeDocument(it).also { document -> documents += document }
+        ) { style, pageCount ->
+            FakeDocument(style, pageCount).also { document -> documents += document }
         }
     private lateinit var notebookId: UUID
     private lateinit var pages: List<Page>
@@ -101,11 +107,31 @@ class PdfNotebookExporterTest {
     }
 
     @Test
+    fun `the images are given with their files, even a missing one`() = runBlocking {
+        val deleted = image(3).copy(deletedAt = 5_000)
+        strokes.images[pages[1].id] = listOf(image(1), image(2), deleted)
+        assets.files[image(1).assetHash] = File("one")
+
+        strokes.images[pages[2].id] = listOf(image(4))
+
+        val done = exporter.export(notebookId).toList().last() as ExportStep.Done
+        assertEquals("told to the user", 2, done.missingImages)
+
+        val document = documents.single()
+        assertEquals(3, document.expectedPages)
+        assertEquals(
+            listOf(image(1) to File("one"), image(2) to null, image(4) to null),
+            document.images.map { it.image to it.file },
+        )
+    }
+
+    @Test
     fun `a single page is exported alone, under its number`() = runBlocking {
         val uri = export(pages[1].id)
 
         assertEquals(listOf(pages[1]), documents.single().pages.map { it.first })
         assertEquals("Maths - page 2.pdf", folder.names[uri])
+        assertEquals(1, documents.single().expectedPages)
     }
 
     @Test
@@ -247,12 +273,16 @@ class PdfNotebookExporterTest {
     }
 
     /** Like Android's: it writes in several times, and catches the exceptions of the stream. */
-    private class FakeDocument(val strokeStyle: PdfStrokeStyle) : ExportDocument {
+    private class FakeDocument(val strokeStyle: PdfStrokeStyle, val expectedPages: Int) :
+        ExportDocument {
+        val images = mutableListOf<ImageFile>()
         val pages = mutableListOf<Pair<Page, List<Stroke>>>()
         var isClosed = false
 
-        override fun addPage(page: Page, strokes: List<Stroke>) {
+        override fun addPage(page: Page, images: List<ImageFile>, strokes: List<Stroke>): Int {
+            this.images += images
             pages += page to strokes
+            return images.count { it.file == null }
         }
 
         override fun writeTo(output: OutputStream) {

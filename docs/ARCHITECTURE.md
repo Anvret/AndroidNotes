@@ -23,9 +23,12 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Brush | A tool's settings: color, size, family. | Style |
 | Asset | An imported file (PDF, image), stored under its SHA-256 hash. | Attachment |
 | Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
-| Selection | The strokes chosen with the lasso, all on one page. | Group |
-| Handle | What the stylus grabs on the frame of the selection: 4 corners to resize it, one to turn it. | Grip, Anchor |
-| Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
+| Selection | The strokes and images chosen with the lasso, all on one page. | Group |
+| Selected image | The one image chosen with a finger. Never together with a selection. | Active image |
+| Crop | The rectangle of an image that shows. The whole image is kept. | Cut, Trim |
+| Locked image | An image that ignores the fingers, until it is unlocked from the page menu. | Pinned, Frozen |
+| Handle | What the stylus grabs on the frame of the selection, or a finger on that of the selected image: 4 corners to resize it, one to turn it. | Grip, Anchor |
+| Copied strokes | What "Copier" kept (strokes and images), in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
 | Scribble | A zigzag of the pen, tight or not, that erases the ink it touches, and itself. | Scratch, Gesture |
@@ -130,16 +133,24 @@ files/assets/<sha256>               an imported file, never changed
 files/assets/<uuid>.tmp             an import that is running, or was interrupted
 cache/thumbnails/<pageId>.webp      rebuilt when missing, damaged or outdated
 cache/thumbnails/<pageId>-dark.webp the same page in dark mode
+cache/import/<uuid>                 a copy of an image being imported, deleted at the end or by the next import
 ```
 
 - **Thumbnails** (`ThumbnailRepository`): one per page and theme, drawn when it is shown, off the main thread
   and one at a time. After the image, the file holds what it was drawn from (background, size, source,
   `StrokeRepository.inkVersions`) and a checksum: if they do not match the page, it is drawn again.
+  One that misses an image, or that could not decode it, is shown but not kept.
 - **Assets** (`AssetRepository`): always in this order: the file, written and synced under a temporary
   name then renamed; the `page_asset` row; the page or the image that shows it. `import`, or
   `importAll` for several files, keeps the assets from the purge until its block, which saves the
   rows, returns: save them inside, never after. A row only goes away with its page row, so undo and
   the trash always find their assets.
+- **Import of an image** (`ImageImporter`, for every way to add one): the picked file is copied first,
+  because the source can be another app or the cloud. Then `ImageCodec` checks it entirely, turns it
+  upright (EXIF), writes it again if it is progressive or interlaced, and reduces it to 4,000 px, in bands of rows, so that a large image is never whole in
+  memory. The result is the asset; an upright image that is small enough keeps its bytes. JPEG stays
+  JPEG and PNG stays PNG. What is wrong with the image is an `ImageImportException` with its reason;
+  any other `IOException` is the storage. A cancellation never waits for the source.
 - **Purge of the assets** (`AssetRepository.deleteUnused`): at the end of every trash purge, so at
   each app start too. It deletes the assets that no row names, and what interrupted imports left. The
   check and the deletion hold the lock that an import takes to name its file. It deletes no asset if
@@ -195,6 +206,17 @@ hand-over    → the stroke is not wet any more → dry stroke
   which draws on any canvas. The preview draws the pen as plain lines, which is much quicker.
 - **Threads**: the ink of a page is an immutable `PageInk`; an edit makes another one. The workers
   only read the one they were given, the main thread decides whether their result is still wanted.
+- **Image layer** (`ImageLayer`): the images are drawn between the background and the tiles of the ink,
+  by the GPU, never in the tiles. A stroke therefore draws no image again, and an image that moves
+  draws no ink again. `ImagePictures` (plain Kotlin) keeps the decoded pixels: for each image a small
+  picture of 512 px at most, and tiles of what is on screen at the resolution of the zoom, decoded by
+  their own two threads with `BitmapRegionDecoder`. The tiles on screen take 64 MB at most (the largest
+  images are shown less sharp beyond that), 80 MB with those loaded ahead or kept, and the small
+  pictures 48 MB. Where a tile is not ready, the tiles of the last zoom or the small picture show. A missing asset shows a gray frame with a
+  cross. What could not be read is tried again when other pages are loaded, when the app comes back on
+  screen and when an image is imported, never because of the failure itself.
+- **Images on any canvas**: `ImageRenderer` places, turns and cuts them, for the screen, the
+  thumbnails and the PDF. They keep their real colors in dark mode.
 - **Thumbnails** are drawn by `PageRenderer` on a bitmap, strokes included, with plain Android paths:
   at this size they look like those of ink.
 - **Viewport**: the only conversion between view pixels and page units. 100% zoom is the real paper
@@ -203,14 +225,37 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Fingers** scroll and zoom, the stylus never does. The main thread moves the viewport without
   allocating; only a change of current page reaches `uiState`.
 - **Long press**: one finger held in place on a page opens the page menu (`LongPressGesture`). Until
-  the next touch, the fingers then do nothing else. Any other pointer cancels it.
+  the next touch, the fingers then do nothing else. Any other pointer cancels it. On an image that is
+  not locked, it opens the menu of the image instead.
+- **Fingers on images** (`ImageTouch`, `ImageFrame`, plain Kotlin): a tap selects the topmost image, a
+  tap beside it or a second one on it drops it. A drag that starts on the **selected** image or its
+  handles moves, resizes or turns it, and the pages wait; on any other image it scrolls. A second
+  finger that lands before the image moved gives the touch to the pages, to zoom. The stylus always
+  writes: when it lands, the drag is given up and the image is no longer selected.
+- **Selected image** (`EditorSession.images`, an `ImageSelection`): nothing is saved before the finger
+  is lifted, then the change is one edit; an interrupted drag gives the image its place back. The math
+  is in `ImageGeometry.kt`: the proportions never change, and the center of the visible part stays on
+  the page, so that an image can always be brought back. The handles stay on screen.
+- **Crop** (`ImageSelection.crop`, `CropFrame`): the selected image is shown whole, even beyond its
+  page, shaded where it is cut off, with a handle on each corner and side. The handles stay on screen: a
+  side that is off the screen comes to its handle when it is dragged, and a button brings back the whole
+  image. Fingers beside the handles scroll and zoom; there is
+  no tap nor long press. Nothing is saved before it is confirmed, then it is one edit, and what still
+  shows does not move (unless its middle is outside the page: it is brought back). The crop is given
+  up when the stylus lands, or when the image is changed by an undo, dropped or unloaded.
+- **Locked images**: `imageAt` skips them, so a tap, a drag, a pinch or a long press goes to what is
+  under them. The page menu unlocks the only one of the page, or starts `EditorSession.unlocking`
+  (`ImageUnlocking`): each is shown over the ink, a tap unlocks the topmost one there, and the other
+  gestures still move the pages. It ends when none is left, with a tap beside them, or when the stylus
+  lands. While images are cropped or unlocked, `uiState.imageMode` shows a bar that ends it, and an
+  import that ends places its image without selecting it.
 - **New page**: `NewPageSwipe` turns two finger swipes past the last page into a new page. The first
   leaves 40 dp of background open (`Viewport.overscrollPx`), the second creates the page when it is
   lifted. A fling, a pinch or a zoom never does.
 - **Double tap** of two fingers undoes, of three fingers redoes (`FingerDoubleTaps`). The fingers of
   a tap are down together, stay in place and lift within the system double tap time. The stylus, a
   scroll, a pinch or a finger on the toolbar cancels it.
-- **What floats over the canvas** (the toolbar, the bar of the selection) is told to `InkCanvasView`
+- **What floats over the canvas** (the toolbar, the bar of the selection, the panels with buttons) is told to `InkCanvasView`
   as a `CoveredArea`: a pointer that lands there is ignored, because Compose sends the whole
   multi-touch event to the view as soon as one pointer is on it.
 - **Fingers while ink is wet**: the wet layer does not follow the pages, so the fingers neither scroll
@@ -300,7 +345,11 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Lasso** (`StylusLasso` for the events and the drawing, `StrokeLasso` for the rest): the stylus
   draws a loop on one page (`LassoLoop`, at most 1024 points), closed by a straight line. At pen up
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
-  inside, as the option says. A tap selects nothing. Landing on a handle of the selection resizes or
+  inside, as the option says. With the option "also select images" (`lassoSelectsImages`, on by
+  default), it selects the images of the page the same way (`LassoLoop.findImages`): only what shows
+  counts (`VisibleImage`: crop, turn, cut at the page edge), a loop drawn entirely inside an image
+  does not select it (notes written on a photo are selected alone), and a locked image is never
+  selected. A tap selects nothing. Landing on a handle of the selection resizes or
   turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
 - **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
   `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
@@ -314,21 +363,27 @@ hand-over    → the stroke is not wet any more → dry stroke
   it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
   and the gesture is a tap: short and in place for the pen, in place for the eraser.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
-  deleted), with any of its strokes (undo, redo), when another tool is chosen in the toolbar and when
-  a gesture starts with another tool. A rotation of the
-  tablet keeps it. The strokes that an action makes become the selection. New actions on it go through
-  `InkSelection.replace`, which is `NotebookInk.replace`: one edit, one journal record.
+  deleted), with any of its strokes (undo, redo), when one of its images is changed by something
+  else (undo, lock), when another tool is chosen in the toolbar and when a gesture starts with another
+  tool. A rotation of the tablet keeps it. The strokes that an action makes become the selection,
+  with the images it changed. New actions on it go through `NotebookInk.changeTogether`: strokes and
+  images in one edit, one journal record, one undo step. Recolor changes only the strokes: its button
+  is hidden when only images are selected. The images are not tinted: `StylusLasso` draws a line
+  around each one, and `ImageLayer` draws them where the stylus holds them, at once, while the
+  strokes wait for their tiles.
 - **Moving, resizing or turning a selection** saves nothing before pen up, and nothing at all if it
   is interrupted (`ACTION_CANCEL`, rotation of the tablet, background) or ends as it started. The
   change in progress is a `Similarity` (place, size and direction, same proportions), always counted
   from the saved strokes. `Stroke.changedBy` applies it, rounded once to the micrometer.
   `PageLimits` keeps a point near the middle of each stroke on the page: a stroke can be cut by the
-  edge, never hidden entirely.
+  edge, never hidden entirely, and the middle of what shows of each image. Images get the same change
+  (`PageImage.changedBy`); one within 1e-5 rad of a quarter turn is straight.
 - **Resize**: around the opposite corner of the frame, from 2 mm for the longest side (or strokes
-  20 µm wide) to the size of the page. Past the opposite corner, the selection stays at its smallest
-  size. With the widths kept (`FixedWidths`), only the points are resized: the edges of the ink are
-  computed from both, so that the opposite corner stays and the frame fits the ink. A dot then has
-  nothing to resize.
+  20 µm wide) to the size of the page. With images, the first limit reached stops all of it: 5 mm
+  for the side of an image, the page for the whole selection. Past the opposite corner, the selection
+  stays at its smallest size. With the widths kept (`FixedWidths`), only the points are resized: the
+  edges of the ink are computed from both, so that the opposite corner stays and the frame fits the
+  ink; images are scaled like the points. A dot then has nothing to resize.
 - **Turn**: around the center the selection had when it was made, which follows its moves. The angle
   since then is kept (`SelectionTurn`), so the selection can come back exactly to its first
   direction, which is one of the 4 it snaps to. The frame turns with the strokes, then is straight
@@ -337,9 +392,13 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Handles** (`SelectionFrame`): they are kept on screen and beside the toolbar: a corner under it
   is grabbed on one of its sides. The one that turns also stays away from the center.
   They come before the inside of the frame, but leave the middle of a small one to move it.
-- **Copy and paste** (`CopiedStrokes`): in the memory of the `InkSelection`, so for this notebook
-  until it is closed. Each paste makes new strokes above those of the page (`NotebookInk.add`),
-  entirely on it, and smaller only if they are larger than it. It switches to the lasso.
+- **Copy and paste** (`CopiedStrokes`): strokes and images, in the memory of the `InkSelection`, so
+  for this notebook until it is closed. Each paste first registers the page as a user of the assets
+  of the images (ADR 0004); if that fails, nothing is pasted. Then one edit (`NotebookInk.add`) makes
+  new strokes above those of the page and new images (new IDs, same order) above its images,
+  entirely on it, and smaller only if they are larger than it, never below the smallest size of an
+  image (the copy then goes beyond the page, the middle of each image stays 2 mm inside it). It
+  switches to the lasso.
 - **Lifted strokes**: a move draws no tile again. As soon as there is a selection, and once the page
   itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
   strokes, which shares the tiles they do not touch, and those strokes alone, drawn moved, resized or turned.
@@ -394,6 +453,9 @@ order, the grouping and the repetition of the merges never change the result.
   - an image follows its `deviceId`, that of the device of its last change;
   - the `deviceId` of a stroke or a row is its creator, the same in both copies. So a state that is
     not deleted wins, then the first deletion, then the greatest values.
+- **An image** (`mergeImages`) keeps its newest state whole: place, size, turn, crop, lock, order and
+  deletion move together, never field by field. A move older than a deletion stays deleted; a crop
+  or a lock newer than it brings the image back.
 - **A stroke** only changes by its deletion. If its ink differs, one copy is damaged: the ink with the
   most points is kept, with the newest deletion.
 - **Ink newer than a deletion** (the `updatedAt` of any stroke or image of the page: drawn, erased,
@@ -422,8 +484,15 @@ last, only if it did not change meanwhile.
 - **On screen** (`OpenInk`, implemented by `NotebookInk`): the merge waits until the drafts of the
   page are saved and nothing touches the screen (`ScreenTouches`, one field written when the first
   pointer lands and the last one leaves). It shows the result at such a moment too, computed on a
-  worker. It is not in the undo history, whose edits only hold IDs: they work on the merged strokes.
-  Deletions and purges of what is on screen wait for the first merge after it is closed.
+  worker. `PageInk.mergedWith` takes the strokes and the images of the merged page file, by the same
+  rules, also for merges that came while the page was being read: a merged image shows at once,
+  and a finger never changes its old state. An image change is not another picture `version`: only
+  the image layer draws it. A selected image that the merge changes follows it, one it deletes is
+  dropped, and a crop in progress is given up, like after an undo. A selection (finger or
+  lasso) is dropped when a merge gives its page another paper, and the image menu closes when the
+  images of its page change. It is not in the undo history, whose edits only hold IDs: they
+  work on the merged strokes. An undo of an image writes its old state with a new `updatedAt`, so
+  it wins over what a merge brought before it. Deletions and purges of what is on screen wait for the first merge after it is closed.
 - **A deletion** runs in `OpenNotebooks.runIfClosed`: only if the notebook was neither opened nor
   closed since its ink was looked at. A screen opened meanwhile waits for the end before it reads.
 - **The page list**: the merge announces each row before it writes it (`OpenInk.expectPage`). As long
@@ -433,6 +502,9 @@ last, only if it did not change meanwhile.
 
 ## Undo and redo
 
+- An edit on an image (`ImageChange` in an `InkEdit`) = its state before and after. Undo writes the
+  old state with a new `updatedAt` (ADR 0005). Forward and backward go past one image, or past all
+  those that share its `orderKey`.
 - An edit on ink (`InkEdit`) = a page + the IDs of the strokes added + those deleted, or one of these
   for each page if it covers several (`InkEdits`: an eraser gesture). Undo and redo only flip
   `deletedAt`, and are saved in the journal like any edit.
@@ -453,7 +525,7 @@ last, only if it did not change meanwhile.
   for the page list that contains the change). If the undo removes the page, the next one takes its
   place on screen.
 - A page created then filled with ink is only soft-deleted by an undo: redo brings its ink back.
-- A lasso selection moves inside its page; copy / paste takes strokes to another page.
+- A lasso selection moves inside its page; copy / paste takes strokes and images to another page.
 - The strokes a lasso action creates take the `orderKey` of the strokes they replace.
 
 ## Modules and layers
@@ -472,10 +544,11 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
-  `replace` or `delete`, a paste with `add`, an undo or a redo with `apply`. It keeps the memory, the
-  files and the screen equal, and never saves on a read-only page. A merge writes the files itself, then
-  shows its result with `showMerged`.
+  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection
+  (strokes and images in one edit) with `changeTogether` or `delete`, a paste with `add`, which take
+  images too, an image with a finger with `addImage`, `changeImage` or `deleteImage`, an undo or a
+  redo with `apply`. It keeps the memory, the files and the screen equal, and never saves on a
+  read-only page. A merge writes the files itself, then shows its result with `showMerged`.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.
 - `InkCanvasView` works directly with the session. `uiState` only carries what Compose shows
@@ -498,6 +571,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - A button of the toolbar acts at the first tap; `DoubleTaps` finds the second one by its place on
   screen, because the bar may have changed size in between. The bar then keeps its left edge as far
   as it fits in the window.
+- An image is imported in the `viewModelScope`, one at a time, while the notebook can be used. Leaving
+  the notebook gives it up, unless it is being put on its page: `OpenNotebooks` then waits for it.
 - `OpenNotebooks` removes the empty pages at the end of a notebook (never its first page) when its
   `NotebookViewModel` is cleared, in a scope of the application. If the app is killed first, the
   pages stay until the notebook is left again. Opening a notebook waits for this removal.
@@ -534,7 +609,12 @@ export starts, chooses how a stroke becomes a path:
   (`StrokePathRenderer`). A stroke that stays in place is a filled disc, so that it does not depend
   on how PDF code and viewers treat a line without length.
 
-In both, the highlighter has the opacity of each stroke and is under pen ink.
+In both, the highlighter has the opacity of each stroke and is under pen ink, and the images are under all the ink.
+
+- **Images**: at 200 dots per inch. `PdfDocument` keeps their pixels until the file is written, so all
+  the pages share 384 MB (`ImageBudget`): beyond that, the images of a page are less sharp.
+  What is cropped out is never in the file, nor what is beyond the page (a turned image keeps a bit of it).
+  One that cannot be read is a gray frame, and the message at the end says how many there are.
 
 - **One path per stroke**; an outline is filled with the "winding" rule, as ink does: a stroke that crosses itself
   has no hole and, transparent, gets no darker.

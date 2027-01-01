@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.ink.testImage
 import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.PageBackground
@@ -274,6 +275,29 @@ class RoomNotebookRepositoryTest {
         assertEquals(
             listOf(moved.copy(updatedAt = deletion.after.updatedAt + 1), first),
             repository.pages(notebook.id).first(),
+        )
+    }
+
+    @Test
+    fun aCopyHasTheImagesOfThePageAndAnUndoneDeletionGivesThemBack() = runTest {
+        val notebook = create("Maths")
+        val page = repository.pages(notebook.id).first().single()
+        val image = testImage()
+        val deleted = testImage().copy(deletedAt = 1)
+        database.assetDao().insert(PageAssetEntity(page.id, image.assetHash.value))
+        strokeRepository.save(page, StrokeEdit(images = listOf(image, deleted)))
+
+        val copy = repository.duplicatePage(page.id).after
+        val copied = strokeRepository.load(copy).images.single()
+        assertEquals(image.centerX to image.width, copied.centerX to copied.width)
+        assertFalse("another image", copied.id == image.id)
+        assertTrue(dao.hasAssets(copy.id))
+
+        val deletion = repository.deletePage(page.id)
+        repository.applyPageEdit(deletion.reversed())
+        assertEquals(
+            listOf(image),
+            strokeRepository.load(page).images.filter { it.deletedAt == null },
         )
     }
 

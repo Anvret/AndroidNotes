@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data
 
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.util.UUID
 
@@ -12,19 +13,39 @@ sealed interface Edit {
     fun reversed(): Edit
 }
 
+/** The states of an image around an edit. An image that the edit adds is deleted in [before]. */
+data class ImageChange(val before: PageImage, val after: PageImage)
+
 /**
- * An action on the ink of a [page]. It holds only the IDs of the strokes: their points stay on
- * disk, where a deleted stroke is kept too.
+ * An action on the ink of a [page], its images or both. It holds only the IDs of the strokes: their
+ * points stay on disk, where a deleted stroke is kept too. An image is small, so it holds it all.
  */
 data class InkEdit(
     val page: Page,
     val added: List<UUID> = emptyList(),
     val deleted: List<UUID> = emptyList(),
+    val images: List<ImageChange> = emptyList(),
 ) : Edit {
     override val pageId: UUID
         get() = page.id
 
-    override fun reversed() = copy(added = deleted, deleted = added)
+    override fun reversed() =
+        copy(
+            added = deleted,
+            deleted = added,
+            images = images.map { ImageChange(before = it.after, after = it.before) },
+        )
+
+    /**
+     * What to save to give the images of this edit their state after it, given all the [current]
+     * ones of the page. Those already right are left alone.
+     */
+    fun toImages(current: List<PageImage>, deviceId: UUID, now: Long): List<PageImage> =
+        images.mapNotNull { change ->
+            val image = current.find { it.id == change.after.id } ?: change.before
+            val changed = image.changedTo(change.after, deviceId, now)
+            changed.takeIf { it != image.changedTo(image, deviceId, now) }
+        }
 
     /**
      * What to save to do this edit again, given all the [strokes] of the page as they are now. Only

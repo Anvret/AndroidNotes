@@ -65,6 +65,8 @@ class ToolbarActions(
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
     val onSelectTool: (Tool) -> Unit,
+    /** Chooses an image to add to the page being read. */
+    val onImage: () -> Unit,
     /** Shows the ruler, or hides it. */
     val onRuler: (isShown: Boolean) -> Unit,
     val onChangeSettings: ((ToolSettings) -> ToolSettings) -> Unit,
@@ -128,6 +130,7 @@ private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions, tap
         actions.onSelectTool(tool)
         taps.onTap(SystemClock.uptimeMillis()) { actions.onEdit(ToolEditor.Options(tool)) }
     }
+    ActionButton(R.drawable.ic_image, R.string.toolbar_image, actions.onImage)
     if (uiState.showRulerButton) {
         RulerButton(uiState.isRulerShown, actions.onRuler)
     }
@@ -409,6 +412,7 @@ private fun FloatingToolbarPreview() {
                     onUndo = {},
                     onRedo = {},
                     onSelectTool = {},
+                    onImage = {},
                     onRuler = {},
                     onChangeSettings = {},
                     onEdit = {},

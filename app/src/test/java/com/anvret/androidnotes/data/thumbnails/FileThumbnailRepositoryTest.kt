@@ -1,10 +1,13 @@
 package com.anvret.androidnotes.data.thumbnails
 
 import com.anvret.androidnotes.data.DeletionChange
+import com.anvret.androidnotes.data.FakeAssetRepository
+import com.anvret.androidnotes.data.ImageFile
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
 import com.anvret.androidnotes.data.strokes.PAGE
+import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
@@ -29,6 +32,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -41,6 +45,7 @@ class FileThumbnailRepositoryTest {
     private val directory by lazy { File(folder.root, "cache/thumbnails") }
     private val file by lazy { File(directory, "${PAGE.id}.webp") }
     private val painter = FakePainter()
+    private val assets = FakeAssetRepository()
 
     @Test
     fun `a missing thumbnail is drawn once, then read after a restart`() = runTest {
@@ -171,11 +176,42 @@ class FileThumbnailRepositoryTest {
     }
 
     @Test
+    fun `the images are drawn, not the deleted ones`() = runTest {
+        assets.files[image(1).assetHash] = File("one")
+        strokeRepository().save(PAGE, StrokeEdit(images = listOf(image(1), image(2))))
+        runCurrent()
+        val deleted = image(2).copy(deletedAt = 5_000, updatedAt = 5_000)
+        strokeRepository().save(PAGE, StrokeEdit(images = listOf(deleted)))
+        runCurrent()
+
+        assertEquals("BLANK 0 images [one]", picture())
+        assertTrue(file.exists())
+    }
+
+    @Test
+    fun `the thumbnail of a page without all its images is not kept`() = runTest {
+        strokeRepository().save(PAGE, StrokeEdit(images = listOf(image(1))))
+        runCurrent()
+        assertEquals("BLANK 0 images [null]", picture())
+        assertFalse(file.exists())
+
+        assets.files[image(1).assetHash] = File("one")
+        // This time there is no memory for it.
+        painter.canDecode = false
+        assertEquals("BLANK 0 images [one]", picture())
+        assertFalse(file.exists())
+        painter.canDecode = true
+        picture()
+        assertTrue(file.exists())
+    }
+
+    @Test
     fun `thumbnails are drawn one at a time`() = runBlocking {
         val repository =
             FileThumbnailRepository(
                 directory,
                 JournalStrokeRepository(notebooks),
+                assets,
                 painter,
                 Dispatchers.IO,
             )
@@ -195,6 +231,7 @@ class FileThumbnailRepositoryTest {
         FileThumbnailRepository(
             directory,
             strokes,
+            assets,
             painter,
             StandardTestDispatcher(testScheduler),
         )
@@ -214,16 +251,25 @@ class FileThumbnailRepositoryTest {
         val maxActive = AtomicInteger()
         private val active = AtomicInteger()
 
+        var canDecode = true
         override var version = "1"
 
-        override fun draw(page: Page, strokes: List<Stroke>, theme: PageTheme): ByteArray {
+        override fun draw(
+            page: Page,
+            images: List<ImageFile>,
+            strokes: List<Stroke>,
+            theme: PageTheme,
+        ): DrawnThumbnail {
             maxActive.accumulateAndGet(active.incrementAndGet(), ::maxOf)
             Thread.sleep(1)
             drawn.incrementAndGet()
             active.decrementAndGet()
             val numbers = strokes.filter { it.deletedAt == null }.map { it.points.x(0) }
-            val picture = "${page.background} ${numbers.ifEmpty { listOf(0) }.joinToString(" ")}"
-            return (if (theme == DARK) "$picture dark" else picture).encodeToByteArray()
+            var picture = "${page.background} ${numbers.ifEmpty { listOf(0) }.joinToString(" ")}"
+            if (images.isNotEmpty()) picture += " images ${images.map { it.file }}"
+            if (theme == DARK) picture += " dark"
+            val isComplete = canDecode && images.all { it.file != null }
+            return DrawnThumbnail(picture.encodeToByteArray(), isComplete)
         }
     }
 }

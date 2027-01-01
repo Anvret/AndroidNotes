@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.anvret.androidnotes.MainDispatcherRule
+import com.anvret.androidnotes.data.FakeAssetRepository
+import com.anvret.androidnotes.data.FakeImageImporter
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
@@ -220,6 +222,8 @@ class NewPageTest {
                     FakeToolbarRepository(),
                     FakeToolSettingsRepository(),
                     strokes,
+                    FakeAssetRepository(),
+                    FakeImageImporter(),
                     openNotebooks,
                     FakeNotebookExporter(),
                     deviceId = { TEST_DEVICE_ID },

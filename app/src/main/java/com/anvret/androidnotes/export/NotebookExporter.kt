@@ -24,8 +24,11 @@ sealed interface ExportStep {
     /** Every page is drawn: the file is being written. */
     data object Writing : ExportStep
 
-    /** The file is saved. Other apps can read it at the content URI [uri]. */
-    data class Done(val uri: String) : ExportStep
+    /**
+     * The file is saved. Other apps can read it at the content URI [uri]. A gray frame is in place
+     * of [missingImages] images.
+     */
+    data class Done(val uri: String, val missingImages: Int = 0) : ExportStep
 }
 
 /** An export that was refused. */

@@ -1,7 +1,9 @@
 package com.anvret.androidnotes.data.thumbnails
 
+import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.ThumbnailRepository
+import com.anvret.androidnotes.data.filesOf
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageTheme
 import java.io.File
@@ -24,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 internal class FileThumbnailRepository(
     private val directory: File,
     private val strokeRepository: StrokeRepository,
+    private val assetRepository: AssetRepository,
     private val painter: ThumbnailPainter,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ThumbnailRepository {
@@ -57,10 +60,13 @@ internal class FileThumbnailRepository(
         source: String,
     ): ByteArray {
         val content = strokeRepository.load(page)
-        val picture = painter.draw(page, content.strokes, theme)
-        // A page that could not be read completely may be readable later, with the same files.
-        if (content.readOnly == null) write(file, encodeThumbnail(picture, source))
-        return picture
+        val images = assetRepository.filesOf(content.images)
+        val picture = painter.draw(page, images, content.strokes, theme)
+        // What could not be read completely may be readable later, with the same page files.
+        if (content.readOnly == null && picture.isComplete) {
+            write(file, encodeThumbnail(picture.webp, source))
+        }
+        return picture.webp
     }
 
     /** Returns null if the file is missing, damaged, or not drawn from [source]. */

@@ -2,6 +2,7 @@ package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.data.DeletionChange
 import com.anvret.androidnotes.data.Edit
+import com.anvret.androidnotes.data.ImageChange
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.OpenInk
@@ -9,8 +10,10 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
@@ -37,8 +40,8 @@ private val NO_DEVICE = UUID(0, 0)
 private val NO_INK = PageInk(PageStrokes(emptyList()))
 
 /**
- * The ink of an open notebook: the strokes of its loaded pages, which are always what
- * [StrokeRepository] has, except during an eraser gesture ([Erasing]). Every edit goes through
+ * The ink of an open notebook: the strokes and the images of its loaded pages, which are always
+ * what [StrokeRepository] has, except during an eraser gesture ([Erasing]). Every edit goes through
  * here, so that the screen, the files and the undo [history] agree.
  *
  * A stroke is saved and undoable as soon as the pen is up, even though the wet layer goes on
@@ -109,6 +112,9 @@ class NotebookInk(
     /** Called when a finished stroke cannot be kept: its page turned out to be read-only. */
     var onStrokeRefused: (() -> Unit)? = null
 
+    /** The row of a loaded page, as the last [keepLoaded] gave it, or null if it is not loaded. */
+    internal fun loadedPage(pageId: UUID): Page? = loadedPages[pageId]?.page
+
     /** The ink of a page, or null if it is not loaded. */
     fun pageInk(pageId: UUID): PageInk? = loadedPages[pageId]?.ink
 
@@ -148,7 +154,7 @@ class NotebookInk(
                 val older = ink
                 ink =
                     withContext(computing) {
-                        copies.fold(older) { result, copy -> result.mergedWith(copy.strokes) }
+                        copies.fold(older) { result, copy -> result.mergedWith(copy) }
                     }
             }
             // From here on nothing suspends until the page has its ink.
@@ -427,35 +433,21 @@ class NotebookInk(
     // Actions on several strokes
 
     /**
-     * Replaces [strokes] of a page by changed copies, in one edit. The copies are new strokes (ADR
-     * 0001), at the same place in the stacking order.
-     *
-     * @param change gives the ink of a copy. Its ID, its dates and its order are set here.
-     * @return the copies, in the order of [strokes], or null if nothing was done: the page is not
-     *   loaded or cannot be written on, or one of the strokes is gone
-     */
-    fun replace(
-        pageId: UUID,
-        strokes: List<PageStroke>,
-        change: (Stroke) -> Stroke,
-    ): List<PageStroke>? {
-        val current = editable(pageId, strokes) ?: return null
-        val time = now()
-        val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
-        val copies = current.map { change(it).asNew(device, it.orderKey, time) }
-        return saveChange(pageId, added = copies, deleted = current, time)
-    }
-
-    /**
      * Adds new strokes with the ink of [strokes], in one edit, above all those of the page. They
-     * keep their order.
+     * keep their order. The same for [images], among those of the page.
      *
+     * @param images new ones, which keep their IDs: their dates and their order are set here. The
+     *   page must be registered as a user of their assets before (ADR 0004).
      * @return the new strokes, in the order of [strokes], or null if nothing was done: the page is
      *   not loaded or cannot be written on
      */
-    fun add(pageId: UUID, strokes: List<Stroke>): List<PageStroke>? {
+    fun add(
+        pageId: UUID,
+        strokes: List<Stroke>,
+        images: List<PageImage> = emptyList(),
+    ): List<PageStroke>? {
         val ink = pageInk(pageId) ?: return null
-        if (ink.readOnly != null || strokes.isEmpty()) return null
+        if (ink.readOnly != null || (strokes.isEmpty() && images.isEmpty())) return null
         val time = now()
         val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
         var orderKey = ink.nextOrderKey()
@@ -464,7 +456,20 @@ class NotebookInk(
                 orderKey = FractionalIndex.between(orderKey, null)
             }
         }
-        return saveChange(pageId, added = added, deleted = emptyList(), time)
+        var imageKey = ink.nextImageKey()
+        val addedImages = images.map { image ->
+            val new =
+                image.copy(
+                    deviceId = device,
+                    createdAt = time,
+                    updatedAt = time,
+                    deletedAt = null,
+                    orderKey = imageKey,
+                )
+            imageKey = FractionalIndex.between(imageKey, null)
+            ImageChange(before = new.copy(deletedAt = time), after = new)
+        }
+        return saveChange(pageId, added = added, deleted = emptyList(), time, addedImages)
     }
 
     private fun Stroke.asNew(deviceId: UUID, orderKey: FractionalIndex, time: Long) =
@@ -477,11 +482,53 @@ class NotebookInk(
             deletedAt = null,
         )
 
-    /** Deletes [strokes] of a page, in one edit. Returns false like [replace] returns null. */
-    fun delete(pageId: UUID, strokes: List<PageStroke>): Boolean {
-        val current = editable(pageId, strokes) ?: return false
-        saveChange(pageId, added = emptyList(), deleted = current, now())
-        return true
+    /**
+     * Deletes [strokes] and [images] of a page, in one edit. Returns false like [changeTogether]
+     * returns null.
+     */
+    fun delete(
+        pageId: UUID,
+        strokes: List<PageStroke>,
+        images: List<PageImage> = emptyList(),
+    ): Boolean {
+        val time = now()
+        val deleted = images.map { it.copy(deletedAt = time) }
+        return changeTogether(pageId, strokes, deleted, change = null) != null
+    }
+
+    /**
+     * Changes strokes and images of a page together: one edit, one journal record. One of the lists
+     * can be empty. The strokes are replaced by changed copies, which are new strokes (ADR 0001) at
+     * the same place in the stacking order.
+     *
+     * @param images the new state of each image, as for [changeImage]: a tombstone deletes it
+     * @param change gives the ink of a copy, or null to delete the strokes. The ID, the dates and
+     *   the order of the copy are set here.
+     * @return the copies, in the order of [strokes], none if they are deleted, or null if nothing
+     *   was done: the page is not loaded or cannot be written on, or one of the strokes or images
+     *   is gone
+     */
+    fun changeTogether(
+        pageId: UUID,
+        strokes: List<PageStroke>,
+        images: List<PageImage>,
+        change: ((Stroke) -> Stroke)?,
+    ): List<PageStroke>? {
+        if (strokes.isEmpty() && images.isEmpty()) return null
+        val current = if (strokes.isEmpty()) emptyList() else editable(pageId, strokes)
+        val ink = pageInk(pageId)
+        if (current == null || ink == null || ink.readOnly != null) return null
+        val time = now()
+        val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
+        val imageChanges = images.map { state ->
+            val before =
+                ink.images.find { it.id == state.id && it.deletedAt == null } ?: return null
+            ImageChange(before, before.changedTo(state, device, time))
+        }
+        val copies =
+            if (change == null) emptyList()
+            else current.map { change(it).asNew(device, it.orderKey, time) }
+        return saveChange(pageId, added = copies, deleted = current, time, imageChanges)
     }
 
     /** The [strokes] as they are now, or null if they cannot all be changed. */
@@ -498,14 +545,82 @@ class NotebookInk(
         added: List<Stroke>,
         deleted: List<Stroke>,
         time: Long,
+        images: List<ImageChange> = emptyList(),
     ): List<PageStroke> {
         val page = loadedPages.getValue(pageId).page
         val changes = deleted.map { DeletionChange(it.withDeletedAt(time, time)) }
-        save(page, StrokeEdit(added = added, deletionChanges = changes))
-        val edit = InkEdit(page, added = added.map { it.id }, deleted = deleted.map { it.id })
+        val states = images.map { it.after }
+        save(page, StrokeEdit(added = added, deletionChanges = changes, images = states))
+        val edit =
+            InkEdit(
+                page,
+                added = added.map { it.id },
+                deleted = deleted.map { it.id },
+                images = images,
+            )
         scope.launch { history.perform { edit } }
         if (added.isEmpty()) return emptyList()
         return checkNotNull(pageInk(pageId)?.find(added.map { it.id }))
+    }
+
+    // Images
+
+    /**
+     * Adds an image over the others of [page], in one edit, wherever it is in the notebook. The
+     * page must be registered as a user of the asset before (ADR 0004).
+     *
+     * @return null if the page cannot be written on
+     */
+    suspend fun addImage(page: Page, hash: AssetHash, place: ImagePlace): PageImage? {
+        awaitLoaded(page.id)
+        // Also reads the ID of this device.
+        val read = pageInk(page.id) ?: withContext(computing) { PageInk(read(page)) }
+        val ink = pageInk(page.id) ?: read
+        if (ink.readOnly != null) return null
+        val time = now()
+        val image =
+            PageImage(
+                id = UUID.randomUUID(),
+                deviceId = checkNotNull(knownDeviceId) { "The page is read-only without it" },
+                createdAt = time,
+                updatedAt = time,
+                deletedAt = null,
+                orderKey = ink.nextImageKey(),
+                assetHash = hash,
+                centerX = place.centerX,
+                centerY = place.centerY,
+                width = place.width,
+                height = place.height,
+            )
+        saveImage(page, before = image.copy(deletedAt = time), after = image)
+        return image
+    }
+
+    /**
+     * Gives the image of the same ID this [state] (place, order, tombstone...), in one edit.
+     *
+     * @return its new state, or null if nothing was done: the page is not loaded or cannot be
+     *   written on, or the image is gone
+     */
+    fun changeImage(pageId: UUID, state: PageImage): PageImage? {
+        val loaded = loadedPages[pageId] ?: return null
+        val ink = loaded.ink ?: return null
+        if (ink.readOnly != null) return null
+        val current = ink.images.find { it.id == state.id && it.deletedAt == null } ?: return null
+        val device = checkNotNull(knownDeviceId) { "The page is read-only without it" }
+        val changed = current.changedTo(state, device, now())
+        saveImage(loaded.page, before = current, after = changed)
+        return changed
+    }
+
+    /** Returns false like [changeImage] returns null. */
+    fun deleteImage(pageId: UUID, image: PageImage): Boolean =
+        changeImage(pageId, image.copy(deletedAt = now())) != null
+
+    private fun saveImage(page: Page, before: PageImage, after: PageImage) {
+        save(page, StrokeEdit(images = listOf(after)))
+        val edit = InkEdit(page, images = listOf(ImageChange(before, after)))
+        scope.launch { history.perform { edit } }
     }
 
     // Scribble
@@ -564,12 +679,18 @@ class NotebookInk(
         val read = edits.associate {
             it.pageId to (loadedContent(it.page) ?: repository.load(it.page))
         }
+        val hasImages = edits.any { it.images.isNotEmpty() }
+        val device = if (hasImages) knownDeviceId ?: deviceId() else NO_DEVICE
         // The reads take time: a page may have been loaded and changed since.
         val contents = edits.map { loadedContent(it.page) ?: read.getValue(it.pageId) }
         if (contents.any { it.readOnly != null }) throw IOException("The page is read-only")
         val time = now()
         edits.forEachIndexed { index, edit ->
-            val change = edit.toStrokeEdit(contents[index].strokes, time)
+            val content = contents[index]
+            val change =
+                edit
+                    .toStrokeEdit(content.strokes, time)
+                    .copy(images = edit.toImages(content.images, device, time))
             if (!change.isEmpty) save(edit.page, change)
         }
     }
@@ -596,7 +717,7 @@ class NotebookInk(
                 loaded.missedMerges += content
                 return
             }
-            val merged = withContext(computing) { ink.mergedWith(content.strokes) }
+            val merged = withContext(computing) { ink.mergedWith(content) }
             touches.awaitEnd()
             // Unless a stroke was written meanwhile: then start again from it.
             if (loadedPages[pageId] !== loaded || loaded.ink !== ink) continue
@@ -609,7 +730,9 @@ class NotebookInk(
     }
 
     private fun loadedContent(page: Page): PageStrokes? =
-        pageInk(page.id)?.let { ink -> PageStrokes(ink.strokes.map { it.stroke }, ink.readOnly) }
+        pageInk(page.id)?.let { ink ->
+            PageStrokes(ink.strokes.map { it.stroke }, ink.readOnly, ink.images)
+        }
 
     /** The only way to the files. The page must not be read-only: the edit would wait for ever. */
     private fun save(

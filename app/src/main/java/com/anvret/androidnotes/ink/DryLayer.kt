@@ -680,13 +680,14 @@ class DryLayer(private val requestFrame: () -> Unit) {
         /** Apart, so that a preview never waits for the tiles: without it a page looks empty. */
         val previewWorkers: Executor = newWorkers()
         val painter = InkPainter()
-
-        fun newWorkers(): Executor =
-            Executors.newFixedThreadPool(2) { work ->
-                Thread {
-                    Process.setThreadPriority(WORKER_PRIORITY)
-                    work.run()
-                }
-            }
     }
 }
+
+/** Two threads that draw or decode pictures. */
+internal fun newWorkers(): Executor =
+    Executors.newFixedThreadPool(2) { work ->
+        Thread {
+            Process.setThreadPriority(WORKER_PRIORITY)
+            work.run()
+        }
+    }

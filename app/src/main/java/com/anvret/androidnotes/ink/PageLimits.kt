@@ -1,8 +1,10 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Similarity
 import com.anvret.androidnotes.model.Stroke
+import kotlin.math.roundToInt
 
 /** How far inside the page the middle of a stroke stays, in micrometers. */
 private const val INSET = 2_000
@@ -14,12 +16,18 @@ private const val MIN_SIDE_MM = 2f
  * How far strokes can be moved, resized and turned together. A stroke can pass the edge of its
  * page, where it is cut, but a point near its middle stays on the page: no stroke can be hidden
  * entirely, so each of them can always be selected again and brought back. A stroke already closer
- * to the edge can stay there. Nothing allocates, except the creation.
+ * to the edge can stay there. The same goes for the middle of what shows of an image, which keeps
+ * the sizes it can have alone. Nothing allocates, except the creation.
  *
- * @param bounds around the ink of all the [strokes]
+ * @param bounds around the ink of all the [strokes], and the [images]
  */
-class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
-    // By stroke, in micrometers: the point to keep on the page, and where it can go.
+class PageLimits(
+    strokes: List<PageStroke>,
+    page: PageSize,
+    bounds: MmBox,
+    images: List<PageImage> = emptyList(),
+) {
+    // By stroke, then by image, in micrometers: the point to keep on the page, and where it can go.
     private val x: IntArray
     private val y: IntArray
     private val left: IntArray
@@ -34,6 +42,11 @@ class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
     private val moveX: IntRange
     private val moveY: IntRange
 
+    /** The smallest size that every image can take, and the largest one. Around 1. */
+    val minImageScale: Double = images.maxOfOrNull { it.smallestScale } ?: 0.0
+    val maxImageScale: Double =
+        images.minOfOrNull { it.largestScale(page) } ?: Double.POSITIVE_INFINITY
+
     /** The smallest size. At most 1. */
     private val minScale: Double
 
@@ -43,22 +56,25 @@ class PageLimits(strokes: List<PageStroke>, page: PageSize, bounds: MmBox) {
     init {
         val withPoints = strokes.filter { it.stroke.points.size > 0 }
         val kept = IntArray(withPoints.size) { keptPoint(withPoints[it], width, height) }
-        x = IntArray(kept.size) { withPoints[it].stroke.points.x(kept[it]) }
-        y = IntArray(kept.size) { withPoints[it].stroke.points.y(kept[it]) }
-        left = IntArray(kept.size) { minOf(INSET, x[it]) }
-        top = IntArray(kept.size) { minOf(INSET, y[it]) }
-        right = IntArray(kept.size) { maxOf(width - INSET, x[it]) }
-        bottom = IntArray(kept.size) { maxOf(height - INSET, y[it]) }
+        val strokesX = IntArray(kept.size) { withPoints[it].stroke.points.x(kept[it]) }
+        val strokesY = IntArray(kept.size) { withPoints[it].stroke.points.y(kept[it]) }
+        x = strokesX + IntArray(images.size) { images[it].visibleCenterX.roundToInt() }
+        y = strokesY + IntArray(images.size) { images[it].visibleCenterY.roundToInt() }
+        left = IntArray(x.size) { minOf(INSET, x[it]) }
+        top = IntArray(x.size) { minOf(INSET, y[it]) }
+        right = IntArray(x.size) { maxOf(width - INSET, x[it]) }
+        bottom = IntArray(x.size) { maxOf(height - INSET, y[it]) }
         moveX = range(left, right, x)
         moveY = range(top, bottom, y)
 
         val boxWidth = bounds.right - bounds.left
         val boxHeight = bounds.bottom - bounds.top
         val minOfBox = (MIN_SIDE_MM / maxOf(boxWidth, boxHeight)).toDouble().coerceIn(0.0, 1.0)
-        val thinnest = strokes.minOf { it.stroke.width }.coerceAtLeast(1)
-        minScale = maxOf(minOfBox, minOf(1.0, Stroke.MIN_WIDTH / thinnest.toDouble()))
-        maxScale =
-            minOf(page.widthMm / boxWidth, page.heightMm / boxHeight).toDouble().coerceAtLeast(1.0)
+        val thinnest = strokes.minOfOrNull { it.stroke.width.coerceAtLeast(1) }
+        val minOfWidths = if (thinnest == null) 0.0 else Stroke.MIN_WIDTH / thinnest.toDouble()
+        minScale = maxOf(minOfBox, minOf(1.0, minOfWidths), minImageScale)
+        val maxOfBox = minOf(page.widthMm / boxWidth, page.heightMm / boxHeight).toDouble()
+        maxScale = minOf(maxOfBox, maxImageScale).coerceAtLeast(1.0)
     }
 
     private fun range(low: IntArray, high: IntArray, kept: IntArray): IntRange {

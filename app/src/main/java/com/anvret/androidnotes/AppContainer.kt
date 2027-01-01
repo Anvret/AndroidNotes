@@ -9,6 +9,7 @@ import com.anvret.androidnotes.data.DataStoreSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
 import com.anvret.androidnotes.data.DeviceIdStore
+import com.anvret.androidnotes.data.ImageImporter
 import com.anvret.androidnotes.data.NotebookMerger
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.NotesDatabase
@@ -22,6 +23,9 @@ import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.assets.FileAssetRepository
+import com.anvret.androidnotes.data.images.AndroidImageCodec
+import com.anvret.androidnotes.data.images.ContentImageSource
+import com.anvret.androidnotes.data.images.FileImageImporter
 import com.anvret.androidnotes.data.merge.RoomNotebookMerger
 import com.anvret.androidnotes.data.openPreferences
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
@@ -72,6 +76,15 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             database.assetDao(),
         )
 
+    /** One instance for the whole app: it knows which copies are in use. */
+    val imageImporter: ImageImporter =
+        FileImageImporter(
+            File(context.cacheDir, "import"),
+            assetRepository,
+            ContentImageSource(context.contentResolver),
+            AndroidImageCodec,
+        )
+
     private val roomNotebookRepository =
         RoomNotebookRepository(database.notebookDao(), deviceIdStore, strokeRepository)
 
@@ -83,6 +96,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
         FileThumbnailRepository(
             File(context.cacheDir, "thumbnails"),
             strokeRepository,
+            assetRepository,
             // The paper is the same in both modes: the painter shows it in the right theme.
             WebpThumbnailPainter(appColorsFor(dark = false).pageColors),
         )
@@ -100,6 +114,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             DownloadsFolder(context.contentResolver),
             notebookRepository,
             strokeRepository,
+            assetRepository,
             settingsRepository,
             ExportNames(
                 untitled = context.getString(R.string.notebook_untitled),
@@ -107,11 +122,12 @@ class AppContainer(context: Context, scope: CoroutineScope) {
                     context.getString(R.string.export_page_file_name, title, number)
                 },
             ),
-        ) { strokeStyle ->
+        ) { strokeStyle, pageCount ->
             // Always light, whatever the theme.
             PdfExportDocument(
                 appColorsFor(dark = false).pageColors,
                 pdfStrokeRenderer(strokeStyle),
+                pageCount,
             )
         }
 

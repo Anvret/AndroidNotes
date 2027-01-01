@@ -2,6 +2,7 @@ package com.anvret.androidnotes.data
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -38,6 +39,7 @@ class DataStoreToolSettingsRepositoryTest {
                     eraser = EraserSettings(7_000, true),
                     lassoMode = LassoMode.ENCLOSED,
                     lassoScalesWidths = false,
+                    lassoSelectsImages = false,
                 )
                 .withBrush(StrokeTool.PEN) {
                     it.withFavoriteColor(5, 0xFF123456.toInt()).withFavoriteWidth(0, 450)
@@ -50,6 +52,21 @@ class DataStoreToolSettingsRepositoryTest {
         launchApp { store -> DataStoreToolSettingsRepository(store).update { changed } }
 
         assertEquals(changed, launchApp { readTools(it) })
+    }
+
+    @Test
+    fun `an installation from before the images of the lasso selects them`() {
+        val tools = launchApp { store ->
+            store.edit {
+                it[stringPreferencesKey("lassoMode")] = "ENCLOSED"
+                it[booleanPreferencesKey("lassoScalesWidths")] = false
+            }
+            readTools(store)
+        }
+
+        assertEquals(LassoMode.ENCLOSED, tools.lassoMode)
+        assertEquals(false, tools.lassoScalesWidths)
+        assertEquals(true, tools.lassoSelectsImages)
     }
 
     @Test
@@ -70,6 +87,7 @@ class DataStoreToolSettingsRepositoryTest {
                 it[intPreferencesKey("eraserSize")] = -1
                 it[stringPreferencesKey("lassoMode")] = "MAGIC"
                 it[intPreferencesKey("lassoScalesWidths")] = 0
+                it[intPreferencesKey("lassoSelectsImages")] = 0
             }
             readTools(store)
         }

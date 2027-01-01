@@ -44,13 +44,21 @@ class PageRenderer(colors: PageColors, private val theme: PageTheme = PageTheme.
      * Draws the whole page with its top left corner at the origin of [canvas].
      *
      * @param strokes in drawing order; the deleted ones are not drawn
+     * @param drawImages draws what is between the paper and the strokes, in page units (mm)
      */
-    fun draw(canvas: Canvas, page: Page, strokes: List<Stroke>, pixelsPerMm: Float) {
+    fun draw(
+        canvas: Canvas,
+        page: Page,
+        strokes: List<Stroke>,
+        pixelsPerMm: Float,
+        drawImages: (Canvas) -> Unit = {},
+    ) {
         val checkpoint = canvas.save()
         canvas.scale(pixelsPerMm, pixelsPerMm)
         drawBackground(canvas, page)
         val size = page.size
         canvas.clipRect(0f, 0f, size.widthMm, size.heightMm)
+        drawImages(canvas)
         for (stroke in strokes) if (stroke.deletedAt == null)
             strokeRenderer.draw(canvas, stroke, theme)
         canvas.restoreToCount(checkpoint)

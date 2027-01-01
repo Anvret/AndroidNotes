@@ -66,6 +66,12 @@
     <dimen name="selection_handle_radius">7dp</dimen>
     <dimen name="selection_handle_reach">20dp</dimen>
     <dimen name="selection_turn_distance">32dp</dimen>
+    <!-- The same for the selected image, that a finger grabs. -->
+    <dimen name="image_handle_radius">7dp</dimen>
+    <dimen name="image_handle_reach">24dp</dimen>
+    <!-- The lock on each image that can be unlocked. -->
+    <dimen name="image_lock_size">20dp</dimen>
+    <dimen name="image_lock_disc_radius">16dp</dimen>
     <!-- Before the selection follows the stylus. -->
     <dimen name="selection_move_slop">3dp</dimen>
     <!-- Outside the selection made with a button: a short gesture smaller than this only drops it. -->

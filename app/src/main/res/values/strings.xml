@@ -79,6 +79,7 @@
     <string name="toolbar_undo">Annuler</string>
     <string name="toolbar_redo">Rétablir</string>
     <string name="toolbar_ruler">Règle</string>
+    <string name="toolbar_image">Ajouter une image</string>
     <!-- Its angle to the horizontal, in degrees. -->
     <string name="ruler_angle">%1$d°</string>
     <string name="tool_pen">Stylo</string>
@@ -107,6 +108,7 @@
     <string name="lasso_touched">Traits touchés par le lasso</string>
     <string name="lasso_enclosed">Traits entièrement entourés</string>
     <string name="option_scale_widths">Adapter l\'épaisseur des traits au redimensionnement</string>
+    <string name="option_select_images">Sélectionner aussi les images</string>
 
     <!-- Strokes selected with the lasso -->
     <string name="selection_copy">Copier la sélection</string>
@@ -123,6 +125,7 @@
     <string name="page_menu_insert_after">Insérer une page après</string>
     <string name="page_menu_duplicate">Dupliquer la page</string>
     <string name="page_menu_export">Exporter la page en PDF</string>
+    <string name="page_menu_unlock_images">Déverrouiller les images</string>
     <string name="page_menu_delete">Supprimer la page</string>
     <string name="page_error_has_ink">Le format d\'une page déjà écrite ne peut plus changer.</string>
     <string name="page_error_imported">Le format et le fond d\'une page importée ne peuvent pas changer.</string>
@@ -131,6 +134,25 @@
     <string name="page_error_not_writable">Cette page est en lecture seule.</string>
     <string name="page_error_storage">La page n\'a pas pu être modifiée. Vérifiez l\'espace disponible.</string>
 
+    <!-- Images -->
+    <string name="image_menu_title">Image</string>
+    <string name="image_menu_crop">Recadrer</string>
+    <string name="image_menu_lock">Verrouiller</string>
+    <string name="image_menu_forward">Avancer</string>
+    <string name="image_menu_backward">Reculer</string>
+    <string name="image_menu_delete">Supprimer l\'image</string>
+    <string name="image_crop_title">Choisissez la partie à garder</string>
+    <string name="image_crop_whole">Image entière</string>
+    <string name="image_unlock_title">Touchez une image pour la déverrouiller</string>
+    <string name="image_unlock_end">Terminer</string>
+    <string name="image_importing">Import de l\'image…</string>
+    <string name="image_error_unsupported">Seules les images JPG et PNG peuvent être importées.</string>
+    <string name="image_error_damaged">Cette image est endommagée : elle n\'a pas pu être importée.</string>
+    <string name="image_error_too_large">Cette image est trop grande pour être importée.</string>
+    <string name="image_error_unreadable">Impossible de lire cette image. Si elle est dans le cloud, vérifiez la connexion et réessayez.</string>
+    <string name="image_error_storage">L\'image n\'a pas pu être importée. Vérifiez l\'espace disponible.</string>
+    <string name="image_error_no_picker">Aucune application ne permet de choisir une image.</string>
+
     <!-- PDF export -->
     <string name="export_title">Export en PDF</string>
     <string name="export_preparing">Préparation…</string>
@@ -138,6 +160,10 @@
     <string name="export_progress">Pages exportées : %1$d sur %2$d</string>
     <string name="export_writing">Écriture du fichier…</string>
     <string name="export_saved">PDF enregistré dans Téléchargements.</string>
+    <plurals name="export_saved_without_images">
+        <item quantity="one">PDF enregistré dans Téléchargements, mais %d image n\'a pas pu être lue : un cadre gris la remplace.</item>
+        <item quantity="other">PDF enregistré dans Téléchargements, mais %d images n\'ont pas pu être lues : un cadre gris les remplace.</item>
+    </plurals>
     <string name="export_share">Partager</string>
     <!-- Name of the file of one page: the title of the notebook, then the page number. -->
     <string name="export_page_file_name">%1$s - page %2$d</string>

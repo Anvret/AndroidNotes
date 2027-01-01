@@ -40,4 +40,10 @@ class PdfExportTest {
         canGoOn.complete(Unit)
         assertEquals(PdfExportUiState.Running(1, 2), shown)
     }
+
+    @Test
+    fun `the images that miss are told`() {
+        export.start(flow { emit(ExportStep.Done("uri", missingImages = 2)) })
+        assertEquals(PdfExportUiState.Saved("uri", missingImages = 2), shown)
+    }
 }

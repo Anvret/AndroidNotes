@@ -6,6 +6,7 @@ import com.anvret.androidnotes.data.strokes.PageContent
 import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageImage
@@ -179,6 +180,34 @@ class MergeRulesTest {
         assertEquals(moved, merge(old, moved))
         assertEquals(movedElsewhere, merge(moved, movedElsewhere))
         assertEquals(movedElsewhere, merge(movedElsewhere, moved))
+    }
+
+    @Test
+    fun `an image deleted on one side and changed on the other follows the last change`() {
+        val image = image(0)
+        val deleted = image.copy(updatedAt = 3_000, deletedAt = 3_000)
+        val locked = image.copy(updatedAt = 2_000, isLocked = true)
+        val croppedLater =
+            image.copy(updatedAt = 4_000, crop = ImageCrop(0f, 0f, 0.5f, 1f), width = 40_000)
+
+        fun merge(a: PageImage, b: PageImage) =
+            mergeImages(listOf(a), listOf(b)).single().also {
+                assertEquals("in any order", it, mergeImages(listOf(b), listOf(a)).single())
+            }
+
+        assertEquals(deleted, merge(deleted, locked))
+        assertEquals(croppedLater, merge(deleted, croppedLater))
+        // Same device, same date: the deletion loses, like for strokes.
+        val sameTime = image.copy(updatedAt = 3_000, centerX = 1)
+        assertEquals(sameTime, merge(deleted, sameTime))
+    }
+
+    @Test
+    fun `images of both copies are all kept, in drawing order`() {
+        val mine = image(1)
+        val theirs = image(0)
+        assertEquals(listOf(theirs, mine), mergeImages(listOf(mine), listOf(theirs)))
+        assertEquals(listOf(mine), mergeImages(listOf(mine), emptyList()))
     }
 
     // Pages.

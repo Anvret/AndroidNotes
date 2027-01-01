@@ -1,8 +1,10 @@
 package com.anvret.androidnotes.export
 
+import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.SettingsRepository
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.filesOf
 import com.anvret.androidnotes.export.ExportException.Reason
 import com.anvret.androidnotes.model.AppSettings
 import com.anvret.androidnotes.model.PdfStrokeStyle
@@ -19,15 +21,20 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 
-/** Makes PDFs in [folder]. */
+/**
+ * Makes PDFs in [folder].
+ *
+ * @param newDocument is given the number of pages the document will have
+ */
 internal class PdfNotebookExporter(
     private val folder: ExportFolder,
     private val notebookRepository: NotebookRepository,
     private val strokeRepository: StrokeRepository,
+    private val assetRepository: AssetRepository,
     private val settingsRepository: SettingsRepository,
     private val names: ExportNames,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val newDocument: (PdfStrokeStyle) -> ExportDocument,
+    private val newDocument: (PdfStrokeStyle, pageCount: Int) -> ExportDocument,
 ) : NotebookExporter {
     override fun export(notebookId: UUID, pageId: UUID?): Flow<ExportStep> = flow {
         val notebook =
@@ -40,8 +47,9 @@ internal class PdfNotebookExporter(
         if (pages.isEmpty()) throw ExportException(Reason.MISSING)
         val pageNumber = if (pageId == null) null else pages.single().index + 1
 
+        var missingImages = 0
         val uri =
-            newDocument(strokeStyle()).use { document ->
+            newDocument(strokeStyle(), pages.size).use { document ->
                 emit(ExportStep.Drawing(0, pages.size))
                 // One page at a time: only its drawing stays in memory, not its strokes.
                 pages.forEachIndexed { done, (index, page) ->
@@ -49,13 +57,14 @@ internal class PdfNotebookExporter(
                     if (content.readOnly != null) {
                         throw ExportException(Reason.PAGE_READ_ONLY, index + 1)
                     }
-                    document.addPage(page, content.strokes)
+                    val images = assetRepository.filesOf(content.images)
+                    missingImages += document.addPage(page, images, content.strokes)
                     emit(ExportStep.Drawing(done + 1, pages.size))
                 }
                 emit(ExportStep.Writing)
                 write(document, names.fileName(notebook.title, pageNumber))
             }
-        emit(ExportStep.Done(uri))
+        emit(ExportStep.Done(uri, missingImages))
     }
         .flowOn(dispatcher)
 

@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.ink
 
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokeTool
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -8,11 +9,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The strokes chosen with the lasso, and what is done to them. Each action is one edit of [ink].
- * The strokes made by an action become the selection.
+ * The strokes and images chosen with the lasso, and what is done to them. Each action is one edit
+ * of [ink]. The strokes made by an action become the selection, with the images it changed.
  *
- * The selection is dropped as soon as one of its strokes is gone (undo, eraser) or its page is no
- * longer loaded or writable. It outlives the view, so a rotation keeps it. Main thread only.
+ * The selection is dropped as soon as one of its strokes is gone (undo, eraser), one of its images
+ * is changed by something else, or its page is no longer loaded or writable. It outlives the view,
+ * so a rotation keeps it. Main thread only.
  */
 class InkSelection(private val ink: NotebookInk) {
     /** Null if there is none. */
@@ -24,6 +26,11 @@ class InkSelection(private val ink: NotebookInk) {
     /** Whether there is a selection, for what Compose shows. */
     val isActive: StateFlow<Boolean> = _isActive.asStateFlow()
 
+    private val _hasStrokes = MutableStateFlow(false)
+
+    /** Whether there are strokes in it: images alone have no color to change. */
+    val hasStrokes: StateFlow<Boolean> = _hasStrokes.asStateFlow()
+
     /** Called when there is a selection, or none any more. Set by the [EditorSession]. */
     internal var onActiveChanged: ((isActive: Boolean) -> Unit)? = null
 
@@ -31,21 +38,22 @@ class InkSelection(private val ink: NotebookInk) {
     var onChanged: (() -> Unit)? = null
 
     /** For this notebook only, and until it is closed. */
-    private var copied: CopiedStrokes? = null
+    var copied: CopiedStrokes? = null
+        private set
 
     /** Whether something was copied, that [paste] can add to a page. */
     val hasCopy: Boolean
         get() = copied != null
 
-    /** An action of the selection itself is being saved: the strokes gone are not a surprise. */
+    /** An action of the selection itself is being saved: what changes is not a surprise. */
     private var isActing = false
 
-    /** Selects [strokes] of [page], or nothing if there are none. */
-    fun select(page: Page, strokes: List<PageStroke>) {
+    /** Selects [strokes] and [images] of [page], or nothing if there are none. */
+    fun select(page: Page, strokes: List<PageStroke>, images: List<PageImage> = emptyList()) {
         val pageInk = ink.pageInk(page.id)
         set(
-            if (strokes.isEmpty() || pageInk == null) null
-            else selectionOf(page.id, page.size, strokes, pageInk),
+            if ((strokes.isEmpty() && images.isEmpty()) || pageInk == null) null
+            else selectionOf(page.id, page.size, strokes, images, pageInk),
         )
     }
 
@@ -59,7 +67,14 @@ class InkSelection(private val ink: NotebookInk) {
     internal fun follow() {
         val selected = selected ?: return
         val pageInk = ink.pageInk(selected.pageId)
-        if (isActing || pageInk === selected.ink) return
+        if (isActing) return
+        // A merge gave the page another paper: the limits of the selection are not the same.
+        val page = ink.loadedPage(selected.pageId)
+        if (page != null && page.size != selected.pageSize) {
+            clear()
+            return
+        }
+        if (pageInk === selected.ink) return
         if (pageInk == null || pageInk.readOnly != null) {
             clear()
             return
@@ -68,7 +83,9 @@ class InkSelection(private val ink: NotebookInk) {
             pageInk.strokes.filter {
                 it.stroke.deletedAt == null && it.stroke.id in selected.ids
             }
-        if (strokes.size != selected.strokes.size) {
+        if (
+            strokes.size != selected.strokes.size || pageInk.imagesOf(selected) != selected.images
+        ) {
             clear()
             return
         }
@@ -76,15 +93,20 @@ class InkSelection(private val ink: NotebookInk) {
         val isSame =
             pageInk.origin === selected.ink.origin && pageInk.version == selected.ink.version
         val followed =
-            if (isSame) selected.with(strokes, pageInk, 0, 0)
-            else selected.liftedAgain(strokes, pageInk, 0, 0)
+            if (isSame) selected.with(strokes, selected.images, pageInk, 0, 0)
+            else selected.liftedAgain(strokes, selected.images, pageInk, 0, 0)
         if (selected.isMoving) followed.goOnWith(selected)
         set(followed)
     }
 
+    private fun PageInk.imagesOf(selected: SelectedStrokes): List<PageImage> =
+        if (selected.images.isEmpty()) emptyList() else images.filter { it.id in selected.imageIds }
+
     // Moving, resizing and turning
 
-    /** Shows the strokes this far from where they are, in micrometers, as far as they can go. */
+    /**
+     * Shows what is selected this far from where they are, in micrometers, as far as they can go.
+     */
     fun moveTo(dx: Int, dy: Int) {
         selected?.moveTo(dx, dy)
     }
@@ -109,7 +131,8 @@ class InkSelection(private val ink: NotebookInk) {
         }
         val keepsWidths = selected.keepsWidths
         // The change is still on screen meanwhile, and stays there until the page shows it.
-        val changed = replace { it.changedBy(change, keepsWidths) } ?: return
+        val images = selected.images.map { it.changedBy(change) }
+        val changed = replace(images) { it.changedBy(change, keepsWidths) } ?: return
         val pageInk = checkNotNull(ink.pageInk(selected.pageId))
         if (!change.isMove) {
             selectChanged(selected, changed, selected.turnAfterChange())
@@ -120,8 +143,8 @@ class InkSelection(private val ink: NotebookInk) {
         // The strokes that were wet when they were lifted are not among those lifted.
         val canKeepLifted = selected.strokes.all { it.isShown }
         set(
-            if (canKeepLifted) selected.with(changed, pageInk, dx, dy)
-            else selected.liftedAgain(changed, pageInk, dx, dy),
+            if (canKeepLifted) selected.with(changed, pageInk.imagesOf(selected), pageInk, dx, dy)
+            else selected.liftedAgain(changed, pageInk.imagesOf(selected), pageInk, dx, dy),
         )
     }
 
@@ -134,43 +157,57 @@ class InkSelection(private val ink: NotebookInk) {
 
     fun delete() {
         val selected = selected ?: return
-        acting { ink.delete(selected.pageId, selected.strokes) }
+        acting { ink.delete(selected.pageId, selected.strokes, selected.images) }
         clear()
     }
 
     /** The color of the selected strokes: that of the first one if they are not all the same. */
     val color: Int?
-        get() = selected?.strokes?.first()?.stroke?.color
+        get() = selected?.strokes?.firstOrNull()?.stroke?.color
 
     /** The tools the selected strokes were drawn with. */
     val tools: Set<StrokeTool>
         get() = selected?.strokes.orEmpty().mapTo(LinkedHashSet()) { it.stroke.tool }
 
-    /** Gives an opaque real [color] to all the strokes, which keep their tool. */
+    /** Gives an opaque real [color] to all the strokes, which keep their tool. Not to images. */
     fun recolor(color: Int) {
         val selected = selected ?: return
         if (selected.strokes.all { it.stroke.color == color }) return
-        val changed = replace { it.copy(color = color) } ?: return
+        val changed = replace(images = emptyList()) { it.copy(color = color) } ?: return
         selectChanged(selected, changed, selected.turn)
     }
 
-    /** Remembers the strokes for [paste]. */
+    /** Remembers the strokes and the images for [paste]. */
     fun copy() {
         val selected = selected ?: return
-        copied = CopiedStrokes(selected.strokes.map { it.stroke }, selected.visibleBounds)
+        copied =
+            CopiedStrokes(
+                selected.strokes.map { it.stroke },
+                selected.images,
+                selected.visibleBounds,
+            )
     }
 
     /**
-     * Adds what was copied above the ink of [page], in one edit, and selects it.
+     * Adds what was [copied] to [page], in one edit, and selects it. The strokes go above its ink,
+     * and the images above its images. The page must be registered as a user of the
+     * [assets][CopiedStrokes.assets] of the copy before.
      *
      * @param xMm where its middle goes, in millimeters, as near as it can be
      * @return false if nothing was done: nothing was copied, or the page is not loaded or cannot be
      *   written on
      */
-    fun paste(page: Page, xMm: Float, yMm: Float): Boolean {
-        val copied = copied ?: return false
-        val added = ink.add(page.id, copied.placedOn(page.size, xMm, yMm)) ?: return false
-        select(page, added)
+    fun paste(
+        page: Page,
+        xMm: Float,
+        yMm: Float,
+        copied: CopiedStrokes? = this.copied,
+    ): Boolean {
+        val placed = copied?.placedOn(page.size, xMm, yMm) ?: return false
+        val strokes = ink.add(page.id, placed.strokes, placed.images) ?: return false
+        val ids = placed.images.mapTo(HashSet()) { it.id }
+        val images = ink.pageInk(page.id)?.images.orEmpty().filter { it.id in ids }
+        select(page, strokes, images)
         return true
     }
 
@@ -189,6 +226,7 @@ class InkSelection(private val ink: NotebookInk) {
                 selected.pageId,
                 selected.pageSize,
                 changed,
+                pageInk.imagesOf(selected),
                 pageInk,
                 turn = turn,
                 madeFrom = selected.lifted.position,
@@ -196,10 +234,18 @@ class InkSelection(private val ink: NotebookInk) {
         )
     }
 
-    /** Returns null, without a selection any more, if the strokes could not be changed. */
-    private fun replace(change: (Stroke) -> Stroke): List<PageStroke>? {
+    /**
+     * Changes the strokes, and gives the [images] their new state. Returns null, without a
+     * selection any more, if they could not be changed.
+     */
+    private fun replace(
+        images: List<PageImage>,
+        change: (Stroke) -> Stroke,
+    ): List<PageStroke>? {
         val selected = selected ?: return null
-        val copies = acting { ink.replace(selected.pageId, selected.strokes, change) }
+        val copies = acting {
+            ink.changeTogether(selected.pageId, selected.strokes, images, change)
+        }
         if (copies == null) clear()
         return copies
     }
@@ -218,6 +264,7 @@ class InkSelection(private val ink: NotebookInk) {
         val changesActive = (selected != null) != (this.selected != null)
         this.selected = selected
         _isActive.value = selected != null
+        _hasStrokes.value = selected != null && selected.strokes.isNotEmpty()
         if (changesActive) onActiveChanged?.invoke(selected != null)
         onChanged?.invoke()
     }

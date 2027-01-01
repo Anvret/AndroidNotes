@@ -24,8 +24,8 @@ class LassoSizes(
 /**
  * The gestures of the lasso. The stylus that lands on a handle of the selection resizes it or turns
  * it; in its [frame], it moves it; anywhere else, it drops the selection and draws a [loop], which
- * selects strokes once the stylus is up. A tap selects nothing. Without Android, to test it. Main
- * thread only.
+ * selects strokes and images once the stylus is up. A tap selects nothing. Without Android, to test
+ * it. Main thread only.
  *
  * A move of the stylus allocates nothing, and is only saved at the end.
  *
@@ -60,7 +60,7 @@ class StrokeLasso(
     private var grabXPx = 0f
     private var grabYPx = 0f
 
-    /** What it grabbed, or null for the strokes themselves. */
+    /** What it grabbed, or null for the selection itself. */
     private var handle: SelectionHandle? = null
     private var keepsWidths = false
 
@@ -189,8 +189,15 @@ class StrokeLasso(
         // Null if the page is still being read, or gone.
         val ink = session.ink.pageInk(page.id) ?: return
         if (ink.readOnly != null) return
-        val mode = session.toolSettings.lassoMode
-        selection.select(page, loop.findStrokes(ink, page.size, mode, hitTest))
+        val settings = session.toolSettings
+        val strokes = loop.findStrokes(ink, page.size, settings.lassoMode, hitTest)
+        val images =
+            if (settings.lassoSelectsImages) {
+                loop.findImages(ink.images, page.size, settings.lassoMode)
+            } else {
+                emptyList()
+            }
+        selection.select(page, strokes, images)
     }
 
     /** The gesture was interrupted: no loop, and the selection is what it was. */

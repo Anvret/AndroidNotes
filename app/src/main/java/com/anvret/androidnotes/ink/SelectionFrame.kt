@@ -26,9 +26,9 @@ class SelectionFrameSizes(
 )
 
 /**
- * The frame around the selected strokes and its handles, in view pixels: what is drawn, and where
- * the stylus grabs them. Cut at the edges of the page, like them. While they are turned, it turns
- * with them; then it is straight again. [update] never allocates. Main thread only.
+ * The frame around the selected strokes and images, and its handles, in view pixels: what is drawn,
+ * and where the stylus grabs them. Cut at the edges of the page, like them. While they are turned,
+ * it turns with them; then it is straight again. [update] never allocates. Main thread only.
  *
  * @param isCovered what floats over the pages, that the handles avoid
  */

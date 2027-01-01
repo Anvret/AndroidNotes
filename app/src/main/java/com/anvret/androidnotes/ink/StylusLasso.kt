@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.model.PageTheme
+import kotlin.math.PI
 
 /** An indigo. */
 private const val SELECTION_COLOR = 0xFF5C6BC0.toInt()
@@ -141,11 +142,15 @@ class StylusLasso(
         }
     }
 
-    /** Draws the loop or the frame. Returns the frame, or null if it is not on screen. */
+    /**
+     * Draws the loop, or the frame of the selection and of each of its images. Returns the frame,
+     * or null if it is not on screen.
+     */
     fun draw(canvas: Canvas): SelectionFrame? {
         drawLoop(canvas)
         val frame = lasso.frame
         if (!frame.update()) return null
+        drawImageFrames(canvas)
         canvas.save()
         canvas.rotate(frame.degrees, frame.pivotX, frame.pivotY)
         canvas.drawRect(frame.left, frame.top, frame.right, frame.bottom, framePaint)
@@ -155,6 +160,35 @@ class StylusLasso(
             drawHandles(canvas, frame)
         }
         return frame
+    }
+
+    /** Images are not tinted like the strokes: a line around each one tells that it is selected. */
+    private fun drawImageFrames(canvas: Canvas) {
+        val selected = session.selection.selected ?: return
+        if (selected.images.isEmpty()) return
+        val index = session.visiblePageIndex(selected.pageId)
+        val viewport = session.viewport
+        val left = viewport.pageLeftPx(index)
+        val top = viewport.pageTopPx(index)
+        val scale = viewport.pixelsPerMm / MICROMETERS_PER_MM
+        val mmScale = viewport.pixelsPerMm.toFloat()
+        val size = selected.pageSize
+        canvas.save()
+        canvas.clipRect(left, top, left + size.widthMm * mmScale, top + size.heightMm * mmScale)
+        for (saved in selected.images) {
+            val image = selected.shown(saved)
+            val halfWidth = (image.visibleWidth * scale / 2).toFloat()
+            val halfHeight = (image.visibleHeight * scale / 2).toFloat()
+            canvas.save()
+            canvas.translate(
+                left + (image.visibleCenterX * scale).toFloat(),
+                top + (image.visibleCenterY * scale).toFloat(),
+            )
+            canvas.rotate((image.rotation * 180 / PI).toFloat())
+            canvas.drawRect(-halfWidth, -halfHeight, halfWidth, halfHeight, loopPaint)
+            canvas.restore()
+        }
+        canvas.restore()
     }
 
     private fun drawHandles(canvas: Canvas, frame: SelectionFrame) {

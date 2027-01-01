@@ -19,8 +19,11 @@ sealed interface PdfExportUiState {
         val isWriting: Boolean = false,
     ) : PdfExportUiState
 
-    /** The file is in the Downloads folder, at the content URI [uri]. */
-    data class Saved(val uri: String) : PdfExportUiState
+    /**
+     * The file is in the Downloads folder, at the content URI [uri]. Some images may be missing in
+     * it.
+     */
+    data class Saved(val uri: String, val missingImages: Int = 0) : PdfExportUiState
 
     data class Failed(
         val error: PdfExportError,
@@ -68,7 +71,7 @@ private fun ExportStep.toUiState(): PdfExportUiState =
     when (this) {
         is ExportStep.Drawing -> PdfExportUiState.Running(donePages, pageCount)
         ExportStep.Writing -> PdfExportUiState.Running(isWriting = true)
-        is ExportStep.Done -> PdfExportUiState.Saved(uri)
+        is ExportStep.Done -> PdfExportUiState.Saved(uri, missingImages)
     }
 
 private fun IOException.toUiState(): PdfExportUiState {
