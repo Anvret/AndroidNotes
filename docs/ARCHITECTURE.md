@@ -443,6 +443,9 @@ order, the grouping and the repetition of the merges never change the result.
   - an image follows its `deviceId`, that of the device of its last change;
   - the `deviceId` of a stroke or a row is its creator, the same in both copies. So a state that is
     not deleted wins, then the first deletion, then the greatest values.
+- **An image** (`mergeImages`) keeps its newest state whole: place, size, turn, crop, lock, order and
+  deletion move together, never field by field. A move older than a deletion stays deleted; a crop
+  or a lock newer than it brings the image back.
 - **A stroke** only changes by its deletion. If its ink differs, one copy is damaged: the ink with the
   most points is kept, with the newest deletion.
 - **Ink newer than a deletion** (the `updatedAt` of any stroke or image of the page: drawn, erased,
@@ -471,8 +474,13 @@ last, only if it did not change meanwhile.
 - **On screen** (`OpenInk`, implemented by `NotebookInk`): the merge waits until the drafts of the
   page are saved and nothing touches the screen (`ScreenTouches`, one field written when the first
   pointer lands and the last one leaves). It shows the result at such a moment too, computed on a
-  worker. It is not in the undo history, whose edits only hold IDs: they work on the merged strokes.
-  Deletions and purges of what is on screen wait for the first merge after it is closed.
+  worker. `PageInk.mergedWith` takes the strokes and the images of the merged page file, by the same
+  rules, also for merges that came while the page was being read: a merged image shows at once,
+  and a finger never changes its old state. An image change is not another picture `version`: only
+  the image layer draws it. A selected image that the merge changes follows it, one it deletes is
+  dropped, and a crop in progress is given up, like after an undo. It is not in the undo history, whose edits only hold IDs: they
+  work on the merged strokes. An undo of an image writes its old state with a new `updatedAt`, so
+  it wins over what a merge brought before it. Deletions and purges of what is on screen wait for the first merge after it is closed.
 - **A deletion** runs in `OpenNotebooks.runIfClosed`: only if the notebook was neither opened nor
   closed since its ink was looked at. A screen opened meanwhile waits for the end before it reads.
 - **The page list**: the merge announces each row before it writes it (`OpenInk.expectPage`). As long
