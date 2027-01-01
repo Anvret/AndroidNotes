@@ -52,6 +52,9 @@ internal class TestDevice(private val test: TestScope, private val root: File) {
 
     var now = 1_000_000L
 
+    /** Written in the backups. */
+    var deviceId: UUID = DEVICE_ID
+
     /** During a backup: a page was read. */
     var afterRead: suspend (Page) -> Unit = {}
 
@@ -121,7 +124,7 @@ internal class TestDevice(private val test: TestScope, private val root: File) {
                 readStrokes,
                 assets,
                 openNotebooks,
-                { DEVICE_ID },
+                { deviceId },
                 main = dispatcher,
                 dispatcher = dispatcher,
                 now = { now },

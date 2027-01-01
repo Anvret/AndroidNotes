@@ -17,6 +17,9 @@ interface BackupRepository {
     /** What to show in the settings. */
     val status: Flow<BackupStatus>
 
+    /** Whether a folder was chosen, there or not. Cheap: it does not look at the folder. */
+    val hasFolder: Flow<Boolean>
+
     /** What runs or has just ended, until [dismissTask]. Null if there is nothing to show. */
     val task: StateFlow<BackupTask?>
 
@@ -67,6 +70,15 @@ interface BackupRepository {
      */
     suspend fun backups(): List<SavedBackup>
 
+    /**
+     * Reads the whole file, as a restore would check it first. Blocks as long as reading it takes.
+     *
+     * @return false if it could not be restored (damaged, cut, not a backup, from a newer app) or
+     *   if it is not in the folder any more
+     * @throws IOException if it cannot be read now: the folder or the file does not answer
+     */
+    suspend fun isRestorable(backup: SavedBackup): Boolean
+
     /** Deletes a backup that the app made by itself. Fails for one made by hand. */
     suspend fun deleteAutomaticBackup(backup: SavedBackup)
 }
@@ -99,6 +111,8 @@ data class SavedBackup(
     val fileName: String,
     val createdAt: Long,
     val isAutomatic: Boolean,
+    /** Made by this install of the app: its header has the ID of this device. */
+    val isFromThisDevice: Boolean,
 )
 
 sealed interface BackupTask {
