@@ -50,7 +50,8 @@ class FakeBackupRepository : BackupRepository {
 
     override suspend fun backUp(isAutomatic: Boolean) = throw NotImplementedError()
 
-    override suspend fun hasChangedSinceLastBackup() = throw NotImplementedError()
+    override suspend fun hasChangedSinceLastBackup(evenIfIncomplete: Boolean) =
+        throw NotImplementedError()
 
     override suspend fun backups() = throw NotImplementedError()
 

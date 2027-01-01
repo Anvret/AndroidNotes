@@ -341,6 +341,10 @@ class FolderBackupRepositoryTest {
         device.files.unreadable = setOf(device.pageFile(PAGE))
         assertFalse(repository.backUp(isAutomatic = true).isComplete)
         assertTrue(repository.hasChangedSinceLastBackup())
+        // Unless the automatic backup asks whether it would be the same incomplete one.
+        assertFalse(repository.hasChangedSinceLastBackup(evenIfIncomplete = true))
+        device.dao.notebooks.computeIfPresent(NOTEBOOK.id) { _, row -> row.copy(title = "new") }
+        assertTrue(repository.hasChangedSinceLastBackup(evenIfIncomplete = true))
     }
 
     @Test

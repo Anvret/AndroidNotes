@@ -59,8 +59,12 @@ interface BackupRepository {
      * Whether something changed since the last backup, made by hand or not, or if that one is not
      * in the folder any more. It only looks at the dates of the rows and of the files. It never
      * misses a change, but can report one after a mere compaction.
+     *
+     * After an incomplete backup, something has always changed, unless [evenIfIncomplete]: then it
+     * is compared with that backup, so that a page that stays unreadable does not make the same
+     * backup again and again.
      */
-    suspend fun hasChangedSinceLastBackup(): Boolean
+    suspend fun hasChangedSinceLastBackup(evenIfIncomplete: Boolean = false): Boolean
 
     /**
      * The backups of the folder, the newest first: those whose first bytes say so. The files are

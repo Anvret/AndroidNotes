@@ -57,7 +57,9 @@ internal class AutoBackup(
         if (state.hasMadeOneOn(startedAt)) return AutoBackupOutcome.ALREADY_TODAY
         val report =
             try {
-                if (!backups.hasChangedSinceLastBackup()) return AutoBackupOutcome.UNCHANGED
+                if (!backups.hasChangedSinceLastBackup(evenIfIncomplete = true)) {
+                    return AutoBackupOutcome.UNCHANGED
+                }
                 backups.backUp(isAutomatic = true)
             } catch (e: IOException) {
                 val error = e.toBackupError()

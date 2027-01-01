@@ -180,12 +180,36 @@ class AutoBackupTest {
         assertEquals(AutoBackupResult.INCOMPLETE, settings.saved.value.lastRun?.result)
         assertEquals(4, backups.files.size)
         assertTrue(backups.files.keys.containsAll(before))
-        // Once the ink can be read again, the next one is complete and the oldest goes.
+        // Once the ink can be read again, the next one after a change is complete, and the
+        // incomplete one and the oldest go.
         app.device.files.unreadable = emptySet()
+        app.change("newer")
         app.device.now += DAY
         assertEquals(AutoBackupOutcome.DONE, app.auto.run())
         assertEquals(3, backups.files.size)
     }
+
+    @Test
+    fun `a page that stays unreadable leaves one incomplete backup, made only after a change`() =
+        runTest {
+            val app = app()
+            app.chooseFolder()
+            val complete = app.runDays(3).toSet()
+            app.device.files.unreadable = setOf(app.device.pageFile(PAGE))
+
+            var newest = ""
+            repeat(4) { day ->
+                app.change("day $day")
+                app.device.now += DAY
+                assertEquals(AutoBackupOutcome.INCOMPLETE, app.auto.run())
+                newest = backups.files.keys.last()
+                // Nothing changed since: the same incomplete backup is not made again.
+                app.device.now += DAY
+                assertEquals(AutoBackupOutcome.UNCHANGED, app.auto.run())
+            }
+
+            assertEquals(complete + newest, backups.files.keys)
+        }
 
     @Test
     fun `an app without any notebook never pushes the good backups out`() = runTest {

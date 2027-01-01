@@ -244,17 +244,20 @@ internal class FolderBackupRepository(
                 }
             try {
                 val backup = LastBackup(created.createdAt, created.report.fileName, isAutomatic)
-                store.saveLastBackup(uri, backup, state.takeIf { created.report.isComplete })
+                store.saveLastBackup(uri, backup, state, created.report.isComplete)
             } catch (_: IOException) {
                 // The backup is there all the same.
             }
             created.report
         }
 
-    override suspend fun hasChangedSinceLastBackup(): Boolean =
+    override suspend fun hasChangedSinceLastBackup(evenIfIncomplete: Boolean): Boolean =
         withContext(dispatcher) {
             val memory = store.memory.first()
-            val lastState = memory.lastState ?: return@withContext true
+            val lastState =
+                memory.lastState
+                    ?: memory.lastIncompleteState.takeIf { evenIfIncomplete }
+                    ?: return@withContext true
             val isThere =
                 try {
                     folder().list().any { it.name == memory.lastBackup?.fileName }
