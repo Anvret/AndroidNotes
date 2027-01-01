@@ -148,7 +148,7 @@ cache/thumbnails/<pageId>-dark.webp the same page in dark mode
   database by an empty one.
 - **Settings** (DataStore Preferences, one file, `AppContainer.preferences`): everything in the
   Settings section of `mvp.md`, plus the favorites, the toolbar position, `deviceId`, and for the
-  backup: the folder, the last backup and the interrupted restore (`BackupStore`).
+  backup: the folder, the last backup and the interrupted restores (`BackupStore`).
 - **Trash purge**: at app start, in the background, for notebooks deleted for more than 30 days.
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
   "Empty the trash" is the same purge, for every notebook of the trash. A purge first sets
@@ -441,6 +441,10 @@ damaged/<sha256>             an asset whose content is not what its name says
 manifest                     BackupManifest: header, rows, size and SHA-256 of every other entry
 ```
 
+Each page of the manifest lists the assets that it uses (`asset_hashes`): its `page_asset` rows,
+its source and the images of its file, deleted ones included. A restore gives them back as rows,
+also to a page that cannot be read, whose images would otherwise be purged.
+
 - The header is first, so that a file is known from its first bytes. The manifest is last, so a file
   that is cut has none. Never trust the name of the file, only its header.
 - `BACKUP_VERSION` is 1. Unknown fields are ignored; what an older app would misread, a new page
@@ -453,9 +457,13 @@ manifest                     BackupManifest: header, rows, size and SHA-256 of e
 
 - Each page is read with its row inside `RoomNotebookRepository.pageAction`, after the edits still
   waiting. Pages and notebooks created meanwhile are added. A notebook whose purge starts is left out.
-- A page that cannot be read keeps its raw files in the backup, and the report says it.
+- A page that cannot be read keeps its raw files in the backup, and the report says it. A file that
+  the disk refuses to give back (`StoredPage.hasLostFiles`) is missing from the backup: the report
+  says NOT_SAVED, `BackupReport.isComplete` is false, and no state is remembered, so the next backup
+  is never skipped as useless. #89 must not delete older backups after an incomplete one.
 - Written as `….zip.tmp`, read back and compared, then renamed, never over another file. If the
   folder cannot rename: copied to the final name, checked again, then the temporary file is deleted.
+  A folder can number a name it has already (`….zip (1).tmp`): `BackupNames` knows both forms.
 - A failure or a cancel deletes the temporary file. If the app is killed it stays, and a backup made
   a day later or more deletes it. In a folder that cannot rename, a kill during the copy can leave a
   partial file under a final name: a restore refuses it.
@@ -467,19 +475,33 @@ notebook goes through `NotebookMerger`. Entries are checked again as they are re
   (`restoredId`), so restoring again finds the copy instead of making another one. One that the
   device does not have keeps its IDs: a purge leaves no trace.
 - A notebook that arrives in the trash, or that is there for more than 30 days, counts its 30 days
-  from the restore (`NotebookCopy.trashedAt`).
+  from the restore (`NotebookCopy.trashedAt`), or from the date of the backup or its deletion there
+  if they are later: a clock behind would make its ink newer than its deletion, and the next merge
+  would take it out of the trash.
 - A damaged page file of the device is replaced through `PageStore`, which keeps a copy of it. One
   that the disk refuses to read is left alone.
-- A missing asset never stops the ink.
-- **Interruption**: the file is remembered just before the first change, and forgotten at the end.
-  The settings offer to resume. Restoring the same file again does the rest.
+- A missing asset never stops the ink. The report counts only those that a page shows. An asset
+  already here and good is not written again, only kept from the purge (`AssetImporter.import` with
+  its hash); a damaged one is replaced.
+- A page cut when the backup was made (a raw journal under `damaged/`) is restored with what could
+  be read, and counted with the damaged ones.
+- **Interruption**: the file is remembered just before the first change, and forgotten when that
+  same file is restored to its end, or ignored. Several can be remembered: restoring another file
+  does not forget them. The settings offer to resume each one. A resumed restore that fails before
+  any change says that what it did before stays (`BackupTask.Failed.wasResumed`).
 
 **For the automatic backup**: `backUp(isAutomatic)`, `hasChangedSinceLastBackup()` (a hash of the
-rows and of the versions of the ink, taken before the backup), `backups()`, `deleteAutomaticBackup()`,
-which reads the header again and refuses a backup made by hand.
+rows and of the versions of the ink, taken before the backup, and only while the last backup is
+still in the folder, by name), `backups()`, `deleteAutomaticBackup()`, which reads the header again
+and refuses a backup made by hand.
 
-`DocumentBackupStorage` is the only code that talks to the folder (`DocumentsContract`). Every
-exception of the other app becomes an `IOException`.
+**Last backup** shown in the settings: the one the app remembers if its file is still in the folder,
+else the newest one of the folder, from the headers of the files named `AndroidNotes…` (after a
+reinstall). In a slow cloud folder, reading these headers can take time.
+
+`DocumentBackupStorage` decides what to make of the answers of the folder, in plain Kotlin over
+`DocumentAccess`; `AndroidDocumentAccess` is the only code that talks to the folder
+(`DocumentsContract`). Every exception of the other app becomes an `IOException`.
 
 ## Undo and redo
 
