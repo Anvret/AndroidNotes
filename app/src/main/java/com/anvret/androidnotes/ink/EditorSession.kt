@@ -103,6 +103,9 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when [pages] followed the notebook, see [updatePages]. Set by the ViewModel. */
     var onPagesUpdated: (() -> Unit)? = null
 
+    /** Called once the selections followed a change of the ink. Set by the ViewModel. */
+    var onInkFollowed: (() -> Unit)? = null
+
     init {
         ink.onStrokesChanged = ::followInk
         ink.touches.onEnd = { waitingPages?.let { updatePages(it) } }
@@ -125,6 +128,7 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         selection.follow()
         images.follow()
         unlocking.follow()
+        onInkFollowed?.invoke()
     }
 
     /** What a finger was doing to the images is over. */

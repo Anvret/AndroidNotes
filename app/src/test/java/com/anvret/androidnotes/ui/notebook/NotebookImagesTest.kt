@@ -18,6 +18,7 @@ import com.anvret.androidnotes.data.ImageImportException
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageEdit
+import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.strokes.stroke
 import com.anvret.androidnotes.export.FakeNotebookExporter
@@ -444,6 +445,31 @@ class NotebookImagesTest {
         viewModel.undo()
         assertNull("it may not be true any more", state.imageMenu)
         assertEquals(1, shown().size)
+    }
+
+    @Test
+    fun `the menu of an image closes when a merge changes the images of its page`() {
+        repeat(2) { viewModel.importImage("uri", page.id) }
+        val (bottom, top) = saved()
+        openMenu(bottom.id)
+        val other = checkNotNull(viewModel.session.ink.pageInk(pages[1].id))
+        runBlocking {
+            viewModel.session.ink.showMerged(
+                pages[1].id,
+                PageStrokes(emptyList(), images = other.images),
+            )
+        }
+        assertTrue("nothing new there", state.imageMenu != null)
+
+        val deleted = top.copy(updatedAt = top.updatedAt + 1_000, deletedAt = top.updatedAt + 1_000)
+        runBlocking {
+            viewModel.session.ink.showMerged(
+                page.id,
+                PageStrokes(emptyList(), images = listOf(deleted)),
+            )
+        }
+
+        assertNull("bring forward is no longer possible", state.imageMenu)
     }
 
     @Test

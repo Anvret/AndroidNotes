@@ -155,6 +155,9 @@ class NotebookViewModel(
     private var pageCreation: Job? = null
     private var imageImport: Job? = null
 
+    /** The images of the page of the open image menu, as they were when it opened. */
+    private var menuImages: List<PageImage>? = null
+
     /** Changes at each import and each cancel: an old import that ends late says nothing. */
     private var imageImportNumber = 0
 
@@ -171,6 +174,7 @@ class NotebookViewModel(
             }
         }
         session.onPagesUpdated = ::onPagesUpdated
+        session.onInkFollowed = ::followImageMenu
         session.ink.onStrokeRefused = ::onReadOnlyPageTouched
         viewModelScope.launch { session.ink.readOnlyPages.collect { refreshReadOnly() } }
         viewModelScope.launch {
@@ -520,10 +524,20 @@ class NotebookViewModel(
                 canBringForward = images.broughtForward(image) != null,
                 canSendBackward = images.sentBackward(image) != null,
             )
+        menuImages = images
         _uiState.update { it.copy(imageMenu = menu) }
     }
 
-    fun closeImageMenu() = _uiState.update { it.copy(imageMenu = null) }
+    fun closeImageMenu() {
+        menuImages = null
+        _uiState.update { it.copy(imageMenu = null) }
+    }
+
+    /** What the menu says may not be true any more once an image of its page changed (a merge). */
+    private fun followImageMenu() {
+        val menu = _uiState.value.imageMenu ?: return
+        if (session.ink.pageInk(menu.pageId)?.images != menuImages) closeImageMenu()
+    }
 
     fun bringImageForward() = changeMenuImage { images, image -> images.broughtForward(image) }
 
