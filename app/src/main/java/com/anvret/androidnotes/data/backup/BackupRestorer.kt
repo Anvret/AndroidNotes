@@ -246,6 +246,8 @@ internal class BackupRestorer(
             note(BackupNoteKind.BACK_AS_COPY, if (id != saved.notebook.id) 1 else 0)
             val isTrashed = wasLive && withIOExceptions { dao.notebook(id) }?.deletedAt != null
             note(BackupNoteKind.MOVED_TO_TRASH, if (isTrashed) 1 else 0)
+            val isRefused = result.notebook == NotebookOutcome.DELETION_REFUSED
+            note(BackupNoteKind.DELETION_REFUSED, if (isRefused) 1 else 0)
             reportHiddenInk(saved, id, result, ::note)
         }
 

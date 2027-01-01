@@ -39,9 +39,10 @@ class FakeBackupRepository : BackupRepository {
         task.value = null
     }
 
-    override suspend fun forgetInterruptedRestore() {
+    override suspend fun forgetInterruptedRestore(restore: InterruptedRestore) {
         failure?.let { throw it }
-        saved.value = saved.value.copy(interruptedRestore = null)
+        saved.value =
+            saved.value.copy(interruptedRestores = saved.value.interruptedRestores - restore)
     }
 
     override suspend fun backUp(isAutomatic: Boolean) = throw NotImplementedError()

@@ -206,9 +206,14 @@
         <item quantity="one">Restauration terminée : %1$d carnet dans la sauvegarde.</item>
         <item quantity="other">Restauration terminée : %1$d carnets dans la sauvegarde.</item>
     </plurals>
+    <plurals name="restore_done_incomplete">
+        <item quantity="one">Restauration incomplète : %1$d carnet dans la sauvegarde.</item>
+        <item quantity="other">Restauration incomplète : %1$d carnets dans la sauvegarde.</item>
+    </plurals>
     <string name="backup_failed">La sauvegarde n\'a pas été faite. Vos carnets et vos sauvegardes précédentes n\'ont pas changé.</string>
     <string name="restore_unchanged">Rien n\'a été modifié sur cet appareil.</string>
     <string name="restore_partial">Ce qui est déjà restauré est gardé. Restaurer à nouveau le même fichier fera le reste.</string>
+    <string name="restore_resume_failed">Cette reprise n\'a rien changé. Ce que la restauration interrompue avait déjà restauré est gardé.</string>
     <string name="restore_cancelled">Restauration annulée.</string>
     <string name="restore_incomplete">Certains éléments n\'ont pas pu être restaurés. Restaurer à nouveau le même fichier fera le reste.</string>
     <!-- The name of the file. -->
@@ -277,5 +282,9 @@
     <plurals name="backup_note_moved_to_trash">
         <item quantity="one">%d carnet est passé à la corbeille, comme dans la sauvegarde, plus récente.</item>
         <item quantity="other">%d carnets sont passés à la corbeille, comme dans la sauvegarde, plus récente.</item>
+    </plurals>
+    <plurals name="backup_note_deletion_refused">
+        <item quantity="one">%d carnet est à la corbeille dans la sauvegarde, plus récente, mais reste ici : une partie de son écriture n\'a pas pu être lue et peut être plus récente.</item>
+        <item quantity="other">%d carnets sont à la corbeille dans la sauvegarde, plus récente, mais restent ici : une partie de leur écriture n\'a pas pu être lue et peut être plus récente.</item>
     </plurals>
 </resources>

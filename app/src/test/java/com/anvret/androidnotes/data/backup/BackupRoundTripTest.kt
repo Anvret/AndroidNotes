@@ -339,6 +339,23 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun `a deletion refused because ink cannot be read is told`() = runTest {
+        val from = device("from")
+        from.put(notebook(NOTEBOOK.copy(updatedAt = 9_000, deletedAt = 9_000), stroke(0)))
+        val backup = from.backUp()
+        val to = device("to")
+        val onlyHere = PAGE.copy(id = UUID(1, 2), orderKey = FractionalIndex("a1"))
+        to.put(notebook(NOTEBOOK, PAGE to listOf(stroke(0)), onlyHere to listOf(stroke(1))))
+        to.pageFile(onlyHere).writeBytes(to.pageFile(onlyHere).readBytes().also { it[20]++ })
+
+        assertEquals(
+            listOf(BackupNote(BackupNoteKind.DELETION_REFUSED, "Maths")),
+            to.restore(backup).notes,
+        )
+        assertNull(to.dao.notebooks.getValue(NOTEBOOK.id).deletedAt)
+    }
+
+    @Test
     fun `the images of a damaged page are restored and kept for its repair`() = runTest {
         val from = device("from")
         from.put(notebook(NOTEBOOK, stroke(0)))

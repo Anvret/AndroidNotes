@@ -39,8 +39,8 @@ interface BackupRepository {
     /** Forgets the result that [task] shows. */
     fun dismissTask()
 
-    /** Forgets the restore that did not end: see [BackupStatus.interruptedRestore]. */
-    suspend fun forgetInterruptedRestore()
+    /** Forgets a restore that did not end: see [BackupStatus.interruptedRestores]. */
+    suspend fun forgetInterruptedRestore(restore: InterruptedRestore)
 
     // For the automatic backup.
 
@@ -81,8 +81,11 @@ data class BackupStatus(
      * the app may have been reinstalled, or the file deleted.
      */
     val lastBackup: LastBackup? = null,
-    /** A restore that was cancelled, that failed, or during which the app was killed. */
-    val interruptedRestore: InterruptedRestore? = null,
+    /**
+     * The restores that were cancelled, that failed, or during which the app was killed, the oldest
+     * first. Each one stays until the same file is restored to its end, or it is forgotten.
+     */
+    val interruptedRestores: List<InterruptedRestore> = emptyList(),
 )
 
 /** @property at epoch milliseconds */
@@ -120,9 +123,14 @@ sealed interface BackupTask {
         val error: BackupError,
         /** A restore had started to change something. What is restored stays. */
         val isPartial: Boolean = false,
+        /**
+         * A restore that had been interrupted was resumed: what it restored then stays, even if
+         * this one changed nothing.
+         */
+        val wasResumed: Boolean = false,
     ) : BackupTask
 
-    /** A restore was cancelled after it had started to change something. */
+    /** A restore was cancelled after it had started to change something, or was resumed. */
     data object RestoreCancelled : BackupTask
 }
 
@@ -218,6 +226,12 @@ enum class BackupNoteKind {
 
     /** The notebook went to the trash, where it was in this newer backup. */
     MOVED_TO_TRASH,
+
+    /**
+     * The notebook is in the trash in this newer backup, but stays here: some of its ink could not
+     * be read, and may be newer.
+     */
+    DELETION_REFUSED,
 }
 
 /** Why a backup or a restore failed. For a restore, nothing was changed. */

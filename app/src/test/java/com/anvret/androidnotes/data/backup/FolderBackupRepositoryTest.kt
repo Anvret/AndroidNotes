@@ -17,6 +17,7 @@ import com.anvret.androidnotes.data.strokes.stroke
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -129,7 +130,7 @@ class FolderBackupRepositoryTest {
         repository.startRestore(uri)
         repository.awaitEnd()
         assertEquals(BackupTask.Failed(Kind.RESTORE, BackupError.DAMAGED), repository.task.value)
-        assertNull(repository.status.first().interruptedRestore)
+        assertEquals(emptyList<InterruptedRestore>(), repository.status.first().interruptedRestores)
         assertTrue(device.content().isEmpty())
         assertTrue(storage.keptFiles.isEmpty())
         backups.files[interrupted.fileName] = whole
@@ -145,13 +146,13 @@ class FolderBackupRepositoryTest {
         )
         device.restart()
         val restarted = repository(device)
-        assertEquals(interrupted, restarted.status.first().interruptedRestore)
+        assertEquals(listOf(interrupted), restarted.status.first().interruptedRestores)
         assertEquals(setOf(uri), storage.keptFiles)
 
         restarted.startRestore(uri)
         restarted.awaitEnd()
         assertTrue(restarted.task.value is BackupTask.Restored)
-        assertNull(restarted.status.first().interruptedRestore)
+        assertEquals(emptyList<InterruptedRestore>(), restarted.status.first().interruptedRestores)
         assertTrue(storage.keptFiles.isEmpty())
         assertEquals(from.content(), device.content())
     }
@@ -182,11 +183,11 @@ class FolderBackupRepositoryTest {
                 if (isPartial) BackupTask.RestoreCancelled else null,
                 repository.task.value,
             )
-            val remembered = repository.status.first().interruptedRestore
-            assertEquals(isPartial, remembered != null)
+            val remembered = repository.status.first().interruptedRestores
+            assertEquals(isPartial, remembered.isNotEmpty())
         }
-        repository.forgetInterruptedRestore()
-        assertNull(repository.status.first().interruptedRestore)
+        repository.forgetInterruptedRestore(repository.status.first().interruptedRestores.single())
+        assertEquals(emptyList<InterruptedRestore>(), repository.status.first().interruptedRestores)
         assertTrue(storage.keptFiles.isEmpty())
 
         repository.dismissTask()
@@ -198,6 +199,58 @@ class FolderBackupRepositoryTest {
         repository.awaitEnd()
         assertNull(repository.task.value)
         assertEquals(1, backups.files.size)
+    }
+
+    @Test
+    fun `each interrupted restore stays until its own file is restored to the end`() = runTest {
+        val from = device("from")
+        from.backUp(backups)
+        from.now += 5_000
+        from.app.strokes.save(PAGE, StrokeEdit(listOf(stroke(1))))
+        from.backUp(backups)
+        storage.folders["uri"] = backups
+        val (older, newer) = backups.list().sortedBy { it.name }
+        val device = TestDevice(this, File(folder.root, "to"))
+        suspend fun interruptedOf(repository: FolderBackupRepository) =
+            repository.status.map { status -> status.interruptedRestores.map { it.uri } }.first()
+
+        // Both stopped by a full disk after their first write.
+        var repository = repository(device)
+        for (file in listOf(older, newer)) {
+            device.failure = "No space left on device"
+            device.failFrom = device.steps + 1
+            repository.startRestore(file.uri)
+            repository.awaitEnd()
+            device.restart()
+            repository = repository(device)
+        }
+        assertEquals(listOf(older.uri, newer.uri), interruptedOf(repository))
+
+        // Its file is damaged now: nothing more changes, but what it did stays.
+        val olderBytes = backups.files.getValue(older.name)
+        backups.files[older.name] = olderBytes.copyOf(olderBytes.size / 2)
+        repository.startRestore(older.uri)
+        repository.awaitEnd()
+        assertEquals(
+            BackupTask.Failed(Kind.RESTORE, BackupError.DAMAGED, wasResumed = true),
+            repository.task.value,
+        )
+        assertEquals(listOf(older.uri, newer.uri), interruptedOf(repository))
+
+        repository.startRestore(newer.uri)
+        repository.awaitEnd()
+        assertTrue(repository.task.value is BackupTask.Restored)
+        assertEquals(listOf(older.uri), interruptedOf(repository))
+        assertEquals(setOf(older.uri), storage.keptFiles)
+
+        // Another backup in its place: it is restored, and that ends it.
+        backups.files[older.name] = backups.files.getValue(newer.name)
+        repository.startRestore(older.uri)
+        repository.awaitEnd()
+        assertTrue(repository.task.value is BackupTask.Restored)
+        assertEquals(emptyList<String>(), interruptedOf(repository))
+        assertTrue(storage.keptFiles.isEmpty())
+        assertEquals(from.content(), device.content())
     }
 
     // For the automatic backup.

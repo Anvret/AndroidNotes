@@ -7,6 +7,7 @@ import com.anvret.androidnotes.data.BackupNoteKind
 import com.anvret.androidnotes.data.BackupRepository
 import com.anvret.androidnotes.data.BackupStatus
 import com.anvret.androidnotes.data.BackupTask
+import com.anvret.androidnotes.data.InterruptedRestore
 import java.io.IOException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,14 +80,12 @@ class BackupViewModel(private val repository: BackupRepository) : ViewModel() {
     /** @param uri what the picker of files returned */
     fun startRestore(uri: String) = repository.startRestore(uri)
 
-    fun resumeRestore() {
-        _uiState.value.status?.interruptedRestore?.let { repository.startRestore(it.uri) }
-    }
+    fun resumeRestore(restore: InterruptedRestore) = repository.startRestore(restore.uri)
 
-    fun forgetInterruptedRestore() {
+    fun forgetInterruptedRestore(restore: InterruptedRestore) {
         viewModelScope.launch {
             try {
-                repository.forgetInterruptedRestore()
+                repository.forgetInterruptedRestore(restore)
             } catch (_: IOException) {
                 // It is still shown: the user can touch it again.
             }

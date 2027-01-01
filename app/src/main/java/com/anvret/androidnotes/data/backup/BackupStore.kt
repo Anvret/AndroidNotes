@@ -19,8 +19,8 @@ private val LAST_AT = longPreferencesKey("lastBackupAt")
 private val LAST_NAME = stringPreferencesKey("lastBackupName")
 private val LAST_IS_AUTOMATIC = booleanPreferencesKey("lastBackupIsAutomatic")
 private val LAST_STATE = stringPreferencesKey("lastBackupState")
-private val RESTORE_URI = stringPreferencesKey("restoreUri")
-private val RESTORE_NAME = stringPreferencesKey("restoreName")
+/** One line for each, the URI then a tab then the name. */
+private val RESTORES = stringPreferencesKey("interruptedRestores")
 
 /** What the app remembers about its backups. */
 internal data class BackupMemory(
@@ -31,7 +31,8 @@ internal data class BackupMemory(
     val lastBackup: LastBackup?,
     /** What [BackupCreator.currentState] gave just before the last backup. */
     val lastState: String?,
-    val interruptedRestore: InterruptedRestore?,
+    /** The oldest first. */
+    val interruptedRestores: List<InterruptedRestore>,
 )
 
 /** Keeps it in the [preferences] of the app: it stays on this device. */
@@ -62,15 +63,18 @@ internal class BackupStore(private val preferences: DataStore<Preferences>) {
         }
     }
 
-    suspend fun saveInterruptedRestore(restore: InterruptedRestore?) {
+    /** In place of the one of the same file, if there is one. */
+    suspend fun addInterruptedRestore(restore: InterruptedRestore) {
         preferences.edit {
-            if (restore == null) {
-                it -= RESTORE_URI
-                it -= RESTORE_NAME
-            } else {
-                it[RESTORE_URI] = restore.uri
-                it[RESTORE_NAME] = restore.fileName
-            }
+            val others = it.interruptedRestores().filter { old -> old.uri != restore.uri }
+            it.saveInterruptedRestores(others + restore)
+        }
+    }
+
+    /** Only that of this file: the others are still to end. */
+    suspend fun removeInterruptedRestore(uri: String) {
+        preferences.edit {
+            it.saveInterruptedRestores(it.interruptedRestores().filter { old -> old.uri != uri })
         }
     }
 }
@@ -82,9 +86,24 @@ private fun MutablePreferences.forgetLastBackup() {
     this -= LAST_STATE
 }
 
+private fun Preferences.interruptedRestores(): List<InterruptedRestore> =
+    this[RESTORES].orEmpty().lines().mapNotNull { line ->
+        val uri = line.substringBefore('\t')
+        if (uri.isEmpty()) null else InterruptedRestore(uri, line.substringAfter('\t', ""))
+    }
+
+private fun MutablePreferences.saveInterruptedRestores(restores: List<InterruptedRestore>) {
+    if (restores.isEmpty()) {
+        this -= RESTORES
+        return
+    }
+    // A content URI is encoded: it has neither. A name could.
+    this[RESTORES] =
+        restores.joinToString("\n") { "${it.uri}\t${it.fileName.replace(Regex("[\t\n\r]"), " ")}" }
+}
+
 private fun Preferences.toMemory(): BackupMemory {
     val at = this[LAST_AT]
-    val restoreUri = this[RESTORE_URI]
     return BackupMemory(
         folderUri = this[FOLDER_URI],
         folderName = this[FOLDER_NAME],
@@ -93,7 +112,6 @@ private fun Preferences.toMemory(): BackupMemory {
                 LastBackup(it, this[LAST_NAME].orEmpty(), this[LAST_IS_AUTOMATIC] ?: false)
             },
         lastState = this[LAST_STATE],
-        interruptedRestore =
-            restoreUri?.let { InterruptedRestore(it, this[RESTORE_NAME].orEmpty()) },
+        interruptedRestores = interruptedRestores(),
     )
 }

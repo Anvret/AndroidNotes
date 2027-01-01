@@ -70,16 +70,16 @@ class BackupViewModelTest {
     }
 
     @Test
-    fun `an interrupted restore is resumed from its file, or forgotten`() {
-        viewModel.resumeRestore()
-        assertTrue(repository.restoredUris.isEmpty())
+    fun `an interrupted restore is resumed from its file, or forgotten alone`() {
+        val first = InterruptedRestore("u", "a.zip")
+        val second = InterruptedRestore("v", "b.zip")
+        repository.saved.value = BackupStatus(interruptedRestores = listOf(first, second))
 
-        repository.saved.value = BackupStatus(interruptedRestore = InterruptedRestore("u", "a.zip"))
-        viewModel.resumeRestore()
-        assertEquals(listOf("u"), repository.restoredUris)
+        viewModel.resumeRestore(second)
+        assertEquals(listOf("v"), repository.restoredUris)
 
-        viewModel.forgetInterruptedRestore()
-        assertNull(state.status?.interruptedRestore)
+        viewModel.forgetInterruptedRestore(first)
+        assertEquals(listOf(second), state.status?.interruptedRestores)
     }
 
     @Test

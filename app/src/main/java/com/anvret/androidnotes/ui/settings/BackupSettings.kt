@@ -103,8 +103,8 @@ private class BackupActions(
     val onChooseFolder: () -> Unit = {},
     val onBackUp: () -> Unit = {},
     val onRestore: () -> Unit = {},
-    val onResume: () -> Unit = {},
-    val onForget: () -> Unit = {},
+    val onResume: (InterruptedRestore) -> Unit = {},
+    val onForget: (InterruptedRestore) -> Unit = {},
     val onCancel: () -> Unit = {},
     val onDismiss: () -> Unit = {},
 )
@@ -124,8 +124,9 @@ private fun BackupContent(uiState: BackupUiState, actions: BackupActions) {
             is BackupTask.Running -> Progress(task, actions.onCancel)
             else -> Result(task, actions.onDismiss)
         }
-        val interrupted = status?.interruptedRestore
-        if (interrupted != null && !uiState.isRunning) Interrupted(interrupted, actions)
+        if (status != null && !uiState.isRunning) {
+            for (interrupted in status.interruptedRestores) Interrupted(interrupted, actions)
+        }
     }
 }
 
@@ -247,17 +248,18 @@ private fun Result(task: BackupTask, onDismiss: () -> Unit) {
             }
             is BackupTask.Restored -> {
                 val report = task.report
-                Text(
+                val done =
                     pluralStringResource(
-                        R.plurals.restore_done,
+                        if (report.incomplete == null) R.plurals.restore_done
+                        else R.plurals.restore_done_incomplete,
                         report.notebookCount,
                         report.notebookCount,
-                    ),
-                )
+                    )
                 report.incomplete?.let { error ->
-                    ErrorText(stringResource(R.string.restore_incomplete))
+                    ErrorText(done)
                     ErrorText(stringResource(error.message(BackupTask.Kind.RESTORE)))
-                }
+                    ErrorText(stringResource(R.string.restore_incomplete))
+                } ?: Text(done)
                 Notes(report.notes)
             }
             is BackupTask.Failed -> {
@@ -266,6 +268,7 @@ private fun Result(task: BackupTask, onDismiss: () -> Unit) {
                     when {
                         task.kind == BackupTask.Kind.BACKUP -> R.string.backup_failed
                         task.isPartial -> R.string.restore_partial
+                        task.wasResumed -> R.string.restore_resume_failed
                         else -> R.string.restore_unchanged
                     }
                 Text(stringResource(rest))
@@ -296,8 +299,12 @@ private fun Interrupted(restore: InterruptedRestore, actions: BackupActions) {
     Block {
         Text(stringResource(R.string.restore_interrupted, restore.fileName))
         Buttons {
-            Button(onClick = actions.onResume) { Text(stringResource(R.string.restore_resume)) }
-            TextButton(onClick = actions.onForget) { Text(stringResource(R.string.restore_ignore)) }
+            Button(onClick = { actions.onResume(restore) }) {
+                Text(stringResource(R.string.restore_resume))
+            }
+            TextButton(onClick = { actions.onForget(restore) }) {
+                Text(stringResource(R.string.restore_ignore))
+            }
         }
     }
 }
@@ -383,6 +390,7 @@ private val BackupNoteKind.message: Int
             BackupNoteKind.REPAIRED_PAGES -> R.plurals.backup_note_repaired
             BackupNoteKind.BACK_AS_COPY -> R.plurals.backup_note_back_as_copy
             BackupNoteKind.MOVED_TO_TRASH -> R.plurals.backup_note_moved_to_trash
+            BackupNoteKind.DELETION_REFUSED -> R.plurals.backup_note_deletion_refused
         }
 
 @Composable

@@ -73,7 +73,7 @@ internal class FolderBackupRepository(
                     folder?.name ?: memory.folderName,
                     isFolderMissing = memory.folderUri != null && folder == null,
                     if (folder == null) memory.lastBackup else lastBackup(folder, memory),
-                    memory.interruptedRestore,
+                    memory.interruptedRestores,
                 )
             }
             .flowOn(dispatcher)
@@ -106,16 +106,24 @@ internal class FolderBackupRepository(
         }
 
     override fun startRestore(uri: String) {
-        var isPartial = false
-        start(Kind.RESTORE, isPartial = { isPartial }) { onProgress ->
-            BackupTask.Restored(restore(uri, onProgress) { isPartial = true })
+        val state = RestoreState()
+        start(Kind.RESTORE, state) { onProgress ->
+            BackupTask.Restored(restore(uri, state, onProgress))
         }
     }
 
-    /** @param isPartial whether a restore that stops has already changed something */
+    /** What a restore that stops has already done. */
+    private class RestoreState {
+        /** It had started to change something. */
+        var isPartial = false
+
+        /** It resumes one that had changed something already. */
+        var wasResumed = false
+    }
+
     private fun start(
         kind: Kind,
-        isPartial: () -> Boolean = { false },
+        restore: RestoreState? = null,
         action: suspend ((BackupProgress) -> Unit) -> BackupTask,
     ) {
         // One that is being cancelled still runs.
@@ -132,7 +140,12 @@ internal class FolderBackupRepository(
                         }
                     }
                 } catch (e: IOException) {
-                    BackupTask.Failed(kind, e.toBackupError(), isPartial())
+                    BackupTask.Failed(
+                        kind,
+                        e.toBackupError(),
+                        isPartial = restore?.isPartial == true,
+                        wasResumed = restore?.wasResumed == true,
+                    )
                 }
             folderChecks.update { it + 1 }
         }
@@ -140,7 +153,8 @@ internal class FolderBackupRepository(
         // Also if it is cancelled before it starts.
         started.invokeOnCompletion { cause ->
             if (cause is CancellationException) {
-                val result = if (isPartial()) BackupTask.RestoreCancelled else null
+                val hasChanged = restore != null && (restore.isPartial || restore.wasResumed)
+                val result = if (hasChanged) BackupTask.RestoreCancelled else null
                 // The next one may have started already.
                 _task.update {
                     if ((it as? BackupTask.Running)?.isCancelling == true) result else it
@@ -156,15 +170,16 @@ internal class FolderBackupRepository(
 
     override fun dismissTask() = _task.update { it as? BackupTask.Running }
 
+    /** The other interrupted restores stay: each one has changed something of its own. */
     private suspend fun restore(
         uri: String,
+        state: RestoreState,
         onProgress: (BackupProgress) -> Unit,
-        onStarted: () -> Unit,
     ): RestoreReport =
         withContext(dispatcher) {
-            val previous = store.memory.first().interruptedRestore
+            var isRemembered = store.memory.first().interruptedRestores.any { it.uri == uri }
+            state.wasResumed = isRemembered
             storage.keepFile(uri)
-            var isRemembered = previous?.uri == uri
             try {
                 val file = storage.file(uri)
                 val report =
@@ -172,17 +187,14 @@ internal class FolderBackupRepository(
                         file::openInput,
                         file.size(),
                         onChecked = {
-                            store.saveInterruptedRestore(InterruptedRestore(uri, file.name))
+                            store.addInterruptedRestore(InterruptedRestore(uri, file.name))
                             isRemembered = true
-                            if (previous != null && previous.uri != uri) {
-                                storage.releaseFile(previous.uri)
-                            }
-                            onStarted()
+                            state.isPartial = true
                         },
                         onProgress,
                     )
                 if (report.incomplete == null) {
-                    store.saveInterruptedRestore(null)
+                    store.removeInterruptedRestore(uri)
                     isRemembered = false
                 }
                 report
@@ -191,10 +203,9 @@ internal class FolderBackupRepository(
             }
         }
 
-    override suspend fun forgetInterruptedRestore() =
+    override suspend fun forgetInterruptedRestore(restore: InterruptedRestore) =
         withContext(dispatcher) {
-            val restore = store.memory.first().interruptedRestore ?: return@withContext
-            store.saveInterruptedRestore(null)
+            store.removeInterruptedRestore(restore.uri)
             storage.releaseFile(restore.uri)
         }
 
