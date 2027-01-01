@@ -37,6 +37,7 @@ import com.anvret.androidnotes.data.toModel
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.testSession
 import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import java.io.File
@@ -757,6 +758,74 @@ class NotebookMergerTest {
         session.selection.delete()
         assertEquals(listOf(stroke(0), stroke(2)), session.shown().map { it.stroke })
     }
+
+    @Test
+    fun `on screen a merge shows the images too, and a selected image follows it`() = runTest {
+        val device = Device()
+        val here = device.addAsset("here")
+        val mine = image(0).copy(assetHash = here)
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)), listOf(mine))))
+        val session = open(device)
+        session.images.select(PAGE, mine.id)
+        assertEquals(mine, session.images.selected?.image)
+
+        val cropped = mine.copy(updatedAt = 9_000, crop = ImageCrop(0f, 0f, 0.5f, 0.5f))
+        val added = image(1).copy(assetHash = here)
+        device.merge(state(NOTEBOOK, PAGE to PageContent(emptyList(), listOf(cropped, added))))
+
+        assertEquals(listOf(cropped, added), session.ink.pageInk(PAGE.id)?.images)
+        assertEquals(cropped, session.images.selected?.image)
+        assertEquals(device.app.strokes.load(PAGE).images, session.ink.pageInk(PAGE.id)?.images)
+
+        val deleted = cropped.copy(updatedAt = 9_500, deletedAt = 9_500)
+        device.merge(state(NOTEBOOK, PAGE to PageContent(emptyList(), listOf(deleted))))
+        assertNull("gone with its image", session.images.selected)
+        assertEquals(listOf(deleted, added), session.ink.pageInk(PAGE.id)?.images)
+    }
+
+    @Test
+    fun `an image whose asset is missing is merged into a page with its row, and told`() = runTest {
+        val device = Device()
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)))))
+        val session = open(device)
+        val image = image(0)
+
+        val result = device.merge(state(NOTEBOOK, PAGE to PageContent(emptyList(), listOf(image))))
+
+        assertEquals(PageOutcome.Merged, result.pages[PAGE.id])
+        assertEquals(setOf(image.assetHash), result.missingAssets)
+        assertEquals(setOf(PageAssetEntity(PAGE.id, image.assetHash.value)), device.dao.assets)
+        assertEquals(listOf(image), device.app.strokes.load(PAGE).images)
+        assertEquals(listOf(image), session.ink.pageInk(PAGE.id)?.images)
+        assertEquals(listOf(stroke(0)), session.shown().map { it.stroke })
+    }
+
+    @Test
+    fun `an asset row that cannot be saved leaves the page as it was, and the next merge ends it`() =
+        runTest {
+            val device = Device()
+            val local = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)), listOf(image(0))))
+            device.put(local)
+            val session = open(device)
+            val files = device.fileBytes()
+            val copy =
+                state(
+                    NOTEBOOK,
+                    PAGE to PageContent(listOf(stroke(1)), listOf(image(0), image(1))),
+                )
+            device.failFrom = device.steps
+
+            val result = device.merge(copy)
+
+            assertTrue(result.pages[PAGE.id] is PageOutcome.Failed)
+            assertEquals(files, device.fileBytes())
+            assertEquals(listOf(image(0)), session.ink.pageInk(PAGE.id)?.images)
+
+            device.failFrom = Int.MAX_VALUE
+            assertTrue(device.merge(copy).isComplete)
+            assertEquals(listOf(image(0), image(1)), session.ink.pageInk(PAGE.id)?.images)
+            assertEquals(listOf(stroke(0), stroke(1)), session.shown().map { it.stroke })
+        }
 
     private class FakeOpenInk : OpenInk {
         val settled = mutableListOf<UUID>()

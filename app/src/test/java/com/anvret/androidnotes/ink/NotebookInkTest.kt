@@ -6,6 +6,7 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.image
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
@@ -564,6 +565,41 @@ class NotebookInkTest {
         val after = checkNotNull(ink.pageInk(page.id))
         assertEquals(longer, after.strokes.single().shape.stroke.points)
         assertFalse(before.origin === after.origin)
+    }
+
+    @Test
+    fun `a merge shows the images of the other copy on an open page`() = runBlocking {
+        val mine = image(0)
+        storage.images[page.id] = listOf(mine)
+        ink.keepLoaded(emptyList())
+        ink.keepLoaded(pages.take(1))
+        var changes = 0
+        ink.onInkChanged = { changes++ }
+        val moved = mine.copy(updatedAt = 9_000, centerX = 1)
+        val added = image(1)
+
+        ink.showMerged(page.id, PageStrokes(emptyList(), images = listOf(moved, added)))
+
+        assertEquals(listOf(moved, added), ink.pageInk(page.id)?.images)
+        assertEquals(1, changes)
+        val deleted = added.copy(updatedAt = 9_500, deletedAt = 9_500)
+        ink.showMerged(page.id, PageStrokes(emptyList(), images = listOf(deleted)))
+        assertEquals(listOf(moved, deleted), ink.pageInk(page.id)?.images)
+        assertEquals(2, changes)
+        assertFalse("not in the history", history.state.value.canUndo)
+    }
+
+    @Test
+    fun `images that merges gave during a read are not lost`() {
+        ink.keepLoaded(emptyList())
+        val gate = holdLoads()
+        ink.keepLoaded(pages.take(1))
+        val theirs = image(1)
+        scope.launch { ink.showMerged(page.id, PageStrokes(emptyList(), images = listOf(theirs))) }
+
+        gate.complete(Unit)
+
+        assertEquals(listOf(theirs), ink.pageInk(page.id)?.images)
     }
 
     /** A stroke written on another device. */

@@ -31,13 +31,16 @@ internal data class PageState(val page: Page, val content: PageContent)
 internal fun mergeStrokes(a: List<Stroke>, b: List<Stroke>): List<Stroke> =
     union(a, b, { it.id }, ::mergeStroke).sortedWith(Stroke.DRAWING_ORDER)
 
+/**
+ * All the images of both copies, in drawing order, the deleted ones included: for each ID the
+ * newest state, whatever changed in it (place, size, turn, crop, lock, order, deletion).
+ */
+internal fun mergeImages(a: List<PageImage>, b: List<PageImage>): List<PageImage> =
+    union(a, b, { it.id }) { x, y -> maxOf(x, y, IMAGE_ORDER) }.sortedWith(PageImage.DRAWING_ORDER)
+
 /** The strokes and the images of both copies, in drawing order, the deleted ones included. */
 internal fun mergeContents(a: PageContent, b: PageContent) =
-    PageContent(
-        mergeStrokes(a.strokes, b.strokes),
-        union(a.images, b.images, { it.id }) { x, y -> maxOf(x, y, IMAGE_ORDER) }
-            .sortedWith(PageImage.DRAWING_ORDER),
-    )
+    PageContent(mergeStrokes(a.strokes, b.strokes), mergeImages(a.images, b.images))
 
 /**
  * Two copies of one page: the newest `updatedAt` wins, and ink newer than the deletion cancels it

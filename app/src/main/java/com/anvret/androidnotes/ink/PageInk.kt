@@ -4,10 +4,10 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.merge.hasSameInkAs
+import com.anvret.androidnotes.data.merge.mergeImages
 import com.anvret.androidnotes.data.merge.mergeStrokes
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.PageImage
-import com.anvret.androidnotes.model.Stroke
 import java.util.UUID
 
 /** How many changes a page remembers for the pictures drawn before them. */
@@ -117,18 +117,20 @@ private constructor(
     }
 
     /**
-     * The page once merged with the strokes of another copy of it. Better off the main thread.
-     * Those of this page that the copy does not have stay. Returns this same object if the copy has
-     * nothing new.
+     * The page once merged with the strokes and the images of another copy of it, by the rules of
+     * the files. Better off the main thread. Those of this page that the copy does not have stay.
+     * Returns this same object if the copy has nothing new.
      */
-    fun mergedWith(copy: List<Stroke>): PageInk {
+    fun mergedWith(copy: PageStrokes): PageInk {
+        val mergedImages = mergeImages(images, copy.images)
+        val images = if (mergedImages == images) images else mergedImages
         val places = HashMap<UUID, PageStroke>(strokes.size * 2)
         for (stroke in strokes) places[stroke.stroke.id] = stroke
         val toggled = ArrayList<PageStroke>()
         var isChanged = false
         var hasOtherInk = false
         val result =
-            mergeStrokes(strokes.map { it.stroke }, copy).map { stroke ->
+            mergeStrokes(strokes.map { it.stroke }, copy.strokes).map { stroke ->
                 val current = places[stroke.id]
                 if (current?.stroke === stroke) return@map current
                 isChanged = true
@@ -142,10 +144,12 @@ private constructor(
                 }.also { if (it.isShown != (current?.isShown == true)) toggled += it }
             }
         return when {
-            !isChanged -> this
+            // Images are not in the pictures of the ink: no other version for them.
+            !isChanged ->
+                if (images === this.images) this else changed(strokes, emptyList(), images)
             // Never seen: one copy was damaged. The pictures of the page cannot be completed.
             hasOtherInk -> withoutPast(result, images)
-            else -> changed(result, toggled)
+            else -> changed(result, toggled, images)
         }
     }
 

@@ -151,7 +151,7 @@ class NotebookInk(
                 val older = ink
                 ink =
                     withContext(computing) {
-                        copies.fold(older) { result, copy -> result.mergedWith(copy.strokes) }
+                        copies.fold(older) { result, copy -> result.mergedWith(copy) }
                     }
             }
             // From here on nothing suspends until the page has its ink.
@@ -712,7 +712,7 @@ class NotebookInk(
                 loaded.missedMerges += content
                 return
             }
-            val merged = withContext(computing) { ink.mergedWith(content.strokes) }
+            val merged = withContext(computing) { ink.mergedWith(content) }
             touches.awaitEnd()
             // Unless a stroke was written meanwhile: then start again from it.
             if (loadedPages[pageId] !== loaded || loaded.ink !== ink) continue
