@@ -316,20 +316,32 @@ class BackupCreatorTest {
     @Test
     fun `a cancelled backup leaves nothing`() = runTest {
         val device = device()
-        for (step in BackupStep.entries.take(4)) {
-            val backups = MemoryFolder()
-            lateinit var creating: Deferred<*>
-            creating = async {
-                device.app.creator.create(backups, isAutomatic = false) {
-                    if (it.step == step) creating.cancel()
+        device.addAsset("photo", PAGE)
+        for (canRename in listOf(true, false)) {
+            // A folder that cannot rename also checks a copy with the final name.
+            for (isCopy in listOf(false, true)) {
+                for (step in BackupStep.entries.take(4)) {
+                    if (isCopy && step != BackupStep.CHECKING) continue
+                    val backups = MemoryFolder()
+                    backups.canRename = canRename
+                    lateinit var creating: Deferred<*>
+                    creating = async {
+                        device.app.creator.create(backups, isAutomatic = false) {
+                            val hasCopy = backups.files.keys.any { !BackupNames.isTemporary(it) }
+                            if (it.step == step && hasCopy == isCopy) creating.cancel()
+                        }
+                    }
+                    val error = runCatching { creating.await() }.exceptionOrNull()
+
+                    val case = "$step, copy: $isCopy, rename: $canRename"
+                    if (canRename && isCopy) {
+                        assertEquals(case, null, error)
+                        continue
+                    }
+                    assertTrue(case, error is CancellationException)
+                    assertEquals(case, emptySet<String>(), backups.files.keys)
                 }
             }
-            val error = runCatching { creating.await() }.exceptionOrNull()
-
-            // This device has no asset to write.
-            if (step == BackupStep.WRITING_ASSETS) continue
-            assertTrue("$step", error is CancellationException)
-            assertTrue("$step", backups.files.isEmpty())
         }
     }
 
