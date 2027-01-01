@@ -15,6 +15,7 @@ import com.anvret.androidnotes.model.StrokePoints
 import java.util.UUID
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -304,13 +305,49 @@ class MergeRulesTest {
         assertEquals("showed on A4", cut, hidden(a5, line(100, 160)))
         assertEquals("entirely out, on any paper", cut, hidden(PAGE, line(220, 230)))
         assertEquals("erased", none, hidden(a5, line(160).withDeletedAt(5, now = 5)))
-        assertEquals(
-            "its center is out",
-            cut,
-            hidden(a5, line(1), image(0).copy(centerX = 160_000)),
-        )
         assertEquals(setOf(HiddenInk.ON_DELETED_PAGE), hidden(deleted, line(1)))
         assertEquals(none, hidden(deleted, line(1).withDeletedAt(5, now = 5)))
+    }
+
+    @Test
+    fun `the part of an image that showed on the other paper is told`() {
+        // 40 x 20 mm in the middle of the height of an A5 page, 148 mm wide.
+        fun imageAt(xMm: Int, change: PageImage.() -> PageImage = { this }) =
+            image(0)
+                .copy(centerX = xMm * 1_000, centerY = 100_000, width = 40_000, height = 20_000)
+                .change()
+        fun isCut(image: PageImage, page: Page = PAGE.withFormat(PageFormat.A5)): Boolean =
+            PageState(page, PageContent(emptyList(), listOf(image)))
+                .hiddenInk(listOf(PAGE.size, page.size)) == setOf(HiddenInk.PAST_THE_EDGE)
+        val quarterTurn = (Math.PI / 2).toFloat()
+
+        assertFalse("exactly to the edge", isCut(imageAt(128)))
+        assertTrue("its center still shows", isCut(imageAt(140)))
+        assertTrue("entirely out", isCut(imageAt(180)))
+        assertFalse("erased", isCut(imageAt(180) { copy(deletedAt = 5) }))
+        assertFalse("crosses the edge of its only paper", isCut(imageAt(200), PAGE))
+        assertTrue("only touches its paper", isCut(imageAt(230), PAGE))
+        assertFalse("crosses the left of both", isCut(imageAt(0)))
+        // 20 mm wide once turned.
+        assertFalse("turned", isCut(imageAt(138) { copy(rotation = quarterTurn) }))
+        assertTrue("turned too close", isCut(imageAt(139) { copy(rotation = quarterTurn) }))
+        assertFalse("cropped", isCut(imageAt(148) { copy(crop = ImageCrop(0f, 0f, 0.5f, 1f)) }))
+        assertTrue(
+            "the wrong side cropped",
+            isCut(imageAt(148) { copy(crop = ImageCrop(0.5f, 0f, 1f, 1f)) }),
+        )
+        // The left half goes to the top: from 80 to 100 mm down.
+        val turnedCrop = { yMm: Int ->
+            imageAt(74) {
+                copy(
+                    centerY = yMm * 1_000,
+                    rotation = quarterTurn,
+                    crop = ImageCrop(0f, 0f, 0.5f, 1f),
+                )
+            }
+        }
+        assertFalse("cropped, then turned clockwise", isCut(turnedCrop(210)))
+        assertTrue(isCut(turnedCrop(211)))
     }
 
     // Notebooks.

@@ -89,6 +89,12 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
 
     override suspend fun merge(page: Page, copy: PageStrokes): PageStrokes = notFaked()
 
+    override suspend fun loadForBackup(page: Page): StoredPage = notFaked()
+
+    override suspend fun replaceDamaged(page: Page, copy: PageStrokes): PageStrokes = notFaked()
+
+    override suspend fun saveDamagedPage(page: Page, files: List<DamagedFile>): Unit = notFaked()
+
     override fun inkVersions(page: Page): Flow<String> = notFaked()
 
     override suspend fun deleteNotebook(notebookId: UUID): Unit = notFaked()

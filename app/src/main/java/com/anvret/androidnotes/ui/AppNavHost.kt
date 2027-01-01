@@ -19,6 +19,7 @@ import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
 import com.anvret.androidnotes.ui.notebook.NotebookViewModel
+import com.anvret.androidnotes.ui.settings.BackupViewModel
 import com.anvret.androidnotes.ui.settings.SettingsScreen
 import com.anvret.androidnotes.ui.settings.SettingsViewModel
 import com.anvret.androidnotes.ui.trash.TrashScreen
@@ -144,6 +145,7 @@ fun AppNavHost(container: AppContainer) {
         composable<SettingsRoute>(popExitTransition = { ExitTransition.None }) {
             SettingsScreen(
                 viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
+                backupViewModel = viewModel { BackupViewModel(container.backupRepository) },
                 // To the library or the notebook. A second tap finds no settings to close.
                 onBack = { navController.popBackStack<SettingsRoute>(inclusive = true) },
             )

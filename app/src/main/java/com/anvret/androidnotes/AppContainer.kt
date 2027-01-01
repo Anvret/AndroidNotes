@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.anvret.androidnotes.data.AssetRepository
+import com.anvret.androidnotes.data.BackupRepository
 import com.anvret.androidnotes.data.DataStoreSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolSettingsRepository
 import com.anvret.androidnotes.data.DataStoreToolbarRepository
@@ -23,6 +24,12 @@ import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.assets.FileAssetRepository
+import com.anvret.androidnotes.data.backup.AndroidDocumentAccess
+import com.anvret.androidnotes.data.backup.BackupCreator
+import com.anvret.androidnotes.data.backup.BackupRestorer
+import com.anvret.androidnotes.data.backup.BackupStore
+import com.anvret.androidnotes.data.backup.DocumentBackupStorage
+import com.anvret.androidnotes.data.backup.FolderBackupRepository
 import com.anvret.androidnotes.data.images.AndroidImageCodec
 import com.anvret.androidnotes.data.images.ContentImageSource
 import com.anvret.androidnotes.data.images.FileImageImporter
@@ -142,5 +149,22 @@ class AppContainer(context: Context, scope: CoroutineScope) {
             assetRepository,
             trashPurge,
             openNotebooks,
+        )
+
+    /** One instance for the whole app: it runs one backup or restore at a time. */
+    val backupRepository: BackupRepository =
+        FolderBackupRepository(
+            BackupStore(preferences),
+            DocumentBackupStorage(AndroidDocumentAccess(context.contentResolver)),
+            BackupCreator(
+                database.notebookDao(),
+                roomNotebookRepository,
+                strokeRepository,
+                assetRepository,
+                openNotebooks,
+                deviceIdStore::get,
+            ),
+            BackupRestorer(database.notebookDao(), assetRepository, notebookMerger),
+            scope,
         )
 }

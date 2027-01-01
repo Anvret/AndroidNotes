@@ -112,10 +112,13 @@ internal fun PageState.hiddenInk(papers: List<PageSize>): Set<HiddenInk> {
                 }
             }
     }
-    if (
-        strokes.any { isCut(it.points) } ||
-            images.any { !page.size.contains(it.centerX, it.centerY) }
-    ) {
+    /** An image can cross the edge of its own page too. */
+    fun isCut(image: PageImage): Boolean {
+        val outline = Outline.of(image)
+        return outline.on(page.size) == null ||
+            others.any { outline.on(it)?.fitsOn(page.size) == false }
+    }
+    if (strokes.any { isCut(it.points) } || images.any { isCut(it) }) {
         hidden += HiddenInk.PAST_THE_EDGE
     }
     return hidden

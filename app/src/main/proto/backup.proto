@@ -1,0 +1,74 @@
+// The metadata of a backup file (ADR 0006, docs/ARCHITECTURE.md). Never reuse or renumber a field. An
+// app ignores the fields it does not know. A change that an older app would misread, a new value of
+// a name included, raises BACKUP_VERSION in BackupFormat.kt: older apps then refuse the file.
+syntax = "proto3";
+
+package com.anvret.androidnotes.data.proto;
+
+// The first entry of the ZIP: tells what the file is without reading all of it.
+message BackupHeader {
+  uint32 backup_version = 1;
+  // Epoch milliseconds, like every date below.
+  int64 created_at = 2;
+  // Whether the app made it by itself: only those can be deleted by the app.
+  bool automatic = 3;
+  // UUID, 16 bytes, like every ID below. The device that made it.
+  bytes device_id = 4;
+}
+
+// The last entry of the ZIP, so a file cut anywhere before its end has none.
+message BackupManifest {
+  // The same as the first entry.
+  BackupHeader header = 1;
+  repeated BackupNotebook notebooks = 2;
+  // All the other entries of the ZIP.
+  repeated BackupEntry entries = 3;
+}
+
+message BackupEntry {
+  string name = 1;
+  uint64 size = 2;
+  // 32 bytes.
+  bytes sha256 = 3;
+}
+
+// A row of the database. The names of the formats, orientations, backgrounds and kinds are those of
+// the enums of the app, as in the database.
+message BackupNotebook {
+  bytes id = 1;
+  string title = 2;
+  string default_format = 3;
+  string default_orientation = 4;
+  string default_background = 5;
+  int64 created_at = 6;
+  int64 updated_at = 7;
+  // Present if it was in the trash.
+  optional int64 deleted_at = 8;
+  bytes device_id = 9;
+  // In order, the deleted ones included.
+  repeated BackupPage pages = 10;
+}
+
+message BackupPage {
+  bytes id = 1;
+  // Fractional index.
+  string order_key = 2;
+  string format = 3;
+  string orientation = 4;
+  string background = 5;
+  int64 created_at = 6;
+  int64 updated_at = 7;
+  optional int64 deleted_at = 8;
+  bytes device_id = 9;
+  float width_mm = 10;
+  float height_mm = 11;
+  // The three below: only for an imported page. SHA-256, 32 bytes.
+  bytes source_hash = 12;
+  string source_kind = 13;
+  optional uint32 source_page_index = 14;
+  // The page could not be read: its files are in the backup as they were.
+  bool unreadable = 15;
+  // SHA-256, 32 bytes each: all the assets that the page uses, its source and the images of its
+  // file included, deleted ones too. Those of an unreadable page are known only from here.
+  repeated bytes asset_hashes = 16;
+}

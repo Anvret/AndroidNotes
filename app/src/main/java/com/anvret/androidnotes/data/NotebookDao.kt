@@ -72,6 +72,16 @@ interface NotebookDao {
     /** Inserts the page and the assets it uses in one transaction. */
     @Insert suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>)
 
+    // The backup and the restore.
+
+    /** All of them, those in the trash or being purged included. */
+    @Query("SELECT * FROM notebook ORDER BY createdAt, id")
+    suspend fun allNotebooks(): List<NotebookEntity>
+
+    /** The hashes of the assets that a page uses, or used. */
+    @Query("SELECT hash FROM page_asset WHERE pageId = :pageId ORDER BY hash")
+    suspend fun assetsOf(pageId: UUID): List<String>
+
     // The merge.
 
     @Insert suspend fun insertNotebook(notebook: NotebookEntity)

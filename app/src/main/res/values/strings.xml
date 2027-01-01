@@ -196,4 +196,124 @@
     <string name="pdf_strokes_line">Ligne simple</string>
     <string name="settings_load_error">Impossible de lire les paramètres</string>
     <string name="settings_save_error">Le paramètre n\'a pas pu être enregistré. Vérifiez l\'espace disponible.</string>
+
+    <!-- Backup, in the settings -->
+    <string name="settings_backup">Sauvegarde</string>
+    <string name="backup_folder">Dossier de sauvegarde</string>
+    <string name="backup_choose_folder">Choisir un dossier</string>
+    <string name="backup_no_folder">Choisissez un dossier pour pouvoir sauvegarder vos carnets.</string>
+    <string name="backup_folder_missing">Le dossier de sauvegarde est introuvable ou n\'est plus accessible. Choisissez-le à nouveau, ou prenez-en un autre.</string>
+    <string name="backup_folder_error">Ce dossier ne peut pas être utilisé. Choisissez-en un autre.</string>
+    <string name="backup_picker_error">Aucune application de cet appareil ne permet de choisir un fichier ou un dossier.</string>
+    <string name="backup_none">Aucune sauvegarde dans ce dossier pour le moment.</string>
+    <!-- Its date, see notebook_date_pattern. -->
+    <string name="backup_last">Dernière sauvegarde : %1$s</string>
+    <string name="backup_now">Sauvegarder maintenant</string>
+    <string name="backup_restore">Restaurer une sauvegarde</string>
+    <string name="backup_explanation">Une sauvegarde contient tous vos carnets, corbeille comprise, mais pas les paramètres. La restaurer ajoute ce qui manque, sans remplacer ce que vous avez modifié depuis. Un carnet mis à la corbeille depuis revient sous forme de copie.</string>
+    <!-- The page or file being done, then how many there are. -->
+    <string name="backup_writing_pages">Sauvegarde de la page %1$d sur %2$d</string>
+    <string name="backup_writing_assets">Sauvegarde du fichier d\'image ou de PDF %1$d sur %2$d</string>
+    <string name="restore_writing_pages">Restauration de la page %1$d sur %2$d</string>
+    <string name="restore_writing_assets">Restauration du fichier d\'image ou de PDF %1$d sur %2$d</string>
+    <string name="backup_checking">Vérification du fichier : %1$d %%</string>
+    <string name="backup_checking_unknown">Vérification du fichier…</string>
+    <string name="backup_cancelling">Annulation…</string>
+    <string name="backup_keep_open">Vous pouvez quitter cet écran, mais gardez l\'application ouverte. Si elle est fermée, la sauvegarde sera à refaire.</string>
+    <string name="restore_keep_open">Vous pouvez quitter cet écran, mais gardez l\'application ouverte. Si elle est fermée, vous pourrez reprendre la restauration ici.</string>
+    <!-- The number of notebooks, then the name of the file. -->
+    <plurals name="backup_done">
+        <item quantity="one">Sauvegarde terminée et vérifiée : %1$d carnet, dans « %2$s ».</item>
+        <item quantity="other">Sauvegarde terminée et vérifiée : %1$d carnets, dans « %2$s ».</item>
+    </plurals>
+    <string name="backup_incomplete">Cette sauvegarde est incomplète. Gardez aussi les précédentes.</string>
+    <plurals name="backup_done_incomplete">
+        <item quantity="one">Fichier enregistré : %1$d carnet, dans « %2$s ».</item>
+        <item quantity="other">Fichier enregistré : %1$d carnets, dans « %2$s ».</item>
+    </plurals>
+    <plurals name="restore_done">
+        <item quantity="one">Restauration terminée : %1$d carnet dans la sauvegarde.</item>
+        <item quantity="other">Restauration terminée : %1$d carnets dans la sauvegarde.</item>
+    </plurals>
+    <plurals name="restore_done_incomplete">
+        <item quantity="one">Restauration incomplète : %1$d carnet dans la sauvegarde.</item>
+        <item quantity="other">Restauration incomplète : %1$d carnets dans la sauvegarde.</item>
+    </plurals>
+    <string name="backup_failed">La sauvegarde n\'a pas été faite. Vos carnets et vos sauvegardes précédentes n\'ont pas changé.</string>
+    <string name="restore_unchanged">Rien n\'a été modifié sur cet appareil.</string>
+    <string name="restore_partial">Ce qui est déjà restauré est gardé. Restaurer à nouveau le même fichier fera le reste.</string>
+    <string name="restore_resume_failed">Cette reprise n\'a rien changé. Ce que la restauration interrompue avait déjà restauré est gardé.</string>
+    <string name="restore_cancelled">Restauration annulée.</string>
+    <string name="restore_incomplete">Certains éléments n\'ont pas pu être restaurés. Restaurer à nouveau le même fichier fera le reste.</string>
+    <!-- The name of the file. -->
+    <string name="restore_interrupted">La restauration de « %1$s » n\'est pas terminée.</string>
+    <string name="restore_resume">Reprendre</string>
+    <string name="restore_ignore">Ignorer</string>
+    <string name="backup_error_not_a_backup">Ce fichier n\'est pas une sauvegarde de l\'application.</string>
+    <string name="backup_error_damaged">Cette sauvegarde est endommagée ou incomplète. Essayez avec une autre.</string>
+    <string name="backup_error_newer">Cette sauvegarde vient d\'une version plus récente de l\'application. Mettez l\'application à jour pour la restaurer.</string>
+    <string name="backup_error_unreadable">Le fichier de sauvegarde ne peut pas être lu. Vérifiez qu\'il est toujours là, puis choisissez-le à nouveau.</string>
+    <string name="backup_error_full">Il n\'y a pas assez de place dans le dossier de sauvegarde.</string>
+    <string name="restore_error_full">Il n\'y a pas assez de place sur cet appareil.</string>
+    <string name="backup_error_nothing">Il n\'y a aucun carnet à sauvegarder.</string>
+    <string name="backup_error_check">Le fichier écrit dans le dossier ne correspond pas à vos carnets : il a été supprimé. Réessayez, ou choisissez un autre dossier.</string>
+    <string name="backup_error_storage">La sauvegarde n\'a pas pu être écrite. Réessayez, ou choisissez un autre dossier.</string>
+    <string name="restore_error_storage">L\'appareil n\'a pas pu enregistrer les carnets.</string>
+    <!-- What to know after a backup or a restore. The titles of the notebooks follow. -->
+    <plurals name="backup_note_not_saved">
+        <item quantity="one">%d page n\'a pas pu être lue sur cet appareil. Elle n\'est pas dans la sauvegarde, ou pas entièrement.</item>
+        <item quantity="other">%d pages n\'ont pas pu être lues sur cet appareil. Elles ne sont pas dans la sauvegarde, ou pas entièrement.</item>
+    </plurals>
+    <plurals name="backup_note_saved_as_damaged">
+        <item quantity="one">%d page n\'est pas entièrement lisible. Son fichier est gardé tel quel dans la sauvegarde.</item>
+        <item quantity="other">%d pages ne sont pas entièrement lisibles. Leurs fichiers sont gardés tels quels dans la sauvegarde.</item>
+    </plurals>
+    <plurals name="backup_note_missing_assets">
+        <item quantity="one">Il manque %d fichier d\'image ou de PDF. L\'écriture, elle, est bien là.</item>
+        <item quantity="other">Il manque %d fichiers d\'images ou de PDF. L\'écriture, elle, est bien là.</item>
+    </plurals>
+    <plurals name="backup_note_damaged_in_backup">
+        <item quantity="one">%d page était déjà endommagée lors de la sauvegarde : une partie de son encre manque.</item>
+        <item quantity="other">%d pages étaient déjà endommagées lors de la sauvegarde : une partie de leur encre manque.</item>
+    </plurals>
+    <plurals name="backup_note_not_readable_here">
+        <item quantity="one">%d page de cet appareil n\'est pas lisible et n\'a pas pu être complétée. Elle n\'a pas été modifiée.</item>
+        <item quantity="other">%d pages de cet appareil ne sont pas lisibles et n\'ont pas pu être complétées. Elles n\'ont pas été modifiées.</item>
+    </plurals>
+    <plurals name="backup_note_not_written">
+        <item quantity="one">%d page n\'a pas pu être restaurée.</item>
+        <item quantity="other">%d pages n\'ont pas pu être restaurées.</item>
+    </plurals>
+    <plurals name="backup_note_being_deleted">
+        <item quantity="one">%d carnet était en cours de suppression définitive. Restaurez à nouveau la sauvegarde pour le retrouver.</item>
+        <item quantity="other">%d carnets étaient en cours de suppression définitive. Restaurez à nouveau la sauvegarde pour les retrouver.</item>
+    </plurals>
+    <plurals name="backup_note_still_deleted">
+        <item quantity="one">%d page que vous avez supprimée depuis la sauvegarde reste supprimée.</item>
+        <item quantity="other">%d pages que vous avez supprimées depuis la sauvegarde restent supprimées.</item>
+    </plurals>
+    <plurals name="backup_note_cut">
+        <item quantity="one">%d page a changé de format depuis la sauvegarde : une partie de son écriture dépasse du papier. Elle est gardée, mais ne se voit pas.</item>
+        <item quantity="other">%d pages ont changé de format depuis la sauvegarde : une partie de leur écriture dépasse du papier. Elle est gardée, mais ne se voit pas.</item>
+    </plurals>
+    <plurals name="backup_note_waits_for_close">
+        <item quantity="one">%d carnet était ouvert : ce que la sauvegarde y supprime a été laissé en place.</item>
+        <item quantity="other">%d carnets étaient ouverts : ce que la sauvegarde y supprime a été laissé en place.</item>
+    </plurals>
+    <plurals name="backup_note_repaired">
+        <item quantity="one">%d page endommagée a été remplacée par celle de la sauvegarde. Ce que vous y avez écrit depuis peut manquer. Le fichier endommagé est gardé.</item>
+        <item quantity="other">%d pages endommagées ont été remplacées par celles de la sauvegarde. Ce que vous y avez écrit depuis peut manquer. Les fichiers endommagés sont gardés.</item>
+    </plurals>
+    <plurals name="backup_note_back_as_copy">
+        <item quantity="one">%d carnet mis à la corbeille depuis la sauvegarde est revenu en copie dans vos documents.</item>
+        <item quantity="other">%d carnets mis à la corbeille depuis la sauvegarde sont revenus en copie dans vos documents.</item>
+    </plurals>
+    <plurals name="backup_note_moved_to_trash">
+        <item quantity="one">%d carnet est passé à la corbeille, comme dans la sauvegarde, plus récente.</item>
+        <item quantity="other">%d carnets sont passés à la corbeille, comme dans la sauvegarde, plus récente.</item>
+    </plurals>
+    <plurals name="backup_note_deletion_refused">
+        <item quantity="one">%d carnet est à la corbeille dans la sauvegarde, plus récente, mais reste ici : une partie de son écriture n\'a pas pu être lue et peut être plus récente.</item>
+        <item quantity="other">%d carnets sont à la corbeille dans la sauvegarde, plus récente, mais restent ici : une partie de leur écriture n\'a pas pu être lue et peut être plus récente.</item>
+    </plurals>
 </resources>
