@@ -209,7 +209,7 @@ private fun FormatDialog(
     PageDialog(R.string.page_menu_format, onDismiss) {
         Row(horizontalArrangement = gap) {
             ChoiceMenu(
-                options = PageFormat.entries,
+                options = PageFormat.PRESETS,
                 selected = format,
                 label = { stringResource(it.label) },
                 onSelect = { format = it },
@@ -278,6 +278,7 @@ private val PageError.message: Int
     get() =
         when (this) {
             PageError.HAS_INK -> R.string.page_error_has_ink
+            PageError.IMPORTED -> R.string.page_error_imported
             PageError.MISSING -> R.string.page_error_missing
             PageError.READ_ONLY -> R.string.page_error_read_only
             PageError.NOT_WRITABLE -> R.string.page_error_not_writable

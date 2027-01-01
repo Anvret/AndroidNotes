@@ -3,6 +3,7 @@ package com.anvret.androidnotes.data.strokes
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import java.io.IOException
@@ -54,10 +55,11 @@ internal class PageStore(
     /** Reads the page, then applies [pending], the edits that are not on disk yet. */
     fun read(pending: Collection<StrokeEdit>): PageStrokes {
         val content = readFiles()
-        pending.forEach { content.strokes.merge(it) }
+        pending.forEach { content.merge(it) }
         return PageStrokes(
             content.strokes.values.sortedWith(Stroke.DRAWING_ORDER),
             content.readOnly,
+            content.images.values.sortedWith(PageImage.DRAWING_ORDER),
         )
     }
 
@@ -91,7 +93,8 @@ internal class PageStore(
         isJournalCorrupted =
             content.isJournalCorrupted || content.journalLength < (journalLength ?: 0)
         keepCorruptedJournal()
-        writeAtomically(pageFile, encodePageFile(pageId, content.strokes.values.toList()))
+        val merged = PageContent(content.strokes.values.toList(), content.images.values.toList())
+        writeAtomically(pageFile, encodePageFile(pageId, merged))
         // A crash here is harmless: replaying the journal on the new page file changes nothing.
         files.delete(journalFile)
         journalLength = 0
@@ -110,9 +113,9 @@ internal class PageStore(
      *
      * @throws IOException if it is not on disk
      */
-    fun create(strokes: List<Stroke>) {
+    fun create(content: PageContent) {
         check(!hasInk()) { "Page $pageId already has ink" }
-        writeAtomically(pageFile, encodePageFile(pageId, strokes))
+        writeAtomically(pageFile, encodePageFile(pageId, content))
     }
 
     private fun openJournal(): Long {
@@ -123,17 +126,26 @@ internal class PageStore(
 
     private class Content(
         val strokes: MutableMap<UUID, Stroke>,
+        val images: MutableMap<UUID, PageImage>,
         val journalLength: Long,
         val isJournalCorrupted: Boolean,
         val readOnly: ReadOnlyReason?,
-    )
+    ) {
+        fun merge(edit: StrokeEdit) {
+            strokes.merge(edit)
+            images.merge(edit.images)
+        }
+    }
 
     private fun readFiles(): Content {
         val strokes = HashMap<UUID, Stroke>()
+        val images = HashMap<UUID, PageImage>()
         var readOnly: ReadOnlyReason? = null
         try {
             files.read(pageFile)?.let { bytes ->
-                decodePageFile(bytes, pageId).forEach { strokes[it.id] = it }
+                val content = decodePageFile(bytes, pageId)
+                content.strokes.forEach { strokes[it.id] = it }
+                images.merge(content.images)
             }
         } catch (e: IOException) {
             readOnly = (e as? PageReadOnlyException)?.reason ?: ReadOnlyReason.UNREADABLE
@@ -142,15 +154,17 @@ internal class PageStore(
             try {
                 decodeJournal(files.read(journalFile) ?: ByteArray(0))
             } catch (_: IOException) {
-                return Content(strokes, 0, false, readOnly ?: ReadOnlyReason.UNREADABLE)
+                return Content(strokes, images, 0, false, readOnly ?: ReadOnlyReason.UNREADABLE)
             }
         if (journal.isNewer && readOnly == null) readOnly = ReadOnlyReason.NEWER_VERSION
-        journal.edits.forEach { strokes.merge(it) }
         if (readOnly == null && journalLength == null) {
             journalLength = journal.validLength
             isJournalCorrupted = journal.isCorrupted
         }
-        return Content(strokes, journal.validLength, journal.isCorrupted, readOnly)
+        return Content(strokes, images, journal.validLength, journal.isCorrupted, readOnly).also {
+            content ->
+            journal.edits.forEach { content.merge(it) }
+        }
     }
 
     /** Copies a corrupted journal before the caller cuts or deletes it. */
@@ -182,6 +196,15 @@ internal class PageStore(
             }
             throw e
         }
+    }
+}
+
+/** Merging a state twice changes nothing: the newest one of each image wins (ADR 0005). */
+@JvmName("mergeImages")
+private fun MutableMap<UUID, PageImage>.merge(images: List<PageImage>) {
+    for (image in images) {
+        val current = this[image.id]
+        if (current == null || image.isNewerThan(current)) this[image.id] = image
     }
 }
 

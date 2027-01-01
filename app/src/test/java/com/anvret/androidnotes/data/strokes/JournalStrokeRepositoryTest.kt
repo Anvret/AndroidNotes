@@ -11,6 +11,7 @@ import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
@@ -191,7 +192,7 @@ class JournalStrokeRepositoryTest {
 
     @Test
     fun `an unreadable page file is read-only and never overwritten`() = runTest {
-        val valid = encodePageFile(PAGE.id, strokes(0..1))
+        val valid = encodePageFile(PAGE.id, PageContent(strokes(0..1)))
         val flippedBit = valid.copyOf().also { it[30] = (it[30].toInt() xor 1).toByte() }
         for (bytes in listOf(ByteArray(0), valid.copyOf(valid.size - 1), flippedBit)) {
             directory.deleteRecursively()
@@ -323,6 +324,38 @@ class JournalStrokeRepositoryTest {
         repository.save(PAGE, add(2))
         runCurrent()
         assertEquals(PageStrokes(strokes(0..2)), reload())
+    }
+
+    @Test
+    fun `the newest state of an image wins, before and after a compaction`() = runTest {
+        val repository = repository()
+        val moved = image(0).changedTo(image(0).copy(centerX = 5), DEVICE_ID, now = 2_000)
+        val erased = image(1).changedTo(image(1).copy(deletedAt = 3_000), DEVICE_ID, now = 3_000)
+        repository.save(PAGE, StrokeEdit(images = listOf(image(1), image(0))))
+        repository.save(PAGE, StrokeEdit(added = listOf(stroke(0)), images = listOf(moved)))
+        repository.save(PAGE, StrokeEdit(images = listOf(erased, image(0))))
+        val expected = PageStrokes(strokes(0..0), images = listOf(moved, erased))
+        assertEquals(expected, repository.load(PAGE))
+        runCurrent()
+        assertEquals(expected, reload())
+
+        repository.compact(PAGE)
+        runCurrent()
+        assertFalse(journalFile.exists())
+        assertEquals(expected, reload())
+
+        // Older than what the page file has.
+        repository.save(PAGE, StrokeEdit(images = listOf(image(0))))
+        runCurrent()
+        assertEquals(expected, reload())
+    }
+
+    @Test
+    fun `a page that only has an image has received ink`() = runTest {
+        repository().saveNewPage(PAGE, emptyList(), listOf(image(0)))
+
+        assertTrue(repository().hasInk(PAGE))
+        assertEquals(PageStrokes(emptyList(), images = listOf(image(0))), reload())
     }
 
     @Test
@@ -463,6 +496,10 @@ class JournalStrokeRepositoryTest {
 
         override fun write(file: File, bytes: ByteArray) = track {
             DiskFileLayer.write(file, bytes)
+        }
+
+        override fun write(file: File, content: InputStream) = track {
+            DiskFileLayer.write(file, content)
         }
 
         override fun append(file: File, offset: Long, bytes: ByteArray) = track {

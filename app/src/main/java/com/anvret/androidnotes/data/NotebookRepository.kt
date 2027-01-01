@@ -61,8 +61,8 @@ interface NotebookRepository {
     suspend fun insertPageAfter(pageId: UUID): PageEdit
 
     /**
-     * Adds a copy of a page after it, with copies of its strokes. The new page is visible only once
-     * its strokes are on disk. Fails if some strokes of the page cannot be read.
+     * Adds a copy of a page after it, with its source and copies of its strokes and images. The new
+     * page is visible only once they are on disk. Fails if some of them cannot be read.
      */
     suspend fun duplicatePage(pageId: UUID): PageEdit
 
@@ -70,8 +70,9 @@ interface NotebookRepository {
 
     /**
      * Deletes the pages at the end of the notebook that never received ink, from the last one back,
-     * but never the first page. Returns the deletions, last page first, empty if there was nothing
-     * to delete. To call once the user can no longer draw on the pages.
+     * but never the first page, an imported one, nor one that uses an asset. Returns the deletions,
+     * last page first, empty if there was nothing to delete. To call once the user can no longer
+     * draw on the pages.
      */
     suspend fun deleteEmptyLastPages(notebookId: UUID): List<PageEdit>
 
@@ -81,10 +82,13 @@ interface NotebookRepository {
      */
     suspend fun movePage(pageId: UUID, afterPageId: UUID?): PageEdit?
 
-    /** Returns null if the page already has this background. */
+    /** Returns null if the page already has this background. Fails if the page was imported. */
     suspend fun setPageBackground(pageId: UUID, background: PageBackground): PageEdit?
 
-    /** Returns null if the page already has this format. Fails if the page has received ink. */
+    /**
+     * Returns null if the page already has this format, one of [PageFormat.PRESETS]. Fails if the
+     * page was imported or has received ink.
+     */
     suspend fun setPageFormat(
         pageId: UUID,
         format: PageFormat,

@@ -66,8 +66,8 @@ class PdfNotebookExporterTest {
         pages =
             listOf(
                 first,
-                second.copy(format = PageFormat.A5, orientation = PageOrientation.LANDSCAPE),
-                third.copy(format = PageFormat.LETTER),
+                second.withFormat(PageFormat.A5, PageOrientation.LANDSCAPE),
+                third.withFormat(PageFormat.LETTER),
             )
         notebooks.allPages.value = pages
     }

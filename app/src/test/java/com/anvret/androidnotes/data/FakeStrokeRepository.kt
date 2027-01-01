@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data
 
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.io.IOException
 import java.util.UUID
@@ -63,7 +64,11 @@ class FakeStrokeRepository(private val inkedPages: Set<UUID>) : StrokeRepository
         onCompact()
     }
 
-    override suspend fun saveNewPage(page: Page, strokes: List<Stroke>): Unit = notFaked()
+    override suspend fun saveNewPage(
+        page: Page,
+        strokes: List<Stroke>,
+        images: List<PageImage>,
+    ): Unit = notFaked()
 
     override fun inkVersions(page: Page): Flow<String> = notFaked()
 

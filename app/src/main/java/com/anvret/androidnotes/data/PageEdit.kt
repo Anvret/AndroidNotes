@@ -25,6 +25,7 @@ data class PageEdit(val before: Page, val after: Page) : Edit {
             orderKey = choose { it.orderKey },
             format = choose { it.format },
             orientation = choose { it.orientation },
+            size = choose { it.size },
             background = choose { it.background },
             deletedAt = if (isDeleted) page.deletedAt ?: now else null,
         )
@@ -40,6 +41,8 @@ class PageActionException(val reason: Reason) : IOException("Page action refused
         PAGE_MISSING,
         /** The format cannot change any more. */
         PAGE_HAS_INK,
+        /** The page was imported: its size and what is under the ink cannot change. */
+        PAGE_IMPORTED,
         /** The page is read-only, so a copy could miss some of its strokes. */
         PAGE_READ_ONLY,
     }

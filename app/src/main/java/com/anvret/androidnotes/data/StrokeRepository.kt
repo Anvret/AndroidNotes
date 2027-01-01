@@ -1,12 +1,13 @@
 package com.anvret.androidnotes.data
 
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
-/** The strokes of the pages, saved as described in ADR 0002. */
+/** The strokes and the images of the pages, saved as described in ADR 0002. */
 interface StrokeRepository {
     /**
      * The IDs of the pages with edits that could not be written, for example because the disk is
@@ -14,7 +15,7 @@ interface StrokeRepository {
      */
     val unsavedPages: StateFlow<Set<UUID>>
 
-    /** Reads the strokes of [page], including the edits that are not on disk yet. */
+    /** Reads the content of [page], including the edits that are not on disk yet. */
     suspend fun load(page: Page): PageStrokes
 
     /**
@@ -30,20 +31,24 @@ interface StrokeRepository {
     fun compact(page: Page)
 
     /**
-     * Tells whether [page] has received ink, including the edits that are not on disk yet. Strokes
-     * deleted since count too.
+     * Tells whether [page] has received ink or an image, including the edits that are not on disk
+     * yet. Those deleted since count too.
      *
      * @throws java.io.IOException if its files cannot be read
      */
     suspend fun hasInk(page: Page): Boolean
 
     /**
-     * Writes all the [strokes] of [page], which has never received ink. Unlike [save], returns when
-     * they are on disk, and does not retry.
+     * Writes all the [strokes] and [images] of [page], which has never received any. Unlike [save],
+     * returns when they are on disk, and does not retry.
      *
      * @throws java.io.IOException if it fails. The page must then not be used.
      */
-    suspend fun saveNewPage(page: Page, strokes: List<Stroke>)
+    suspend fun saveNewPage(
+        page: Page,
+        strokes: List<Stroke>,
+        images: List<PageImage> = emptyList(),
+    )
 
     /**
      * A text that changes each time the ink of [page] changes on disk: the current one, then every
@@ -59,13 +64,18 @@ interface StrokeRepository {
     suspend fun deleteNotebook(notebookId: UUID)
 }
 
-/** One undoable user action on the ink of a page. */
+/** One undoable user action on the ink and the images of a page. */
 data class StrokeEdit(
     val added: List<Stroke> = emptyList(),
     val deletionChanges: List<DeletionChange> = emptyList(),
+    /**
+     * The new state of each image that was added, changed or deleted (ADR 0005), made with
+     * [PageImage.changedTo]. The page must be registered as a user of their assets before.
+     */
+    val images: List<PageImage> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = added.isEmpty() && deletionChanges.isEmpty()
+        get() = added.isEmpty() && deletionChanges.isEmpty() && images.isEmpty()
 }
 
 /** The new tombstone of a stroke that is already saved; a null [deletedAt] restores it. */
@@ -79,10 +89,12 @@ data class PageStrokes(
     /** In drawing order, deleted strokes included, because undo can restore them. */
     val strokes: List<Stroke>,
     /**
-     * Why the page must not be edited, or null when it can be. The [strokes] of a read-only page
-     * are only those that could be read.
+     * Why the page must not be edited, or null when it can be. The [strokes] and [images] of a
+     * read-only page are only those that could be read.
      */
     val readOnly: ReadOnlyReason? = null,
+    /** In drawing order, under all the strokes, deleted images included. */
+    val images: List<PageImage> = emptyList(),
 )
 
 enum class ReadOnlyReason {

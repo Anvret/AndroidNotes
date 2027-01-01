@@ -4,10 +4,14 @@ import com.anvret.androidnotes.data.DeletionChange
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.proto.DeletionChangeMessage
+import com.anvret.androidnotes.data.proto.ImageMessage
 import com.anvret.androidnotes.data.proto.JournalRecord
 import com.anvret.androidnotes.data.proto.PageFile
 import com.anvret.androidnotes.data.proto.StrokeMessage
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.ImageCrop
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
@@ -15,12 +19,18 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.UUID
 import okio.ByteString
+import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.toByteString
 
-/** The version of the page file and of the journal records (page.proto). */
-internal const val SCHEMA_VERSION = 1
+/**
+ * The version of the page file and of the journal records (page.proto). Version 2 added the images
+ * and the opacity of a stroke (ADR 0005). Version 1 is read as it is, and its page is written as
+ * version 2 at its next compaction.
+ */
+internal const val SCHEMA_VERSION = 2
 
 private const val UUID_SIZE = 16
+private const val HASH_SIZE = 32
 
 /**
  * The CRC32 of the protobuf bytes, a big-endian integer after them. It must stay the same in every
@@ -32,22 +42,29 @@ private const val FOOTER_SIZE = Int.SIZE_BYTES
 internal class PageReadOnlyException(val reason: ReadOnlyReason, cause: Throwable? = null) :
     IOException("Read-only page: $reason", cause)
 
-internal fun encodePageFile(pageId: UUID, strokes: List<Stroke>): ByteArray =
+/** What a page file holds. */
+internal data class PageContent(
+    val strokes: List<Stroke>,
+    val images: List<PageImage> = emptyList(),
+)
+
+internal fun encodePageFile(pageId: UUID, content: PageContent): ByteArray =
     withFooter(
         PageFile(
                 schema_version = SCHEMA_VERSION,
                 page_id = pageId.toBytes(),
-                strokes = strokes.map { it.toMessage() },
+                strokes = content.strokes.map { it.toMessage() },
+                images = content.images.map { it.toMessage() },
             )
             .encode(),
     )
 
 /** @throws PageReadOnlyException if [bytes] is not a page file of [pageId] this app can read */
-internal fun decodePageFile(bytes: ByteArray, pageId: UUID): List<Stroke> = decode {
+internal fun decodePageFile(bytes: ByteArray, pageId: UUID): PageContent = decode {
     val file = PageFile.ADAPTER.decode(withoutFooter(bytes))
     checkVersion(file.schema_version)
     require(file.page_id.toUuid() == pageId) { "The file belongs to another page" }
-    file.strokes.map { it.toStroke() }
+    PageContent(file.strokes.map { it.toStroke() }, file.images.map { it.toImage() })
 }
 
 /** Returns the content of a page file: [payload], the protobuf bytes, then their CRC32. */
@@ -77,6 +94,7 @@ internal fun encodeEdit(edit: StrokeEdit): ByteArray =
                         deleted_at = it.deletedAt,
                     )
                 },
+            images = edit.images.map { it.toMessage() },
         )
         .encode()
 
@@ -90,6 +108,7 @@ internal fun decodeEdit(bytes: ByteArray): StrokeEdit = decode {
             record.deletion_changes.map {
                 DeletionChange(it.stroke_id.toUuid(), it.deleted_at, it.updated_at)
             },
+        images = record.images.map { it.toImage() },
     )
 }
 
@@ -132,6 +151,7 @@ private fun Stroke.toMessage() =
         pressure = floats(points.hasPressure, points.size, points::pressure),
         tilt = floats(points.hasTilt, points.size, points::tilt),
         orientation = floats(points.hasOrientation, points.size, points::orientation),
+        opacity = opacity,
     )
 
 private fun StrokeMessage.toStroke() =
@@ -160,7 +180,49 @@ private fun StrokeMessage.toStroke() =
                 tilt = tilt.takeIf { it.isNotEmpty() },
                 orientation = orientation.takeIf { it.isNotEmpty() },
             ),
+        opacity = opacity,
     )
+
+private fun PageImage.toMessage() =
+    ImageMessage(
+        id = id.toBytes(),
+        device_id = deviceId.toBytes(),
+        created_at = createdAt,
+        updated_at = updatedAt,
+        deleted_at = deletedAt,
+        order_key = orderKey.value,
+        asset_hash = assetHash.value.decodeHex(),
+        center_x = centerX,
+        center_y = centerY,
+        width = width,
+        height = height,
+        rotation = rotation,
+        crop_left = crop.left,
+        crop_top = crop.top,
+        crop_right = crop.right,
+        crop_bottom = crop.bottom,
+        locked = isLocked,
+    )
+
+private fun ImageMessage.toImage(): PageImage {
+    require(asset_hash.size == HASH_SIZE) { "Not a SHA-256" }
+    return PageImage(
+        id = id.toUuid(),
+        deviceId = device_id.toUuid(),
+        createdAt = created_at,
+        updatedAt = updated_at,
+        deletedAt = deleted_at,
+        orderKey = FractionalIndex(order_key),
+        assetHash = AssetHash(asset_hash.hex()),
+        centerX = center_x,
+        centerY = center_y,
+        width = width,
+        height = height,
+        rotation = rotation,
+        crop = ImageCrop(crop_left, crop_top, crop_right, crop_bottom),
+        isLocked = locked,
+    )
+}
 
 private inline fun deltas(size: Int, value: (Int) -> Int): IntArray {
     var previous = 0

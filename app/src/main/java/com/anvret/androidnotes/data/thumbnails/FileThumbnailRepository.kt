@@ -40,7 +40,7 @@ internal class FileThumbnailRepository(
     private suspend fun thumbnail(page: Page, theme: PageTheme, inkVersion: String): ByteArray {
         val file = thumbnailFile(directory, page.id, theme)
         // Not Page.updatedAt: moving a page does not change its picture.
-        val look = "${page.format} ${page.orientation} ${page.background}"
+        val look = "${page.size} ${page.background} ${page.source}"
         val source = "${painter.version} $look $inkVersion"
         return read(file, source)
             ?: drawing.withLock {

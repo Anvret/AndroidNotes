@@ -222,7 +222,7 @@ private fun PageCell(
     val theme = AppTheme.colors.pageTheme
     // Moving a page does not change its picture: it must not be read again.
     val picture =
-        remember(page.id, page.format, page.orientation, page.background, theme) {
+        remember(page.id, page.size, page.background, page.source, theme) {
             thumbnail(page, theme)
         }
     val colors = MaterialTheme.colorScheme

@@ -192,7 +192,7 @@ private fun NewNotebookSettings(
     Section(R.string.settings_new_notebooks) {
         SettingRow(R.string.settings_default_format) {
             ChoiceMenu(
-                options = PageFormat.entries,
+                options = PageFormat.PRESETS,
                 selected = settings.defaultFormat,
                 label = { stringResource(it.label) },
                 onSelect = onFormat,

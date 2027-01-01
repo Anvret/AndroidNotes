@@ -3,8 +3,10 @@ package com.anvret.androidnotes.data.strokes
 import com.anvret.androidnotes.data.DeletionChange
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.proto.ImageMessage
 import com.anvret.androidnotes.data.proto.PageFile
 import com.anvret.androidnotes.data.proto.StrokeMessage
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import java.util.UUID
@@ -32,7 +34,40 @@ class PageCodecTest {
                 stroke(2).withDeletedAt(2_000, now = 3_000),
             )
 
-        assertEquals(strokes, decodePageFile(encodePageFile(PAGE.id, strokes), PAGE.id))
+        assertRoundTrip(PageContent(strokes))
+    }
+
+    @Test
+    fun `opacities are unchanged after a round trip, and may be absent`() {
+        val opacities = listOf(null, 0, 1, 127, 255)
+        val strokes = opacities.mapIndexed { i, opacity -> stroke(i).copy(opacity = opacity) }
+
+        assertRoundTrip(PageContent(strokes))
+    }
+
+    @Test
+    fun `images are unchanged after a round trip`() {
+        val images =
+            listOf(
+                image(0),
+                image(1)
+                    .copy(
+                        deletedAt = 0,
+                        centerX = Int.MIN_VALUE,
+                        centerY = Int.MAX_VALUE,
+                        width = 1,
+                        height = Int.MAX_VALUE,
+                        rotation = -3.14f,
+                        crop = ImageCrop(0.1f, 1f / 3, 0.9f, 0.99f),
+                        isLocked = true,
+                    ),
+            )
+
+        assertRoundTrip(PageContent(listOf(stroke(0)), images))
+        assertEquals(
+            StrokeEdit(images = images),
+            decodeEdit(encodeEdit(StrokeEdit(images = images))),
+        )
     }
 
     @Test
@@ -41,21 +76,30 @@ class PageCodecTest {
         val pageFile = sample("page.pb")
         val journal = decodeJournal(sample("page.journal"))
 
-        assertEquals(SAMPLE_PAGE, decodePageFile(pageFile, PAGE.id))
+        assertEquals(PageContent(SAMPLE_PAGE), decodePageFile(pageFile, PAGE.id))
         assertEquals(SAMPLE_JOURNAL, journal.edits)
         assertEquals(false, journal.isCorrupted)
     }
 
     @Test
-    fun `version 1 is still written the same way`() {
-        assertArrayEquals(sample("page.pb"), encodePageFile(PAGE.id, SAMPLE_PAGE))
-        assertArrayEquals(sample("page.journal"), encodeRecords(SAMPLE_JOURNAL))
+    fun `the version 2 sample files are still readable and written the same way`() {
+        // Never regenerate these files either. The code of version 1 found them too new.
+        val pageFile = sample("page.pb", version = 2)
+        val journal = sample("page.journal", version = 2)
+
+        assertEquals(SAMPLE_PAGE_2, decodePageFile(pageFile, PAGE.id))
+        assertEquals(SAMPLE_JOURNAL_2, decodeJournal(journal).edits)
+        assertArrayEquals(pageFile, encodePageFile(PAGE.id, SAMPLE_PAGE_2))
+        assertArrayEquals(journal, encodeRecords(SAMPLE_JOURNAL_2))
     }
 
     @Test
     fun `files that are not a valid page are unreadable`() {
-        val payload = payload(encodePageFile(PAGE.id, listOf(stroke(0))))
+        val payload =
+            payload(encodePageFile(PAGE.id, PageContent(listOf(stroke(0)), listOf(image(0)))))
         val valid = PageFile.ADAPTER.decode(payload)
+        fun withImage(change: ImageMessage.() -> ImageMessage) =
+            withFooter(valid.copy(images = valid.images.map(change)).encode())
         fun withStroke(change: StrokeMessage.() -> StrokeMessage) =
             withFooter(valid.copy(strokes = valid.strokes.map(change)).encode())
         val invalid =
@@ -65,11 +109,17 @@ class PageCodecTest {
                 "no CRC" to payload,
                 "not protobuf" to withFooter(ByteArray(50) { 0xFF.toByte() }),
                 "cut protobuf" to withFooter(payload.copyOf(payload.size - 3)),
-                "other page" to encodePageFile(UUID(1, 1), emptyList()),
+                "other page" to encodePageFile(UUID(1, 1), PageContent(emptyList())),
                 "bad id" to withStroke { copy(id = ByteString.of(1, 2)) },
                 "bad order key" to withStroke { copy(order_key = "") },
                 "unknown tool" to withStroke { copy(tool = StrokeMessage.Tool.TOOL_UNSPECIFIED) },
                 "missing y" to withStroke { copy(y = IntArray(0)) },
+                "bad opacity" to withStroke { copy(opacity = 256) },
+                "bad hash" to withImage { copy(asset_hash = ByteString.of(1, 2)) },
+                "no width" to withImage { copy(width = 0) },
+                "bad rotation" to withImage { copy(rotation = Float.NaN) },
+                "no crop" to withImage { copy(crop_right = 0f) },
+                "crop outside" to withImage { copy(crop_bottom = 1.5f) },
             )
 
         for ((name, bytes) in invalid) assertUnreadable(name, bytes)
@@ -93,7 +143,7 @@ class PageCodecTest {
 
     @Test
     fun `a newer page file is recognized, unless it is damaged`() {
-        val payload = payload(encodePageFile(PAGE.id, listOf(stroke(0))))
+        val payload = payload(encodePageFile(PAGE.id, PageContent(listOf(stroke(0)))))
         // Field 100, which this version does not know.
         val newer =
             withFooter(
@@ -110,7 +160,7 @@ class PageCodecTest {
 
     @Test
     fun `wrong values never crash the reading of a page file`() {
-        val valid = payload(sample("page.pb"))
+        val valid = payload(sample("page.pb", version = 2))
 
         for (position in valid.indices) {
             for (value in Byte.MIN_VALUE..Byte.MAX_VALUE) {
@@ -122,6 +172,9 @@ class PageCodecTest {
             }
         }
     }
+
+    private fun assertRoundTrip(content: PageContent) =
+        assertEquals(content, decodePageFile(encodePageFile(PAGE.id, content), PAGE.id))
 
     private fun assertUnreadable(name: String, bytes: ByteArray) {
         val error =
@@ -135,8 +188,8 @@ class PageCodecTest {
     /** The protobuf bytes of a page file, without the CRC32 that follows them. */
     private fun payload(pageFile: ByteArray) = pageFile.copyOf(pageFile.size - 4)
 
-    private fun sample(name: String): ByteArray =
-        checkNotNull(javaClass.getResourceAsStream("/page-v1/$name")).use { it.readBytes() }
+    private fun sample(name: String, version: Int = 1): ByteArray =
+        checkNotNull(javaClass.getResourceAsStream("/page-v$version/$name")).use { it.readBytes() }
 
     private companion object {
         val SAMPLE_PAGE =
@@ -168,5 +221,29 @@ class PageCodecTest {
                         ),
                 ),
             )
+        val SAMPLE_PAGE_2 =
+            PageContent(
+                SAMPLE_PAGE + stroke(5, StrokeTool.HIGHLIGHTER).copy(opacity = 100),
+                listOf(
+                    image(0),
+                    image(1)
+                        .copy(
+                            centerX = -5_000,
+                            rotation = 0.5f,
+                            crop = ImageCrop(0.25f, 0f, 1f, 0.75f),
+                            isLocked = true,
+                        ),
+                    image(2).copy(deletedAt = 2_000, updatedAt = 2_000),
+                ),
+            )
+        val SAMPLE_JOURNAL_2 =
+            SAMPLE_JOURNAL +
+                // Strokes and an image moved together.
+                StrokeEdit(
+                    added = listOf(stroke(6).copy(opacity = 0)),
+                    deletionChanges =
+                        listOf(DeletionChange(stroke(4).withDeletedAt(4_000, now = 4_000))),
+                    images = listOf(image(0).copy(centerX = 1, updatedAt = 4_000)),
+                )
     }
 }

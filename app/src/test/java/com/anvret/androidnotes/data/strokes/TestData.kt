@@ -1,15 +1,18 @@
 package com.anvret.androidnotes.data.strokes
 
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import com.anvret.androidnotes.model.StrokeTool
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 
 internal val DEVICE_ID: UUID = UUID.fromString("d0000000-0000-4000-8000-000000000001")
@@ -50,6 +53,24 @@ internal fun stroke(
         points = points,
     )
 
+/** The [number]th image of a page, from 0 to 61. */
+internal fun image(number: Int) =
+    PageImage(
+        id = UUID(0x5000, number.toLong()),
+        deviceId = DEVICE_ID,
+        createdAt = 1_000,
+        updatedAt = 1_000,
+        deletedAt = null,
+        orderKey = stroke(number).orderKey,
+        assetHash = assetHash(number),
+        centerX = 100_000,
+        centerY = 150_000,
+        width = 80_000,
+        height = 60_000,
+    )
+
+internal fun assetHash(number: Int) = AssetHash("%064x".format(number + 1))
+
 /**
  * A disk on which operations can fail. [failure] receives the number of the operation that writes
  * (from 0) and returns the part of its bytes to write before failing, or null when it works.
@@ -62,6 +83,9 @@ internal class FailingFileLayer(var failure: (operation: Int) -> Double? = { nul
 
     override fun write(file: File, bytes: ByteArray) =
         attempt(bytes) { DiskFileLayer.write(file, it) }
+
+    override fun write(file: File, content: InputStream) =
+        attempt(content.readBytes()) { DiskFileLayer.write(file, it) }
 
     override fun append(file: File, offset: Long, bytes: ByteArray) =
         attempt(bytes) { DiskFileLayer.append(file, offset, it) }

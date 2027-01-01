@@ -18,6 +18,7 @@ class RoomTrashPurge(
     private val dao: TrashDao,
     private val strokeRepository: StrokeRepository,
     private val thumbnailsDirectory: File,
+    private val assets: AssetRepository,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) : TrashPurge {
@@ -41,6 +42,14 @@ class RoomTrashPurge(
                     } catch (e: IOException) {
                         if (failure == null) failure = e else failure.addSuppressed(e)
                     }
+                }
+                // Last: the assets of a purged notebook are only unused once its rows are gone. If
+                // the
+                // app is killed before, the next purge does it, even with nothing else to delete.
+                try {
+                    assets.deleteUnused()
+                } catch (e: IOException) {
+                    if (failure == null) failure = e else failure.addSuppressed(e)
                 }
                 failure?.let { throw it }
             }

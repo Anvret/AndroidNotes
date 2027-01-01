@@ -42,7 +42,7 @@ class PdfExportDocumentTest(private val strokeStyle: PdfStrokeStyle) {
     @Test
     fun eachPageHasItsRealSize() {
         val a5 = testPage(PageBackground.DOTTED)
-        val letter = a5.copy(format = PageFormat.LETTER, orientation = PageOrientation.LANDSCAPE)
+        val letter = a5.withFormat(PageFormat.LETTER, PageOrientation.LANDSCAPE)
 
         val sizes =
             export(a5 to emptyList(), letter to emptyList()) { renderer ->
