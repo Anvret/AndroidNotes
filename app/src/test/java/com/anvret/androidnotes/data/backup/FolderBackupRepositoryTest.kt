@@ -260,6 +260,10 @@ class FolderBackupRepositoryTest {
         before.now = 90_000
         before.backUp(backups)
         backups.files["AndroidNotes 2099.zip"] = byteArrayOf(1)
+        // A newer one still being checked, numbered by the folder: not a backup yet.
+        before.now = 120_000
+        val checking = BackupNames.temporary(BackupNames.backup(before.now, isAutomatic = false))
+        backups.files[checking.replace(".zip.tmp", ".zip (1).tmp")] = before.backUp()
         storage.folders["uri"] = backups
 
         val repository = repository(TestDevice(this, File(folder.root, "after")))

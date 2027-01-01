@@ -387,6 +387,9 @@ class BackupCreatorTest {
         val dayLater = 24.hours.inWholeMilliseconds
         assertTrue(BackupNames.isAbandoned(name, dayLater, zone))
         assertTrue(BackupNames.isAbandoned("$name.bin", dayLater, zone))
+        val numbered = name.replace(".zip.tmp", ".zip (1).tmp")
+        assertTrue(BackupNames.isTemporary(numbered))
+        assertTrue(BackupNames.isAbandoned(numbered, dayLater, zone))
         assertFalse(BackupNames.isAbandoned(name, dayLater - 1, zone))
         for (others in listOf(name.removeSuffix(".tmp"), "photo.tmp", "My $name")) {
             assertFalse(others, BackupNames.isAbandoned(others, dayLater * 9, zone))

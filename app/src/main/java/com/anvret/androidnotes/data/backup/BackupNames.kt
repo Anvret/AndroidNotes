@@ -16,8 +16,11 @@ private const val HOURS_BEFORE_CLEANUP = 24L
 /** The same in every language, and without a character that a file system refuses. */
 private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss")
 
+/** A folder that has the name already can add a number before the last extension. */
 private val TEMPORARY_NAME =
-    Regex("""AndroidNotes (?:auto )?(\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d)\.zip\.tmp.*""")
+    Regex(
+        """AndroidNotes (?:auto )?(\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d)\.zip(?: \(\d+\))?\.tmp.*""",
+    )
 
 /**
  * The names of the files of a folder of backups. They are only for the user: what a file is, its
