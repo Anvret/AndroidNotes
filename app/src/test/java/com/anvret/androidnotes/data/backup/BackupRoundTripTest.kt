@@ -31,7 +31,9 @@ import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -484,6 +486,40 @@ class BackupRoundTripTest {
             step++
         }
         assertTrue("$step steps", step > 20)
+    }
+
+    @Test
+    fun `a purge during the restore takes nothing that the backup brings back`() = runTest {
+        val from = device("from")
+        val hash = from.addAsset("photo")
+        val ink = PageStrokes(listOf(stroke(0)), images = listOf(image(0).copy(assetHash = hash)))
+        val trashed =
+            NOTEBOOK.copy(id = UUID(2, 1), title = "Old", updatedAt = 2_000, deletedAt = 2_000)
+        val trashedPage = PAGE.copy(id = UUID(2, 2), notebookId = trashed.id)
+        from.put(
+            NotebookContent(NOTEBOOK, mapOf(PAGE.id to (PAGE to ink))),
+            notebook(trashed, trashedPage to listOf(stroke(1))),
+        )
+        val backup = from.backUp()
+        val to = device("to")
+
+        var purge: Job? = null
+        to.restore(backup) {
+            if (it.step == BackupStep.RESTORING_PAGES && purge == null) {
+                purge = launch {
+                    to.app.purge.emptyTrash()
+                    to.app.assets.deleteUnused()
+                }
+            }
+        }
+        checkNotNull(purge).join()
+        to.app.assets.deleteUnused()
+
+        assertEquals(ink, to.app.strokes.load(PAGE))
+        assertTrue(to.assetFile(hash).isFile)
+        // What the purge took from the trash comes back with the next restore.
+        to.restore(backup)
+        assertEquals(listOf(stroke(1)), to.inkOf(trashedPage))
     }
 
     @Test
