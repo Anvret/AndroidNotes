@@ -112,6 +112,9 @@ class NotebookInk(
     /** Called when a finished stroke cannot be kept: its page turned out to be read-only. */
     var onStrokeRefused: (() -> Unit)? = null
 
+    /** The row of a loaded page, as the last [keepLoaded] gave it, or null if it is not loaded. */
+    internal fun loadedPage(pageId: UUID): Page? = loadedPages[pageId]?.page
+
     /** The ink of a page, or null if it is not loaded. */
     fun pageInk(pageId: UUID): PageInk? = loadedPages[pageId]?.ink
 

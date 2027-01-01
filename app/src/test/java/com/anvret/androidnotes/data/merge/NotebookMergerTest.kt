@@ -40,6 +40,7 @@ import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageFormat
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -826,6 +827,65 @@ class NotebookMergerTest {
             assertEquals(listOf(image(0), image(1)), session.ink.pageInk(PAGE.id)?.images)
             assertEquals(listOf(stroke(0), stroke(1)), session.shown().map { it.stroke })
         }
+
+    @Test
+    fun `a merge that changes the image being cropped gives the crop up`() = runTest {
+        val device = Device()
+        val here = device.addAsset("here")
+        val mine = image(0).copy(assetHash = here)
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)), listOf(mine))))
+        val session = open(device)
+        session.images.select(PAGE, mine.id)
+        session.images.startCrop()
+        session.images.previewCrop(ImageCrop(0f, 0f, 0.5f, 0.5f))
+
+        val moved = mine.copy(updatedAt = 9_000, centerX = 90_000)
+        device.merge(state(NOTEBOOK, PAGE to PageContent(emptyList(), listOf(moved))))
+
+        assertNull(session.images.crop)
+        assertFalse(session.images.isCropping.value)
+        assertEquals(moved, session.images.selected?.image)
+        session.images.finishCrop()
+        assertEquals("nothing saved", listOf(moved), device.app.strokes.load(PAGE).images)
+    }
+
+    @Test
+    fun `a lasso selection goes away with an image that a merge changes`() = runTest {
+        val device = Device()
+        val here = device.addAsset("here")
+        val mine = image(0).copy(assetHash = here)
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)), listOf(mine))))
+        val session = open(device)
+        session.selection.select(PAGE, session.shown(), listOf(mine))
+        assertTrue(session.selection.isActive.value)
+
+        val locked = mine.copy(updatedAt = 9_000, isLocked = true)
+        device.merge(state(NOTEBOOK, PAGE to PageContent(emptyList(), listOf(locked))))
+
+        assertFalse(session.selection.isActive.value)
+    }
+
+    @Test
+    fun `a merge that brings another paper drops what is selected on that page`() = runTest {
+        val device = Device()
+        val here = device.addAsset("here")
+        val mine = image(0).copy(assetHash = here)
+        device.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0)), listOf(mine))))
+        val session = open(device)
+        session.images.select(PAGE, mine.id)
+        val a5 = PAGE.withFormat(PageFormat.A5).copy(updatedAt = 9_000)
+
+        device.merge(state(NOTEBOOK, a5 to PageContent(listOf(stroke(0)), listOf(mine))))
+        assertEquals(mine, session.images.selected?.image)
+        session.updatePages(listOf(device.page()))
+
+        assertEquals(a5.size, session.pages.single().size)
+        assertNull("its limits were those of A4", session.images.selected)
+
+        session.selection.select(a5, session.shown(), listOf(mine))
+        session.updatePages(listOf(PAGE))
+        assertFalse("the same for the lasso", session.selection.isActive.value)
+    }
 
     private class FakeOpenInk : OpenInk {
         val settled = mutableListOf<UUID>()

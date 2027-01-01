@@ -67,7 +67,14 @@ class InkSelection(private val ink: NotebookInk) {
     internal fun follow() {
         val selected = selected ?: return
         val pageInk = ink.pageInk(selected.pageId)
-        if (isActing || pageInk === selected.ink) return
+        if (isActing) return
+        // A merge gave the page another paper: the limits of the selection are not the same.
+        val page = ink.loadedPage(selected.pageId)
+        if (page != null && page.size != selected.pageSize) {
+            clear()
+            return
+        }
+        if (pageInk === selected.ink) return
         if (pageInk == null || pageInk.readOnly != null) {
             clear()
             return
