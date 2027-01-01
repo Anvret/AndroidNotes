@@ -13,6 +13,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -142,7 +143,14 @@ internal class JournalStrokeRepository(
         private val pending = ConcurrentLinkedQueue<StrokeEdit>()
         private val wakeUp = Channel<Unit>(Channel.CONFLATED)
 
-        init {
+        /**
+         * Whether the coroutine that writes [pending] runs. Only from the first edit: a page that
+         * is only read, by a backup for example, keeps no coroutine for the life of the app.
+         */
+        private val isWriting = AtomicBoolean(false)
+
+        private fun startWriting() {
+            if (!isWriting.compareAndSet(false, true)) return
             scope.launch {
                 for (signal in wakeUp) {
                     while (!mutex.withLock { writePending() }) delay(RETRY_DELAY)
@@ -159,6 +167,7 @@ internal class JournalStrokeRepository(
 
         fun save(edit: StrokeEdit) {
             pending.add(edit)
+            startWriting()
             wakeUp.trySend(Unit)
         }
 

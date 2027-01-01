@@ -20,7 +20,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32
 import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -46,6 +48,31 @@ class JournalStrokeRepositoryTest {
     private val pageFile by lazy { File(directory, "${PAGE.id}.pb") }
     private val journalFile by lazy { File(directory, "${PAGE.id}.journal") }
     private val corruptFile by lazy { File(directory, "${PAGE.id}.journal.corrupt") }
+
+    @Test
+    fun `a page only read keeps no coroutine, one that is written does`() = runTest {
+        val job = Job()
+        val repository =
+            JournalStrokeRepository(
+                folder.root,
+                StandardTestDispatcher(testScheduler),
+                files = DiskFileLayer,
+                scope = CoroutineScope(job + StandardTestDispatcher(testScheduler)),
+            )
+        val pages = List(3) { PAGE.copy(id = UUID(9, it.toLong())) }
+
+        for (page in pages) {
+            repository.load(page)
+            repository.loadForBackup(page)
+        }
+        assertEquals(0, job.children.count())
+
+        repository.save(pages[0], add(0))
+        runCurrent()
+        assertEquals(1, job.children.count())
+        assertEquals(listOf(stroke(0)), repository.load(pages[0]).strokes)
+        job.cancel()
+    }
 
     @Test
     fun `edits are on disk without waiting and survive a restart`() = runTest {
