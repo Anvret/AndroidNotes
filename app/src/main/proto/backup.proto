@@ -68,4 +68,7 @@ message BackupPage {
   optional uint32 source_page_index = 14;
   // The page could not be read: its files are in the backup as they were.
   bool unreadable = 15;
+  // SHA-256, 32 bytes each: all the assets that the page uses, its source and the images of its
+  // file included, deleted ones too. Those of an unreadable page are known only from here.
+  repeated bytes asset_hashes = 16;
 }

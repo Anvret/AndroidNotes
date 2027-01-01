@@ -2,6 +2,7 @@ package com.anvret.androidnotes.data.backup
 
 import com.anvret.androidnotes.data.BackupNote
 import com.anvret.androidnotes.data.BackupNoteKind
+import com.anvret.androidnotes.data.PageAssetEntity
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.merge.NOTEBOOK
@@ -76,6 +77,8 @@ class BackupSampleTest {
         assertEquals(trashed.copy(updatedAt = device.now, deletedAt = device.now), inTrash.notebook)
         assertEquals(mapOf(imported.first.id to imported), inTrash.pages)
         assertTrue(device.assetFile(picture).isFile)
+        // The damaged page keeps it for the day it is repaired.
+        assertTrue(PageAssetEntity(damaged.id, picture.value) in device.dao.assets)
         assertEquals(77_000L, readHeader { sample.inputStream() }.createdAt)
     }
 

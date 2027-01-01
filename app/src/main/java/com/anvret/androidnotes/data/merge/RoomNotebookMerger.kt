@@ -135,7 +135,7 @@ class RoomNotebookMerger(
         if (copy.page.notebookId != notebookId) return SavedPage(PageOutcome.InAnotherNotebook)
         val content = copy.read()
         content.readOnly?.let {
-            saveDamagedPage(copy.page, copy.readDamagedFiles())
+            saveDamagedPage(copy.page, copy.assets, copy.readDamagedFiles())
             return SavedPage(PageOutcome.NotReadable(it, isHere = false))
         }
         val visits =
@@ -150,7 +150,7 @@ class RoomNotebookMerger(
             var merged: PageStrokes? = null
             try {
                 repository.pageAction {
-                    savePage(copy.page, content, visits, repairs, onInkSaved = { merged = it })
+                    savePage(copy, content, visits, repairs, onInkSaved = { merged = it })
                 }
             } finally {
                 // Even if the row could not be written after the ink.
@@ -160,7 +160,11 @@ class RoomNotebookMerger(
     }
 
     /** Only for a page that this device does not have: it then shows as damaged, not missing. */
-    private suspend fun saveDamagedPage(page: Page, files: List<DamagedFile>) {
+    private suspend fun saveDamagedPage(
+        page: Page,
+        pageAssets: Set<AssetHash>,
+        files: List<DamagedFile>,
+    ) {
         if (files.isEmpty()) return
         repository.pageAction {
             val notebook = dao.notebook(page.notebookId)
@@ -170,7 +174,7 @@ class RoomNotebookMerger(
             if (dao.page(page.id) != null) return@pageAction
             strokeRepository.saveDamagedPage(page, files)
             expectOnScreen(page)
-            val assets = listOfNotNull(page.source?.hash)
+            val assets = pageAssets + listOfNotNull(page.source?.hash)
             dao.insertPage(page.toEntity(), assets.map { PageAssetEntity(page.id, it.value) })
         }
     }
@@ -190,12 +194,13 @@ class RoomNotebookMerger(
 
     /** No page action runs meanwhile, so the row does not change between its read and its write. */
     private suspend fun savePage(
-        copy: Page,
+        pageCopy: PageCopy,
         copyContent: PageStrokes,
         visits: Int,
         repairs: Boolean,
         onInkSaved: (PageStrokes) -> Unit,
     ): SavedPage {
+        val copy = pageCopy.page
         val notebook = dao.notebook(copy.notebookId)
         if (notebook == null || notebook.deletedAt == PURGE_STARTED) throw PurgeStartedException()
         val row = dao.page(copy.id)?.toModel()
@@ -208,7 +213,7 @@ class RoomNotebookMerger(
         if (isRepaired) {
             // Before the images that use them, as below.
             val images = copyContent.images.mapTo(LinkedHashSet()) { it.assetHash }
-            if (row != null) assets.addAllToPage(row.id, images)
+            if (row != null) assets.addAllToPage(row.id, images + pageCopy.assets)
             content =
                 try {
                     strokeRepository.replaceDamaged(row ?: copy, copyContent)
@@ -226,6 +231,7 @@ class RoomNotebookMerger(
         val page = merged.page
         val hashes = merged.content.images.mapTo(LinkedHashSet()) { it.assetHash }
         page.source?.let { hashes += it.hash }
+        hashes += pageCopy.assets
         val papers = listOfNotNull(row?.size, copy.size)
 
         if (row == null) {

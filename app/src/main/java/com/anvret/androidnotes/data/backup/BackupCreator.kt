@@ -197,10 +197,11 @@ internal class BackupCreator(
                 }
                 if (read.stored.hasLostFiles) lostPages++
                 else if (isUnreadable || read.stored.damagedFiles.isNotEmpty()) damagedPages++
-                pages[page.id] = SavedPage(page, isUnreadable)
-                used += read.assets
-                content.images.mapTo(used) { it.assetHash }
-                page.source?.let { used += it.hash }
+                val pageAssets = LinkedHashSet(read.assets)
+                content.images.mapTo(pageAssets) { it.assetHash }
+                page.source?.let { pageAssets += it.hash }
+                pages[page.id] = SavedPage(page, isUnreadable, pageAssets)
+                used += pageAssets
                 onPage()
             }
         }

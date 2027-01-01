@@ -339,6 +339,39 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun `the images of a damaged page are restored and kept for its repair`() = runTest {
+        val from = device("from")
+        from.put(notebook(NOTEBOOK, stroke(0)))
+        val hash = from.addAsset("photo", PAGE)
+        from.pageFile(PAGE).writeBytes(from.pageFile(PAGE).readBytes().also { it[20]++ })
+        val backup = from.backUp()
+
+        val to = device("to")
+        to.restore(backup)
+        to.app.assets.deleteUnused()
+
+        assertTrue(PageAssetEntity(PAGE.id, hash.value) in to.dao.assets)
+        assertTrue(to.assetFile(hash).isFile)
+    }
+
+    @Test
+    fun `a missing image that no page shows is not told`() = runTest {
+        val from = device("from")
+        val hash = from.addAsset("photo")
+        val removed = image(0).copy(assetHash = hash, updatedAt = 2_000, deletedAt = 2_000)
+        val ink = PageStrokes(listOf(stroke(0)), images = listOf(removed))
+        from.put(NotebookContent(NOTEBOOK, mapOf(PAGE.id to (PAGE to ink))))
+        from.assetFile(hash).delete()
+        val backup = from.backUp()
+
+        val to = device("to")
+
+        assertEquals(emptyList<BackupNote>(), to.restore(backup).notes)
+        assertEquals(ink, to.app.strokes.load(PAGE))
+        assertTrue(PageAssetEntity(PAGE.id, hash.value) in to.dao.assets)
+    }
+
+    @Test
     fun `a notebook open during the restore gets its ink, but is not put in the trash`() = runTest {
         val from = device("from")
         from.put(

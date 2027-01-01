@@ -68,10 +68,14 @@ class NotebookCopy(
  *   [com.anvret.androidnotes.data.strokes.readPageFile] does it.
  * @property readDamagedFiles gives the files of a page that [read] says cannot be read, as they
  *   are. If this device has nothing of the page, it gets it as unreadable as it is there.
+ * @property assets the assets that the page uses besides its source and the images that [read]
+ *   gives: they are registered for it too, so that the purge keeps them. Those of a page that
+ *   cannot be read are only known from here.
  */
 class PageCopy(
     val page: Page,
     val readDamagedFiles: suspend () -> List<DamagedFile> = { emptyList() },
+    val assets: Set<AssetHash> = emptySet(),
     val read: suspend () -> PageStrokes,
 )
 

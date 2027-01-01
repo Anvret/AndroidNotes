@@ -40,7 +40,10 @@ class BackupReaderTest {
         val imported = PAGE.copy(id = UUID(1, 1), deletedAt = 0, source = source)
         val notebooks =
             listOf(
-                SavedNotebook(NOTEBOOK, listOf(SavedPage(PAGE), SavedPage(imported, true))),
+                SavedNotebook(
+                    NOTEBOOK,
+                    listOf(SavedPage(PAGE), SavedPage(imported, true, setOf(source.hash))),
+                ),
                 SavedNotebook(NOTEBOOK.copy(id = UUID(1, 2), title = "", deletedAt = 4), listOf()),
             )
         val backup = backup(notebooks = notebooks)
@@ -247,6 +250,10 @@ class BackupReaderTest {
                 "size" to notebook.copy(pages = listOf(page.copy(width_mm = Float.NaN))),
                 "no size" to notebook.copy(pages = listOf(page.copy(height_mm = 0f))),
                 "source" to notebook.copy(pages = listOf(page.copy(source_kind = "PDF"))),
+                "asset" to
+                    notebook.copy(
+                        pages = listOf(page.copy(asset_hashes = listOf("00".decodeHex()))),
+                    ),
             )
         for ((name, changed) in changes) {
             val bytes = manifest.copy(notebooks = listOf(changed)).encode()

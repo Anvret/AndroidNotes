@@ -84,6 +84,9 @@ internal class BackupRestorer(
         private val notes = ArrayList<BackupNote>()
         private var failure: IOException? = null
         private var donePages = 0L
+
+        /** The assets that the pages of the notebook being merged show, in the backup. */
+        private val shown = HashSet<AssetHash>()
         private val pageCount = manifest.notebooks.sumOf { it.pages.size }.toLong()
 
         suspend fun run(importer: AssetImporter): RestoreReport {
@@ -95,6 +98,7 @@ internal class BackupRestorer(
                 // Again for each one: the user can delete some meanwhile.
                 val device = presentNotebooks()
                 val id = restoredId(saved.notebook, device, inBackup)
+                shown.clear()
                 val result = merger.merge(copyOf(saved, id, restoredAt))
                 report(saved, id, result, wasLive = device[id] == NotebookPresence.LIVE)
                 stopIfUseless(result)
@@ -159,6 +163,7 @@ internal class BackupRestorer(
             return PageCopy(
                 page.inNotebook(notebookId),
                 readDamagedFiles = { damagedFilesOf(page.id) },
+                assets = saved.assets,
             ) {
                 onProgress(BackupProgress(BackupStep.RESTORING_PAGES, donePages++, pageCount))
                 val name = pageEntry(page.id)
@@ -168,6 +173,10 @@ internal class BackupRestorer(
                         name in manifest.entries -> readPageFile(entries.read(name), page.id)
                         else -> PageStrokes(emptyList())
                     }
+                if (page.deletedAt == null) {
+                    page.source?.let { shown += it.hash }
+                    content.images.filter { it.deletedAt == null }.mapTo(shown) { it.assetHash }
+                }
                 if (!isCopy) content
                 else
                     content.copy(
@@ -225,7 +234,10 @@ internal class BackupRestorer(
                 BackupNoteKind.NOT_WRITTEN,
                 countPages { it is PageOutcome.Failed || it == PageOutcome.InAnotherNotebook },
             )
-            note(BackupNoteKind.MISSING_ASSETS, result.missingAssets.count { isMissing(it) })
+            note(
+                BackupNoteKind.MISSING_ASSETS,
+                result.missingAssets.count { it in shown && isMissing(it) },
+            )
             note(BackupNoteKind.REPAIRED_PAGES, result.repairedPages.size)
             val isWaiting =
                 result.notebook == NotebookOutcome.WAITS_FOR_CLOSE ||

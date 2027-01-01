@@ -93,6 +93,11 @@ internal data class SavedPage(
     val page: Page,
     /** It could not be read. Its files are entries named by [damagedPageEntry]. */
     val isUnreadable: Boolean = false,
+    /**
+     * All the assets it uses, as the rows of this device say, with its source and the images of its
+     * file. Empty in a backup made before this field.
+     */
+    val assets: Set<AssetHash> = emptySet(),
 )
 
 /** @property sha256 in lower case hexadecimal digits */
@@ -207,6 +212,7 @@ private fun SavedPage.toMessage() =
         source_kind = page.source?.kind?.name.orEmpty(),
         source_page_index = page.source?.pageIndex,
         unreadable = isUnreadable,
+        asset_hashes = assets.map { it.value.decodeHex() },
     )
 
 private fun BackupPage.toModel(notebookId: UUID): SavedPage {
@@ -236,5 +242,10 @@ private fun BackupPage.toModel(notebookId: UUID): SavedPage {
             size = PageSize(width_mm, height_mm),
             source = source,
         )
-    return SavedPage(page, unreadable)
+    val assets =
+        asset_hashes.mapTo(LinkedHashSet()) {
+            require(it.size == HASH_SIZE) { "Not a SHA-256" }
+            AssetHash(it.hex())
+        }
+    return SavedPage(page, unreadable, assets)
 }
