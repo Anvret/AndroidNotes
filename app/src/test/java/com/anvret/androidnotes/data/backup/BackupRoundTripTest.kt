@@ -22,6 +22,8 @@ import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageSource
+import com.anvret.androidnotes.model.PageSourceKind
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
 import java.io.ByteArrayOutputStream
@@ -355,6 +357,24 @@ class BackupRoundTripTest {
             to.restore(backup).notes,
         )
         assertNull(to.dao.notebooks.getValue(NOTEBOOK.id).deletedAt)
+    }
+
+    @Test
+    fun `a page whose files were lost in the backup keeps its place and its source`() = runTest {
+        val from = device("from")
+        val hash = from.addAsset("a pdf")
+        val imported = PAGE.copy(source = PageSource(hash, PageSourceKind.PDF, 0))
+        from.put(notebook(NOTEBOOK, imported to listOf(stroke(0))))
+        from.files.unreadable = setOf(from.pageFile(imported))
+        val backup = from.backUp()
+
+        val to = device("to")
+        val notes = to.restore(backup).notes
+        to.app.assets.deleteUnused()
+
+        assertEquals(listOf(BackupNote(BackupNoteKind.DAMAGED_IN_BACKUP, "Maths")), notes)
+        assertEquals(imported, to.content().getValue(NOTEBOOK.id).pages.getValue(PAGE.id).first)
+        assertTrue(to.assetFile(hash).isFile)
     }
 
     @Test

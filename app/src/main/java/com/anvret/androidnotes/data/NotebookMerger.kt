@@ -55,7 +55,8 @@ class NotebookCopy(
     val trashedAt: Long? = null,
     /**
      * For a restore: a page of this device whose file is damaged is replaced by that of the copy
-     * ([StrokeRepository.replaceDamaged]).
+     * ([StrokeRepository.replaceDamaged]). And a page that this device does not have, unreadable in
+     * the copy without any of its files, gets its row all the same, without ink.
      */
     val repairsPages: Boolean = false,
 )

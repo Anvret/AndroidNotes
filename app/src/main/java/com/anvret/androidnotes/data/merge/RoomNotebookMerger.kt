@@ -135,7 +135,7 @@ class RoomNotebookMerger(
         if (copy.page.notebookId != notebookId) return SavedPage(PageOutcome.InAnotherNotebook)
         val content = copy.read()
         content.readOnly?.let {
-            saveDamagedPage(copy.page, copy.assets, copy.readDamagedFiles())
+            saveDamagedPage(copy.page, copy.assets, copy.readDamagedFiles(), repairs)
             return SavedPage(PageOutcome.NotReadable(it, isHere = false))
         }
         val visits =
@@ -159,20 +159,25 @@ class RoomNotebookMerger(
         }
     }
 
-    /** Only for a page that this device does not have: it then shows as damaged, not missing. */
+    /**
+     * Only for a page that this device does not have: it then shows as damaged, not missing. For a
+     * restore, a page whose files the copy does not have at all gets its row all the same: its
+     * place and its source, without ink.
+     */
     private suspend fun saveDamagedPage(
         page: Page,
         pageAssets: Set<AssetHash>,
         files: List<DamagedFile>,
+        isRestore: Boolean,
     ) {
-        if (files.isEmpty()) return
+        if (files.isEmpty() && !isRestore) return
         repository.pageAction {
             val notebook = dao.notebook(page.notebookId)
             if (notebook == null || notebook.deletedAt == PURGE_STARTED) {
                 throw PurgeStartedException()
             }
             if (dao.page(page.id) != null) return@pageAction
-            strokeRepository.saveDamagedPage(page, files)
+            if (files.isNotEmpty()) strokeRepository.saveDamagedPage(page, files)
             expectOnScreen(page)
             val assets = pageAssets + listOfNotNull(page.source?.hash)
             dao.insertPage(page.toEntity(), assets.map { PageAssetEntity(page.id, it.value) })
