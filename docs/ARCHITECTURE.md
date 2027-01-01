@@ -493,10 +493,31 @@ notebook goes through `NotebookMerger`. Entries are checked again as they are re
   does not forget them. The settings offer to resume each one. A resumed restore that fails before
   any change says that what it did before stays (`BackupTask.Failed.wasResumed`).
 
-**For the automatic backup**: `backUp(isAutomatic)`, `hasChangedSinceLastBackup()` (a hash of the
-rows and of the versions of the ink, taken before the backup, and only while the last backup is
-still in the folder, by name), `backups()`, `deleteAutomaticBackup()`, which reads the header again
-and refuses a backup made by hand.
+**Automatic backup** (`AutoBackup`, plain Kotlin; `AutoBackupWorker` runs it):
+
+- `AutoBackupWorker` is a periodic WorkManager work, once a day, battery not low.
+  `followAutoBackup` (started by `AndroidNotesApp`) schedules it while the setting is on and a folder
+  is chosen (`BackupRepository.hasFolder`, which does not look at the folder), and cancels it
+  otherwise. WorkManager adds WAKE_LOCK, ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED and
+  FOREGROUND_SERVICE to the merged manifest, never INTERNET.
+- A run does nothing if the setting is off, without a folder, if a backup was already made that day
+  (local calendar day; a failed run does not count), or if `hasChangedSinceLastBackup()` says no: a
+  hash of the rows and of the versions of the ink, taken before the last backup (made by hand or
+  not), and only while that backup is still in the folder, by name. An app without any notebook (NOTHING_TO_SAVE) changes nothing.
+- It then calls `backUp(isAutomatic = true)`: the file is named `AndroidNotes auto <date>.zip`, and
+  its header says automatic. What it is, is read from the header, never from the name.
+- Old backups are deleted only after a new one that is checked and complete
+  (`BackupReport.isComplete`), by `automaticBackupsToDelete`: among the automatic backups of this
+  device (`SavedBackup.isFromThisDevice`, from the ID in the header), the new one counts first, then
+  each older one is read entirely (`isRestorable`) until 3 are counted; the older ones are deleted
+  with `deleteAutomaticBackup`, which reads the header again. A backup that is not restorable is not
+  counted, and stays until 3 good ones are newer. If a file cannot be read now, or the folder does
+  not answer, nothing is deleted. Backups made by hand, or by another device, are never deleted.
+- The result of the last run that made a backup or failed (`AutoBackupRun`: DONE, INCOMPLETE,
+  FAILED with its `BackupError`) and the setting are kept by `AutoBackupRepository` in DataStore.
+  The settings show them; there is no notification.
+- The library offers once to choose the folder (`BackupOfferViewModel`): while there is none and it
+  was never offered. Any answer counts, a picker closed without a folder too.
 
 **Last backup** shown in the settings: the one the app remembers if its file is still in the folder,
 else the newest one of the folder, from the headers of the files named `AndroidNotes…` (after a
@@ -562,7 +583,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
 - `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
-- The settings screen has two ViewModels: `SettingsViewModel`, and `BackupViewModel` for the backup. A
+- The settings screen has two ViewModels: `SettingsViewModel`, and `BackupViewModel` for the backup
+  and the automatic backup. A
   backup goes on when the screen is left, and its result waits there until it is read.
 - `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
   in each direction), so that it is valid in any window. It is saved when a drag ends.
@@ -596,7 +618,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 **Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
 Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
-`androidx.input:input-motionprediction`. Anything else needs the owner's OK.
+`androidx.input:input-motionprediction`, WorkManager (`work-runtime-ktx`, for the automatic
+backup). Anything else needs the owner's OK.
 
 `ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
 
