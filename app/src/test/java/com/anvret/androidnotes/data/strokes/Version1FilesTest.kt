@@ -54,6 +54,34 @@ class Version1FilesTest {
         }
 
     @Test
+    fun `another copy is merged into an old page and its journal`() = forEachSample { sample ->
+        val expected = PageStrokes((sample.strokes + added).sortedWith(Stroke.DRAWING_ORDER))
+
+        assertEquals(sample.name, expected, repository().merge(PAGE, PageStrokes(listOf(added))))
+
+        assertEquals(sample.name, expected, repository().load(PAGE))
+        assertFalse(sample.name, journalFile.exists())
+        assertEquals(2, schemaVersion())
+    }
+
+    @Test
+    fun `an old page file is merged into a page of this version`() = forEachSample { sample ->
+        // Without the journal, only these ones have all their strokes.
+        val isWhole = sample.journal.isEmpty() || sample.name == "interrupted-compaction"
+        if (!isWhole) return@forEachSample
+        val copy = readPageFile(pageFile.readBytes(), PAGE.id)
+        assertEquals(sample.name, PageStrokes(sample.strokes), copy)
+        directory.deleteRecursively()
+        repository().saveNewPage(PAGE, listOf(added), listOf(image(0)))
+
+        repository().merge(PAGE, copy)
+
+        val strokes = (sample.strokes + added).sortedWith(Stroke.DRAWING_ORDER)
+        val expected = PageStrokes(strokes, images = listOf(image(0)))
+        assertEquals(sample.name, expected, repository().load(PAGE))
+    }
+
+    @Test
     fun `every stroke survives the next compaction`() = forEachSample { sample ->
         repository().compact(PAGE)
         runCurrent()

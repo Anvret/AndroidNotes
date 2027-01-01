@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -71,6 +72,19 @@ class NewPageTest {
 
     private val livePages: List<Page>
         get() = storage.allPages.value.filter { it.deletedAt == null }
+
+    @Test
+    fun `a merge finds the ink of the notebooks on screen, and only those`() {
+        val oldScreen = ViewModelStore()
+        val old = open(oldScreen)
+        val new = open(ViewModelStore())
+        assertEquals(listOf(old.session.ink, new.session.ink), openNotebooks.inks(notebookId))
+
+        oldScreen.clear()
+
+        assertEquals(listOf(new.session.ink), openNotebooks.inks(notebookId))
+        assertTrue(openNotebooks.isOpen(notebookId))
+    }
 
     @Test
     fun `a new page has the defaults of the notebook and is shown`() {

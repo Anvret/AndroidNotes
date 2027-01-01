@@ -46,7 +46,10 @@ internal class JournalStrokeRepository(
 ) : StrokeRepository {
     private val writers = ConcurrentHashMap<UUID, PageWriter>()
 
-    /** The notebooks deleted for good since the app started. Nothing is written for them. */
+    /**
+     * The notebooks deleted for good since the app started, unless they came back since. Nothing is
+     * written for them.
+     */
     private val deletedNotebooks = ConcurrentHashMap.newKeySet<UUID>()
     private val _unsavedPages = MutableStateFlow(emptySet<UUID>())
 
@@ -73,6 +76,9 @@ internal class JournalStrokeRepository(
     override suspend fun saveNewPage(page: Page, strokes: List<Stroke>, images: List<PageImage>) =
         withContext(dispatcher) { writer(page).create(PageContent(strokes, images)) }
 
+    override suspend fun merge(page: Page, copy: PageStrokes): PageStrokes =
+        withContext(dispatcher) { writer(page).merge(PageContent(copy.strokes, copy.images)) }
+
     override fun inkVersions(page: Page): Flow<String> =
         writeCounts
             .map { it[page.id] }
@@ -91,6 +97,10 @@ internal class JournalStrokeRepository(
             }
             deleteTree(File(notebooksDirectory, notebookId.toString()))
         }
+    }
+
+    override fun allowNotebook(notebookId: UUID) {
+        deletedNotebooks.remove(notebookId)
     }
 
     /** Deletes a link itself, never what it points to. */
@@ -123,10 +133,12 @@ internal class JournalStrokeRepository(
             scope.launch {
                 for (signal in wakeUp) {
                     while (!mutex.withLock { writePending() }) delay(RETRY_DELAY)
-                    writeCounts.update { it + (pageId to (it[pageId] ?: 0) + 1) }
+                    countWrite()
                 }
             }
         }
+
+        private fun countWrite() = writeCounts.update { it + (pageId to (it[pageId] ?: 0) + 1) }
 
         suspend fun load(): PageStrokes = mutex.withLock { store.read(pending) }
 
@@ -152,6 +164,13 @@ internal class JournalStrokeRepository(
         suspend fun create(content: PageContent) = mutex.withLock {
             if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
             store.create(content)
+        }
+
+        /** The pending edits go first: the page file must not get ahead of the journal. */
+        suspend fun merge(copy: PageContent): PageStrokes = mutex.withLock {
+            if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
+            if (!writePending()) throw IOException("The last edits could not be written")
+            store.merge(copy).also { countWrite() }
         }
 
         /** Returns false if the pending edits could not be written. */
