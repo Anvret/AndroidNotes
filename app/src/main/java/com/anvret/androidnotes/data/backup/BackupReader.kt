@@ -5,7 +5,6 @@ import com.anvret.androidnotes.data.BackupException
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.strokes.PageReadOnlyException
 import com.anvret.androidnotes.data.strokes.decodePageFile
-import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.FilterInputStream
 import java.io.IOException
@@ -98,16 +97,39 @@ private fun ZipInputStream.checkEntry(name: String): SavedEntry {
     return SavedEntry(size, sha256)
 }
 
-/** Whatever size the entry says it has. */
-private fun ZipInputStream.readEntry(): ByteArray {
-    val bytes = ByteArrayOutputStream()
-    val buffer = ByteArray(BUFFER_SIZE)
+/**
+ * Whatever size the entry says it has. Read in pieces, then copied once: the memory it takes is
+ * never more than twice [limit].
+ *
+ * @param limit refused above, at most [MAX_DECODED_SIZE]
+ */
+private fun ZipInputStream.readEntry(limit: Long = MAX_DECODED_SIZE.toLong()): ByteArray {
+    val max = minOf(limit, MAX_DECODED_SIZE.toLong())
+    val pieces = ArrayList<ByteArray>()
+    var size = 0L
     while (true) {
-        val count = read(buffer)
-        if (count < 0) return bytes.toByteArray()
-        require(bytes.size() + count <= MAX_DECODED_SIZE) { "Too large" }
-        bytes.write(buffer, 0, count)
+        val piece = ByteArray(BUFFER_SIZE)
+        var filled = 0
+        while (filled < piece.size) {
+            val count = read(piece, filled, piece.size - filled)
+            if (count < 0) break
+            filled += count
+        }
+        require(size + filled <= max) { "Too large" }
+        size += filled
+        if (filled < piece.size) {
+            pieces += piece.copyOf(filled)
+            break
+        }
+        pieces += piece
     }
+    val bytes = ByteArray(size.toInt())
+    var offset = 0
+    for (piece in pieces) {
+        piece.copyInto(bytes, offset)
+        offset += piece.size
+    }
+    return bytes
 }
 
 /**
@@ -149,7 +171,8 @@ internal class BackupEntries(
      */
     fun read(name: String): ByteArray =
         find(name) { zip, entry ->
-            val bytes = zip.readEntry()
+            // Never more than the checked size, whatever the file has become.
+            val bytes = zip.readEntry(limit = entry.size)
             require(bytes.size.toLong() == entry.size && sha256Of(bytes) == entry.sha256) {
                 "$name changed"
             }

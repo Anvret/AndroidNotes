@@ -235,6 +235,21 @@ class BackupReaderTest {
     }
 
     @Test
+    fun `a page that grew since the check is refused when it is read`() {
+        val manifest = check(backup()).manifest
+        val grown = backup(pageFile = page + ByteArray(1024 * 1024))
+        BackupEntries({ grown.inputStream() }, manifest) {}
+            .use { entries ->
+                try {
+                    entries.read(pageEntry(PAGE.id))
+                    fail()
+                } catch (e: BackupException) {
+                    assertEquals(BackupError.DAMAGED, e.error)
+                }
+            }
+    }
+
+    @Test
     fun `a size that lies is refused`() {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
