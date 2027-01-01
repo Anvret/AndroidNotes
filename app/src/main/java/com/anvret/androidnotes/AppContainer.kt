@@ -23,6 +23,7 @@ import com.anvret.androidnotes.data.ToolSettingsRepository
 import com.anvret.androidnotes.data.ToolbarRepository
 import com.anvret.androidnotes.data.TrashPurge
 import com.anvret.androidnotes.data.assets.FileAssetRepository
+import com.anvret.androidnotes.data.backup.AndroidDocumentAccess
 import com.anvret.androidnotes.data.backup.BackupCreator
 import com.anvret.androidnotes.data.backup.BackupRestorer
 import com.anvret.androidnotes.data.backup.BackupStore
@@ -138,7 +139,7 @@ class AppContainer(context: Context, scope: CoroutineScope) {
     val backupRepository: BackupRepository =
         FolderBackupRepository(
             BackupStore(preferences),
-            DocumentBackupStorage(context.contentResolver),
+            DocumentBackupStorage(AndroidDocumentAccess(context.contentResolver)),
             BackupCreator(
                 database.notebookDao(),
                 roomNotebookRepository,
