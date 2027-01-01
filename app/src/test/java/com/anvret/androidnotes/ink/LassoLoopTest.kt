@@ -145,14 +145,17 @@ class LassoLoopTest {
     }
 
     @Test
-    fun `a loop drawn inside an image touches it but does not enclose it`() {
+    fun `a loop drawn inside an image does not select it, one over its edge does`() {
+        // Notes written on a photo are selected without it.
         draw(90 to 140, 110 to 140, 110 to 160, 90 to 160)
+        for (mode in LassoMode.entries) assertFalse("$mode, inside", selects(mode, image(0)))
+        // Even around its middle, on an image that fills the page.
+        val page = image(0).copy(width = 400_000, height = 600_000)
+        for (mode in LassoMode.entries) assertFalse("$mode, full page", selects(mode, page))
+        // One point beyond its edge is enough to touch it.
+        draw(90 to 140, 110 to 140, 110 to 185, 90 to 160)
         assertTrue(selects(LassoMode.TOUCHED, image(0)))
         assertFalse(selects(LassoMode.ENCLOSED, image(0)))
-        // Even around its middle and over none of its edges, on an image that fills the page.
-        val page = image(0).copy(width = 400_000, height = 600_000)
-        assertTrue(selects(LassoMode.TOUCHED, page))
-        assertFalse(selects(LassoMode.ENCLOSED, page))
     }
 
     @Test

@@ -117,7 +117,8 @@ class LassoLoop {
     /**
      * Those of the [images] of a page that the loop selects, in the same order. As for the strokes,
      * only what shows counts: neither what is cropped out, nor what is beyond the page. A loop
-     * drawn inside an image touches it, and does not enclose it. A locked image is never selected.
+     * drawn entirely inside an image selects none of it, so that notes written on a photo can be
+     * selected alone. A locked image is never selected.
      */
     fun findImages(images: List<PageImage>, page: PageSize, mode: LassoMode): List<PageImage> {
         if (size == 0) return emptyList()
@@ -127,13 +128,19 @@ class LassoLoop {
     }
 
     private fun selects(image: VisibleImage, mode: LassoMode): Boolean {
-        if (image.isEmpty) return false
+        if (image.isEmpty || isInside(image)) return false
         // Where the line does not touch it, it is entirely inside or entirely outside.
         val isTouched = touches(image)
         return when (mode) {
             LassoMode.TOUCHED -> isTouched || contains(image.insideX, image.insideY)
             LassoMode.ENCLOSED -> !isTouched && contains(image.insideX, image.insideY)
         }
+    }
+
+    /** Whether all of the loop is on the image: it is convex, so the lines between are too. */
+    private fun isInside(image: VisibleImage): Boolean {
+        for (index in 0 until size) if (!image.contains(xs[index], ys[index])) return false
+        return true
     }
 
     private fun touches(image: VisibleImage): Boolean {

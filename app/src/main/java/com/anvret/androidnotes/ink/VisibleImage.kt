@@ -94,6 +94,13 @@ class VisibleImage(image: PageImage, page: PageSize) {
         return start <= end
     }
 
+    /** Whether the point is on it, its edges included. */
+    fun contains(x: Float, y: Float): Boolean {
+        if (isEmpty) return false
+        for (index in xs.indices) if (inside(index, x, y) < 0) return false
+        return true
+    }
+
     /** Positive on the side of the edge where the image is. */
     private fun inside(edge: Int, x: Float, y: Float): Double {
         val next = (edge + 1) % xs.size
