@@ -378,6 +378,22 @@ class LassoImagesTest {
         assertEquals(pages[1].id, selected().pageId)
     }
 
+    @Test
+    fun `a paste never makes an image smaller than its smallest size`() {
+        // As wide as the A4 page, with an image of 6 mm: an A5 page would make it 4.2 mm.
+        val tiny = small.copy(centerX = 100_000, centerY = 240_000, width = 6_000, height = 6_000)
+        session.ink.changeImage(page.id, tiny)
+        write(0 to 250, 210 to 250)
+        selection.select(page, session.ink.pageInk(page.id)!!.strokes, listOf(tiny))
+        selection.copy()
+
+        assertTrue(selection.paste(pages[1], 74f, 100f))
+        val pasted = storage.images.getValue(pages[1].id).single()
+        assertEquals(5_000.0, pasted.width.toDouble(), 2.0)
+        // Its middle stays on the page, though the stroke is wider than it.
+        assertTrue("${pasted.centerX}", pasted.centerX in 2_000..146_000)
+    }
+
     // On disk
 
     @Test

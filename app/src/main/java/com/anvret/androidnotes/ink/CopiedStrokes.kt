@@ -23,18 +23,22 @@ internal constructor(
     /** What a page must be registered as a user of before it gets the [images] (ADR 0004). */
     val assets: Set<AssetHash> = images.mapTo(LinkedHashSet()) { it.assetHash }
 
+    private val smallestImageScale = images.maxOfOrNull { it.smallestScale }?.toFloat() ?: 0f
+
     /** Ready for [NotebookInk.add]. */
     internal class Placed(val strokes: List<Stroke>, val images: List<PageImage>)
 
     /**
      * What to add to a page of this [size], with its middle at ([xMm], [yMm]) or as near as it can
      * be: the copy is entirely on the page. It is made smaller only if it is larger than the page,
-     * which is then of another format.
+     * which is then of another format, and never below the smallest size of one of its images: the
+     * copy then goes beyond the page, but the middle of each image stays inside it, as for a move.
      */
     internal fun placedOn(size: PageSize, xMm: Float, yMm: Float): Placed {
         val width = box.right - box.left
         val height = box.bottom - box.top
-        val scale = minOf(1f, size.widthMm / width, size.heightMm / height)
+        val fits = minOf(1f, size.widthMm / width, size.heightMm / height)
+        val scale = maxOf(fits, smallestImageScale)
         val left = placed(xMm, width * scale, size.widthMm)
         val top = placed(yMm, height * scale, size.heightMm)
         val change = Similarity()
@@ -49,7 +53,9 @@ internal constructor(
         )
         return Placed(
             strokes.map { it.changedBy(change) },
-            images.map { it.changedBy(change).copy(id = UUID.randomUUID()) },
+            images.map {
+                it.changedBy(change).movedBy(0.0, 0.0, size).copy(id = UUID.randomUUID())
+            },
         )
     }
 
