@@ -15,6 +15,7 @@ import com.anvret.androidnotes.model.PageSource
 import com.anvret.androidnotes.model.PageSourceKind
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
 import java.io.FilterInputStream
 import java.io.IOException
 import java.util.UUID
@@ -24,6 +25,7 @@ import java.util.zip.ZipOutputStream
 import okio.ByteString.Companion.decodeHex
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -61,6 +63,23 @@ class BackupReaderTest {
                 assertArrayEquals(page, entries.read(pageEntry(PAGE.id)))
                 assertArrayEquals(page, entries.read(pageEntry(PAGE.id)))
             }
+    }
+
+    @Test
+    fun `an asset deleted between its hash and its copy is left out`() {
+        val output = ByteArrayOutputStream()
+        val writer = BackupWriter(output, HEADER) {}
+        var opened = 0
+
+        val isWritten =
+            writer.writeAsset(assetOfEntry(asset)!!) {
+                if (opened++ == 0) picture.inputStream() else throw FileNotFoundException(asset)
+            }
+        val expected = writer.finish(notebooks)
+
+        assertFalse(isWritten)
+        assertEquals(emptyMap<String, SavedEntry>(), expected.manifest.entries)
+        assertEquals(expected.manifest, check(output.toByteArray()).manifest)
     }
 
     @Test

@@ -47,17 +47,27 @@ internal class BackupWriter(
      * @return whether the file is good. If it is not what its name says, it is written as a damaged
      *   one. If it cannot be read, or was deleted meanwhile, it is left out.
      */
-    fun writeAsset(hash: AssetHash, file: File): Boolean {
+    fun writeAsset(hash: AssetHash, file: File): Boolean = writeAsset(hash, file::inputStream)
+
+    /** @param open gives the file from its start, twice */
+    fun writeAsset(hash: AssetHash, open: () -> InputStream): Boolean {
         // Before its entry, whose name depends on it. An entry cannot be taken back.
         val sha256 =
             try {
-                file.inputStream().use { sha256Of(it) }
+                open().use { sha256Of(it) }
             } catch (_: IOException) {
                 return false
             }
         val isGood = sha256 == hash.value
         val name = if (isGood) assetEntry(hash) else damagedAssetEntry(hash)
-        file.inputStream().use { write(name, it) }
+        // The purge can have deleted it meanwhile: nothing is written yet.
+        val input =
+            try {
+                open()
+            } catch (_: IOException) {
+                return false
+            }
+        input.use { write(name, it) }
         return isGood
     }
 
