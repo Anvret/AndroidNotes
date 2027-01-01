@@ -341,8 +341,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
   inside, as the option says. With the option "also select images" (`lassoSelectsImages`, on by
   default), it selects the images of the page the same way (`LassoLoop.findImages`): only what shows
-  counts (`VisibleImage`: crop, turn, cut at the page edge), a loop drawn inside an image touches it
-  and does not enclose it, and a locked image is never selected. A tap selects nothing. Landing on a handle of the selection resizes or
+  counts (`VisibleImage`: crop, turn, cut at the page edge), a loop drawn entirely inside an image
+  does not select it (notes written on a photo are selected alone), and a locked image is never
+  selected. A tap selects nothing. Landing on a handle of the selection resizes or
   turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
 - **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
   `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
@@ -389,7 +390,9 @@ hand-over    → the stroke is not wet any more → dry stroke
   for this notebook until it is closed. Each paste first registers the page as a user of the assets
   of the images (ADR 0004); if that fails, nothing is pasted. Then one edit (`NotebookInk.add`) makes
   new strokes above those of the page and new images (new IDs, same order) above its images,
-  entirely on it, and smaller only if they are larger than it. It switches to the lasso.
+  entirely on it, and smaller only if they are larger than it, never below the smallest size of an
+  image (the copy then goes beyond the page, the middle of each image stays 2 mm inside it). It
+  switches to the lasso.
 - **Lifted strokes**: a move draws no tile again. As soon as there is a selection, and once the page
   itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
   strokes, which shares the tiles they do not touch, and those strokes alone, drawn moved, resized or turned.
