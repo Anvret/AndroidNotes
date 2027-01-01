@@ -32,6 +32,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.anvret.androidnotes.R
+import com.anvret.androidnotes.data.AutoBackupResult
+import com.anvret.androidnotes.data.AutoBackupRun
+import com.anvret.androidnotes.data.AutoBackupState
 import com.anvret.androidnotes.data.BackupError
 import com.anvret.androidnotes.data.BackupNote
 import com.anvret.androidnotes.data.BackupNoteKind
@@ -57,9 +60,16 @@ private val ANY_FILE = arrayOf("*/*")
 internal fun BackupSettings(viewModel: BackupViewModel, snackbar: SnackbarHostState) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val folderError = stringResource(R.string.backup_folder_error)
-    LaunchedEffect(uiState.folderFailed) {
-        if (uiState.folderFailed) {
-            snackbar.showSnackbar(folderError)
+    val settingError = stringResource(R.string.settings_save_error)
+    LaunchedEffect(uiState.folderFailed, uiState.settingFailed) {
+        val error =
+            when {
+                uiState.folderFailed -> folderError
+                uiState.settingFailed -> settingError
+                else -> null
+            }
+        if (error != null) {
+            snackbar.showSnackbar(error)
             viewModel.onErrorShown()
         }
     }
@@ -80,6 +90,7 @@ internal fun BackupSettings(viewModel: BackupViewModel, snackbar: SnackbarHostSt
         actions =
             BackupActions(
                 onRetry = viewModel::load,
+                onAutoBackup = viewModel::setAutoBackupEnabled,
                 onChooseFolder = { folderPicker.launchOrElse(null, onNoPicker) },
                 onBackUp = viewModel::startBackup,
                 onRestore = { filePicker.launchOrElse(ANY_FILE, onNoPicker) },
@@ -100,6 +111,7 @@ private fun <I> ManagedActivityResultLauncher<I, *>.launchOrElse(input: I, onMis
 
 private class BackupActions(
     val onRetry: () -> Unit = {},
+    val onAutoBackup: (Boolean) -> Unit = {},
     val onChooseFolder: () -> Unit = {},
     val onBackUp: () -> Unit = {},
     val onRestore: () -> Unit = {},
@@ -117,6 +129,7 @@ private fun BackupContent(uiState: BackupUiState, actions: BackupActions) {
             LoadError(actions.onRetry)
         } else if (status != null) {
             Folder(status, isEnabled = !uiState.isRunning, actions.onChooseFolder)
+            uiState.autoBackup?.let { AutoBackupSetting(status, it, actions.onAutoBackup) }
         }
         Actions(uiState, actions)
         when (val task = uiState.task) {
@@ -152,6 +165,40 @@ private fun Folder(status: BackupStatus, isEnabled: Boolean, onChoose: () -> Uni
             if (status.isFolderMissing) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+/** The switch, then what the last run did. */
+@Composable
+private fun AutoBackupSetting(
+    status: BackupStatus,
+    state: AutoBackupState,
+    onEnabled: (Boolean) -> Unit,
+) {
+    SwitchRow(R.string.auto_backup, state.isEnabled, onEnabled)
+    val lastRun = state.lastRun
+    if (lastRun == null) {
+        Detail(stringResource(R.string.auto_backup_never))
+    } else {
+        LastAutoBackup(lastRun)
+    }
+    if (state.isEnabled && status.folderName == null) {
+        Detail(stringResource(R.string.auto_backup_needs_folder))
+    }
+    Detail(stringResource(R.string.auto_backup_explanation))
+}
+
+@Composable
+private fun LastAutoBackup(run: AutoBackupRun) {
+    val at = date(run.at)
+    when (run.result) {
+        AutoBackupResult.DONE -> Detail(stringResource(R.string.auto_backup_last_done, at))
+        AutoBackupResult.INCOMPLETE ->
+            ErrorText(stringResource(R.string.auto_backup_last_incomplete, at))
+        AutoBackupResult.FAILED -> {
+            ErrorText(stringResource(R.string.auto_backup_last_failed, at))
+            run.error?.let { ErrorText(stringResource(it.message(BackupTask.Kind.BACKUP))) }
+        }
+    }
 }
 
 @Composable
@@ -396,7 +443,8 @@ private val BackupNoteKind.message: Int
 @Composable
 internal fun BackupSettingsSample() {
     val status = BackupStatus("Sauvegardes", lastBackup = LastBackup(0, "AndroidNotes.zip", false))
-    BackupContent(BackupUiState(status), BackupActions())
+    val auto = AutoBackupState(lastRun = AutoBackupRun(0, AutoBackupResult.DONE))
+    BackupContent(BackupUiState(status, auto), BackupActions())
 }
 
 @PreviewLightDark
@@ -411,7 +459,14 @@ private fun BackupSettingsPreview() {
     AppTheme {
         Column {
             BackupContent(
-                BackupUiState(status, task = BackupTask.Restored(RestoreReport(4, notes))),
+                BackupUiState(
+                    status,
+                    AutoBackupState(
+                        lastRun =
+                            AutoBackupRun(0, AutoBackupResult.FAILED, BackupError.FOLDER_MISSING),
+                    ),
+                    task = BackupTask.Restored(RestoreReport(4, notes)),
+                ),
                 BackupActions(),
             )
             BackupContent(
