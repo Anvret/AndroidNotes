@@ -485,6 +485,9 @@ notebook goes through `NotebookMerger`. Entries are checked again as they are re
   its hash); a damaged one is replaced.
 - A page cut when the backup was made (a raw journal under `damaged/`) is restored with what could
   be read, and counted with the damaged ones.
+- A page whose files the disk did not give back when the backup was made (unreadable, no file in
+  the backup) gets its row without ink on a device that does not have it: its place and its source
+  stay. A merge from elsewhere leaves such a page out.
 - **Interruption**: the file is remembered just before the first change, and forgotten when that
   same file is restored to its end, or ignored. Several can be remembered: restoring another file
   does not forget them. The settings offer to resume each one. A resumed restore that fails before
