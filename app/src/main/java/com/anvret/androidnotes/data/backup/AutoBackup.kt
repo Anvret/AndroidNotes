@@ -36,9 +36,9 @@ internal enum class AutoBackupOutcome {
 
 /**
  * The automatic backup (ADR 0006): at most once a day, only if something changed, and never without
- * a folder. Once the new backup is checked and complete, the automatic backups of this device
- * beyond the [KEPT_AUTOMATIC_BACKUPS] newest restorable ones are deleted. Backups made by hand, or
- * by another device in the same folder, are never deleted.
+ * a folder. Once the new backup is checked, the old ones are deleted as [automaticBackupsToDelete]
+ * says. Backups made by hand, by another device or install, or copied by the user, are never
+ * deleted.
  *
  * Plain Kotlin: when it runs is for the caller (WorkManager in the app).
  */
@@ -65,13 +65,15 @@ internal class AutoBackup(
                 settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.FAILED, error))
                 return AutoBackupOutcome.FAILED
             }
-        if (!report.isComplete) {
-            settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.INCOMPLETE))
-            return AutoBackupOutcome.INCOMPLETE
-        }
+        settings.addOwnBackup(report.fileName, report.isComplete)
         deleteOldBackups(report.fileName)
-        settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.DONE))
-        return AutoBackupOutcome.DONE
+        return if (report.isComplete) {
+            settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.DONE))
+            AutoBackupOutcome.DONE
+        } else {
+            settings.saveLastRun(AutoBackupRun(startedAt, AutoBackupResult.INCOMPLETE))
+            AutoBackupOutcome.INCOMPLETE
+        }
     }
 
     /** On the same day of the calendar, in the time zone of now. */
@@ -85,9 +87,15 @@ internal class AutoBackup(
     /** Whatever fails, nothing more is deleted: the next run tries again. */
     private suspend fun deleteOldBackups(newFileName: String) {
         try {
+            val own = settings.state.first().ownBackups
+            val found = backups.backups()
             val old =
-                automaticBackupsToDelete(backups.backups(), newFileName, backups::isRestorable)
+                automaticBackupsToDelete(found, own, newFileName, now(), backups::isRestorable)
             for (backup in old) backups.deleteAutomaticBackup(backup)
+            // Those that are gone, whoever deleted them, are forgotten.
+            settings.keepOwnBackups(
+                found.map { it.fileName }.toSet() - old.map { it.fileName }.toSet(),
+            )
         } catch (_: IOException) {
             // The new backup is there all the same.
         }
@@ -95,30 +103,49 @@ internal class AutoBackup(
 }
 
 /**
- * The automatic backups of this device to delete once [newFileName] is made and checked: those
- * older than the [kept] newest that [isRestorable], the new one counted first. One that is not
- * restorable does not count, and is left until it is older than these. Backups made by hand or by
- * another device are never returned.
+ * The automatic backups to delete once [newFileName] is made and checked. Only those that this
+ * install made ([own], by exact name), with an automatic header of this device and a date that is
+ * not after [now] (a clock once ahead must not hold the places for ever), are looked at.
  *
- * Empty if the new backup is not in [backups]. Everything is checked before anything is returned:
- * if [isRestorable] fails, so does this, and nothing is deleted.
+ * The new one comes first, the others the newest first. The [kept] newest complete ones that are
+ * restorable (read entirely) stay; an incomplete one stays only if it is the newest one and no
+ * complete one is newer. One that is not restorable does not count, and stays until [kept] complete
+ * ones are newer. An incomplete backup never makes a complete one go: after an incomplete new one,
+ * only older incomplete ones are deleted.
+ *
+ * Empty if the new backup is not in [backups] or in [own]. Everything is checked before anything is
+ * returned: if [isRestorable] fails, so does this, and nothing is deleted.
  *
  * @param backups the backups of the folder, in any order
+ * @param own by file name, whether it is complete
  */
 internal suspend fun automaticBackupsToDelete(
     backups: List<SavedBackup>,
+    own: Map<String, Boolean>,
     newFileName: String,
+    now: Long,
     isRestorable: suspend (SavedBackup) -> Boolean,
     kept: Int = KEPT_AUTOMATIC_BACKUPS,
 ): List<SavedBackup> {
-    val ours = backups.filter { it.isAutomatic && it.isFromThisDevice }
+    val ours = backups.filter { it.isAutomatic && it.isFromThisDevice && it.fileName in own }
     val new = ours.find { it.fileName == newFileName } ?: return emptyList()
-    var count = 1
+    val isNewComplete = own.getValue(newFileName)
+    val others = (ours - new).filter { it.createdAt <= now }.sortedByDescending { it.createdAt }
+    var completeCount = 0
+    var hasIncomplete = false
     val toDelete = mutableListOf<SavedBackup>()
-    for (backup in (ours - new).sortedByDescending { it.createdAt }) {
-        if (count >= kept) toDelete += backup else if (isRestorable(backup)) count++
+    for (backup in listOf(new) + others) {
+        val isComplete = own.getValue(backup.fileName)
+        suspend fun counts() = backup == new || isRestorable(backup)
+        when {
+            completeCount >= kept -> toDelete += backup
+            isComplete -> if (counts()) completeCount++
+            // Not needed: a newer one holds the same ink or more.
+            completeCount > 0 || hasIncomplete -> toDelete += backup
+            counts() -> hasIncomplete = true
+        }
     }
-    return toDelete
+    return if (isNewComplete) toDelete else toDelete.filter { !own.getValue(it.fileName) }
 }
 
 /** What the background work must do, whenever the setting or the folder changes. */

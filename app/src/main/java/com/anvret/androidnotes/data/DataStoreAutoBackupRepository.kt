@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -15,6 +16,8 @@ private val FOLDER_OFFERED = booleanPreferencesKey("autoBackupFolderOffered")
 private val LAST_AT = longPreferencesKey("autoBackupLastAt")
 private val LAST_RESULT = stringPreferencesKey("autoBackupLastResult")
 private val LAST_ERROR = stringPreferencesKey("autoBackupLastError")
+/** One line for each: `C` (complete) or `I`, a tab, the file name. */
+private val OWN_BACKUPS = stringPreferencesKey("autoBackupOwnFiles")
 
 /** Keeps it in [preferences]: it stays on this device. An unknown value is read as missing. */
 class DataStoreAutoBackupRepository(private val preferences: DataStore<Preferences>) :
@@ -37,6 +40,39 @@ class DataStoreAutoBackupRepository(private val preferences: DataStore<Preferenc
             if (run.error == null) it -= LAST_ERROR else it[LAST_ERROR] = run.error.name
         }
     }
+
+    override suspend fun addOwnBackup(fileName: String, isComplete: Boolean) {
+        preferences.edit { it.saveOwnBackups(it.ownBackups() + (fileName to isComplete)) }
+    }
+
+    override suspend fun keepOwnBackups(fileNames: Set<String>) {
+        preferences.edit {
+            it.saveOwnBackups(it.ownBackups().filterKeys { name -> name in fileNames })
+        }
+    }
+}
+
+private fun Preferences.ownBackups(): Map<String, Boolean> =
+    this[OWN_BACKUPS]
+        .orEmpty()
+        .lines()
+        .mapNotNull { line ->
+            val name = line.substringAfter('\t', "")
+            val isComplete = line.substringBefore('\t') == "C"
+            name.takeIf { it.isNotEmpty() }?.let { it to isComplete }
+        }
+        .toMap()
+
+private fun MutablePreferences.saveOwnBackups(backups: Map<String, Boolean>) {
+    if (backups.isEmpty()) {
+        this -= OWN_BACKUPS
+        return
+    }
+    // A file name has neither a tab nor a line break: the app gives them.
+    this[OWN_BACKUPS] =
+        backups.entries.joinToString("\n") { (name, isComplete) ->
+            "${if (isComplete) "C" else "I"}\t$name"
+        }
 }
 
 private fun Preferences.toState(): AutoBackupState {
@@ -46,6 +82,7 @@ private fun Preferences.toState(): AutoBackupState {
     return AutoBackupState(
         isEnabled = this[ENABLED] ?: defaults.isEnabled,
         wasFolderOffered = this[FOLDER_OFFERED] ?: defaults.wasFolderOffered,
+        ownBackups = ownBackups(),
         lastRun =
             if (at == null || result == null) null
             else

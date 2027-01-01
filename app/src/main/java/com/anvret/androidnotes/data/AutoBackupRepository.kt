@@ -17,6 +17,12 @@ interface AutoBackupRepository {
     suspend fun setFolderOffered()
 
     suspend fun saveLastRun(run: AutoBackupRun)
+
+    /** The app has just made this automatic backup: see [AutoBackupState.ownBackups]. */
+    suspend fun addOwnBackup(fileName: String, isComplete: Boolean)
+
+    /** Forgets the own backups whose name is not in [fileNames]: they are not in the folder. */
+    suspend fun keepOwnBackups(fileNames: Set<String>)
 }
 
 data class AutoBackupState(
@@ -25,6 +31,11 @@ data class AutoBackupState(
     val wasFolderOffered: Boolean = false,
     /** The last run that made a backup or failed. Null if there was none. */
     val lastRun: AutoBackupRun? = null,
+    /**
+     * The automatic backups that this install made, by file name, and whether each one is complete.
+     * Only these can be deleted: a copy or a file of another install never is.
+     */
+    val ownBackups: Map<String, Boolean> = emptyMap(),
 )
 
 /** @property at epoch milliseconds, when the run started */

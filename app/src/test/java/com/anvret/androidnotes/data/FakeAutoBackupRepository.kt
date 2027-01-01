@@ -26,6 +26,14 @@ class FakeAutoBackupRepository : AutoBackupRepository {
 
     override suspend fun saveLastRun(run: AutoBackupRun) = write { it.copy(lastRun = run) }
 
+    override suspend fun addOwnBackup(fileName: String, isComplete: Boolean) = write {
+        it.copy(ownBackups = it.ownBackups + (fileName to isComplete))
+    }
+
+    override suspend fun keepOwnBackups(fileNames: Set<String>) = write {
+        it.copy(ownBackups = it.ownBackups.filterKeys { name -> name in fileNames })
+    }
+
     private fun write(change: (AutoBackupState) -> AutoBackupState) {
         writeFailure?.let { throw it }
         saved.update(change)

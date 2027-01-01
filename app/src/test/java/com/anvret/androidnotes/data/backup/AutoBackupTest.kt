@@ -137,6 +137,21 @@ class AutoBackupTest {
         }
 
     @Test
+    fun `a copy of an automatic backup made by the user is never deleted`() = runTest {
+        val app = app()
+        app.chooseFolder()
+        val first = app.runDays(1).single()
+        val copy = first.replace(".zip", " - Copie.zip")
+        backups.files[copy] = backups.files.getValue(first)
+
+        val last = app.runDays(4)
+
+        assertEquals(last.takeLast(3).toSet() + copy, backups.files.keys)
+        // Only those still in the folder are remembered.
+        assertEquals(last.takeLast(3).toSet(), settings.saved.value.ownBackups.keys)
+    }
+
+    @Test
     fun `an old backup stays when the new one fails its check`() = runTest {
         val app = app()
         app.chooseFolder()
@@ -237,7 +252,6 @@ class AutoBackupTest {
     @Test
     fun `only the automatic backups of this device older than the 3 newest are deleted`() =
         runTest {
-            val new = saved("new", 10)
             val list =
                 listOf(
                     saved("a", 9),
@@ -246,21 +260,17 @@ class AutoBackupTest {
                     saved("b", 6),
                     saved("c", 5),
                     saved("d", 4),
-                    new,
+                    saved("new", 10),
                 )
             val checked = mutableListOf<String>()
 
             val deleted =
-                automaticBackupsToDelete(
-                    list.shuffled(),
-                    "new",
-                    {
-                        checked += it.fileName
-                        true
-                    },
-                )
+                toDelete(list.shuffled()) {
+                    checked += it.fileName
+                    true
+                }
 
-            assertEquals(listOf("c", "d"), deleted.map { it.fileName })
+            assertEquals(listOf("c", "d"), deleted)
             // The new one is checked already; those beyond the 3 are not read.
             assertEquals(listOf("a", "b"), checked)
         }
@@ -269,14 +279,14 @@ class AutoBackupTest {
     fun `nothing is deleted if the new backup is not in the folder`() = runTest {
         val list = List(5) { saved("$it", it.toLong()) }
 
-        assertEquals(emptyList<SavedBackup>(), automaticBackupsToDelete(list, "new", { true }))
+        assertEquals(emptyList<String>(), toDelete(list))
     }
 
     @Test
     fun `a backup that cannot be read now stops the choice`() = runTest {
         val list = List(5) { saved("$it", it.toLong()) } + saved("new", 10)
         try {
-            automaticBackupsToDelete(list, "new", { throw BackupException(BackupError.STORAGE) })
+            toDelete(list) { throw BackupException(BackupError.STORAGE) }
             fail()
         } catch (_: IOException) {}
     }
@@ -285,9 +295,77 @@ class AutoBackupTest {
     fun `a new backup older than the others, by the clock, is kept all the same`() = runTest {
         val list = List(4) { saved("$it", 10L + it) } + saved("new", 1)
 
-        val deleted = automaticBackupsToDelete(list, "new", { true })
+        assertEquals(listOf("1", "0"), toDelete(list))
+    }
 
-        assertEquals(listOf("1", "0"), deleted.map { it.fileName })
+    @Test
+    fun `incomplete backups never make the complete ones go`() = runTest {
+        // Complete ones with a page, then two incomplete ones that lost it, then the page deleted.
+        val list =
+            listOf(
+                saved("g1", 1),
+                saved("g2", 2),
+                saved("g3", 3),
+                saved("i4", 4),
+                saved("i5", 5),
+                saved("new", 6),
+            )
+
+        assertEquals(listOf("i5", "i4", "g1"), toDelete(list, incomplete = setOf("i4", "i5")))
+    }
+
+    @Test
+    fun `after an incomplete backup only the older incomplete ones go`() = runTest {
+        val list =
+            listOf(
+                saved("g1", 1),
+                saved("g2", 2),
+                saved("g3", 3),
+                saved("g4", 4),
+                saved("i5", 5),
+                saved("i6", 6),
+                saved("new", 7),
+            )
+
+        val deleted = toDelete(list, incomplete = setOf("i5", "i6", "new"))
+
+        assertEquals(listOf("i6", "i5"), deleted)
+        // Day after day, a page that stays unreadable leaves one incomplete backup at most.
+        val next = list - saved("i5", 5) - saved("i6", 6) + saved("next", 8)
+        assertEquals(listOf("new"), toDelete(next, incomplete = setOf("new", "next"), new = "next"))
+    }
+
+    @Test
+    fun `an incomplete backup goes once a complete one is newer, even with fewer than 3`() =
+        runTest {
+            val list = listOf(saved("g1", 1), saved("i2", 2), saved("new", 3))
+
+            assertEquals(listOf("i2"), toDelete(list, incomplete = setOf("i2")))
+        }
+
+    @Test
+    fun `a backup that the app did not make here is never deleted`() = runTest {
+        // A copy made by the user has the header of the backup it copies.
+        val list =
+            List(4) { saved("$it", it.toLong()) } +
+                saved("AndroidNotes auto copy.zip", 0) +
+                saved("new", 10)
+
+        assertEquals(
+            listOf("1", "0"),
+            toDelete(list, notOwn = setOf("AndroidNotes auto copy.zip")),
+        )
+    }
+
+    @Test
+    fun `a backup dated after now is neither counted nor deleted`() = runTest {
+        val list =
+            List(3) { saved("$it", 1L + it) } +
+                saved("future1", 1_000) +
+                saved("future2", 2_000) +
+                saved("new", 10)
+
+        assertEquals(listOf("0"), toDelete(list))
     }
 
     @Test
@@ -317,6 +395,26 @@ class AutoBackupTest {
         job.cancel()
 
         assertEquals(listOf("cancel", "schedule", "cancel"), calls)
+    }
+
+    /**
+     * The names that [automaticBackupsToDelete] returns, all the automatic backups of the list
+     * being own, complete unless [incomplete], at the time 100.
+     */
+    private suspend fun toDelete(
+        list: List<SavedBackup>,
+        incomplete: Set<String> = emptySet(),
+        notOwn: Set<String> = emptySet(),
+        new: String = "new",
+        isRestorable: suspend (SavedBackup) -> Boolean = { true },
+    ): List<String> {
+        val own =
+            list
+                .filter { it.isAutomatic && it.fileName !in notOwn }
+                .associate { it.fileName to (it.fileName !in incomplete) }
+        return automaticBackupsToDelete(list, own, new, now = 100, isRestorable).map {
+            it.fileName
+        }
     }
 
     private fun saved(

@@ -30,6 +30,21 @@ class DataStoreAutoBackupRepositoryTest {
     }
 
     @Test
+    fun `own backups are remembered with their state, until they are gone`() = runTest {
+        repository.addOwnBackup("a b.zip", isComplete = true)
+        repository.addOwnBackup("c.zip", isComplete = false)
+        assertEquals(
+            mapOf("a b.zip" to true, "c.zip" to false),
+            DataStoreAutoBackupRepository(preferences).state.first().ownBackups,
+        )
+
+        repository.keepOwnBackups(setOf("c.zip", "other.zip"))
+        assertEquals(mapOf("c.zip" to false), repository.state.first().ownBackups)
+        repository.keepOwnBackups(emptySet())
+        assertEquals(emptyMap<String, Boolean>(), repository.state.first().ownBackups)
+    }
+
+    @Test
     fun `a run without error forgets the error of the one before`() = runTest {
         repository.saveLastRun(AutoBackupRun(5, AutoBackupResult.FAILED, BackupError.FULL))
         repository.saveLastRun(AutoBackupRun(9, AutoBackupResult.DONE))
