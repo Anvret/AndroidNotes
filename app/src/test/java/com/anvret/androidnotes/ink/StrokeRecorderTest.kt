@@ -45,6 +45,26 @@ class StrokeRecorderTest {
     }
 
     @Test
+    fun `a stroke ended without an event stays in place, a bit later`() {
+        recorder.end(5_000)
+        assertEquals("no stroke", 0, recorder.size)
+        add(110f, 60f, 5_000)
+        add(120f, 70f, 5_010)
+
+        // Fills the arrays: they have to grow.
+        recorder.end(5_025)
+        assertEquals(listOf(2_000, 2_000, 25), lastPoint())
+        assertEquals(0.5f, recorder.pressure(2))
+        recorder.end(5_025)
+        assertEquals("never the same time twice", listOf(2_000, 2_000, 26), lastPoint())
+    }
+
+    private fun lastPoint(): List<Int> {
+        val last = recorder.size - 1
+        return listOf(recorder.x(last), recorder.y(last), recorder.t(last))
+    }
+
+    @Test
     fun `a long stroke is kept entirely, and the next one starts empty`() {
         repeat(1_000) { add(100f + it, 50f, 5_000L + it) }
         val first = recorder.toPoints()

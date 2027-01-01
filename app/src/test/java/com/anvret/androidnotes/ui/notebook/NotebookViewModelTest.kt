@@ -209,6 +209,48 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `settings that could not be read apply once the notebook is shown again`() {
+        settings.failure = IOException("broken")
+        viewModel.onStart()
+        assertFalse(viewModel.session.scribbleToErase)
+
+        // Fixed and changed in the settings screen.
+        settings.failure = null
+        settings.saved.value = AppSettings(favoriteCount = 6, showRulerButton = true)
+        viewModel.onStart()
+        assertTrue(viewModel.session.scribbleToErase && state.toolbar.showRulerButton)
+        assertEquals(6, state.toolbar.favoriteCount)
+
+        settings.saved.value = AppSettings(favoriteCount = 2)
+        assertEquals("still followed", 2, state.toolbar.favoriteCount)
+    }
+
+    @Test
+    fun `leaving ends the gestures, then the notebook is found again as it was`() {
+        val session = viewModel.session
+        var ended = 0
+        session.onFinishGestures = { ended++ }
+        session.viewport.resize(1000, 1000, 5.0)
+        session.showPage(pages[5].id)
+        viewModel.selectTool(Tool.HIGHLIGHTER)
+        viewModel.insertPageAfter(pages[5].id)
+        val shown = state
+        val top = session.viewport.yMmAt(0f)
+        assertTrue(shown.toolbar.canUndo)
+
+        viewModel.onLeaving()
+        assertEquals(1, ended)
+        session.onFinishGestures = null
+        viewModel.onStop()
+        settings.saved.value = AppSettings(stylusButtonMode = StylusButtonMode.PRESS)
+        viewModel.onStart()
+
+        assertEquals(shown, state)
+        assertEquals(top, session.viewport.yMmAt(0f), 0.0)
+        assertEquals(StylusButtonMode.PRESS, session.tools.mode)
+    }
+
+    @Test
     fun `a change of the tools is saved, shown and given to the ink`() {
         val change = { all: ToolSettings ->
             all.withBrush(StrokeTool.HIGHLIGHTER) { it.withFavoriteWidth(1, 6_000) }

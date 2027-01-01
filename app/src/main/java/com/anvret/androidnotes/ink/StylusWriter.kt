@@ -132,6 +132,29 @@ class StylusWriter(
         buttons.leave()
     }
 
+    /**
+     * The user leaves the notebook, maybe with the stylus still down. What is written or erased so
+     * far is saved, a move of the selection is not. The rest of the touch, even the end of the
+     * stylus, must not come here. To call before the view goes away: the stroke would be cancelled
+     * with it.
+     */
+    fun finishGestures() {
+        // What is saved used the press of a button, a move given up did not.
+        val isGivenUp = lasso.isActive
+        eraser.stop()
+        lasso.cancel()
+        if (strokes.writingKey != null) {
+            val timeMs = SystemClock.uptimeMillis()
+            recorder.end(timeMs)
+            // Ink already has all the others.
+            realInputs.clear()
+            save(timeMs, canBeScribble = false)
+            forgetPrediction()
+        }
+        strokes.liftPen()
+        followEnd(isInterrupted = isGivenUp)
+    }
+
     /** Draws what follows the stylus, over the pages. */
     fun drawCursor(canvas: Canvas) = eraser.drawCursor(canvas)
 
@@ -224,7 +247,7 @@ class StylusWriter(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // The end of the last stroke never came.
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    cancelStroke(event)
+                    cancelStroke(event.eventTime)
                     strokes.liftPen()
                     eraser.stop()
                     lasso.cancel()
@@ -249,13 +272,13 @@ class StylusWriter(
                 if (event.getPointerId(index) != strokes.writingPointerId) return
                 predictor.record(event)
                 // The system took the stylus for something else.
-                if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancelStroke(event)
+                if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancelStroke(event.eventTime)
                 else finish(event)
             }
             MotionEvent.ACTION_CANCEL -> {
                 eraser.stop()
                 lasso.cancel()
-                cancelStroke(event)
+                cancelStroke(event.eventTime)
                 strokes.liftPen()
             }
         }
@@ -360,11 +383,16 @@ class StylusWriter(
         recordHistory(event, index)
         fillRealInputs(first)
         record(event, index)
+        save(event.eventTime, canBeScribble = !rulerGuide.isGuided)
+    }
+
+    /** The stroke is complete in the [recorder]. The points before the last are [realInputs]. */
+    private fun save(timeMs: Long, canBeScribble: Boolean) {
         if (ignoresTap && recorder.isTap(tapSlop, TAP_MS)) {
-            cancelStroke(event)
+            cancelStroke(timeMs)
             return
         }
-        val stroke = strokes.finish(recorder.toPoints(), event.eventTime, rulerGuide.isGuided)
+        val stroke = strokes.finish(recorder.toPoints(), timeMs, canBeScribble)
         if (stroke == null) {
             onReadOnlyPage?.invoke()
             return
@@ -390,9 +418,9 @@ class StylusWriter(
         )
     }
 
-    private fun cancelStroke(event: MotionEvent) {
+    private fun cancelStroke(timeMs: Long) {
         if (strokes.writingKey == null) return
-        strokes.cancel(event.eventTime)
+        strokes.cancel(timeMs)
         forgetPrediction()
         watchHandOver()
     }

@@ -61,6 +61,7 @@ private const val DISABLED_ALPHA = 0.38f
 /** What the buttons of the toolbar do. */
 class ToolbarActions(
     val onBack: () -> Unit,
+    val onOpenSettings: () -> Unit,
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
     val onSelectTool: (Tool) -> Unit,
@@ -119,6 +120,7 @@ fun FloatingToolbar(
 @Composable
 private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions, taps: DoubleTaps) {
     ActionButton(R.drawable.ic_home, R.string.notebook_back, actions.onBack)
+    ActionButton(R.drawable.ic_settings, R.string.settings_title, actions.onOpenSettings)
     ActionButton(R.drawable.ic_undo, R.string.toolbar_undo, actions.onUndo, uiState.canUndo)
     ActionButton(R.drawable.ic_redo, R.string.toolbar_redo, actions.onRedo, uiState.canRedo)
     Separator()
@@ -403,6 +405,7 @@ private fun FloatingToolbarPreview() {
             actions =
                 ToolbarActions(
                     onBack = {},
+                    onOpenSettings = {},
                     onUndo = {},
                     onRedo = {},
                     onSelectTool = {},

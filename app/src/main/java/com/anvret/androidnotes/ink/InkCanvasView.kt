@@ -97,6 +97,7 @@ class InkCanvasView(
     var onNewPage: (() -> Unit)? = null
 
     private val ignoredPointers = PointerSet()
+    private val touchGate = TouchGate()
 
     private val longPress = LongPressGesture(configuration.scaledTouchSlop.toFloat())
     private val longPressTimeout = Runnable { onLongPressTimeout() }
@@ -160,6 +161,7 @@ class InkCanvasView(
         session.onPageShown = { scroller.forceFinished(true) }
         session.ink.onInkChanged = ::invalidate
         session.onRulerChanged = ::invalidate
+        session.onFinishGestures = ::finishGestures
         session.selection.onChanged = ::invalidate
         stylus.open()
         surfaceControl = rootSurfaceControl?.also {
@@ -178,6 +180,7 @@ class InkCanvasView(
         stylus.close()
         session.ink.onInkChanged = null
         session.onRulerChanged = null
+        session.onFinishGestures = null
         session.selection.onChanged = null
         scroller.forceFinished(true)
         longPress.cancel()
@@ -281,6 +284,7 @@ class InkCanvasView(
     @SuppressLint("ClickableViewAccessibility") // Scroll and zoom only, nothing to click.
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        if (!touchGate.lets(isFirstDown = action == MotionEvent.ACTION_DOWN)) return true
         if (action == MotionEvent.ACTION_DOWN) {
             parent?.requestDisallowInterceptTouchEvent(true)
             scroller.forceFinished(true)
@@ -322,6 +326,18 @@ class InkCanvasView(
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         stylus.onGenericMotionEvent(event)
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    /** The notebook is left: it must be found again as it is now. */
+    private fun finishGestures() {
+        touchGate.close()
+        longPress.cancel()
+        removeCallbacks(longPressTimeout)
+        doubleTaps.cancel()
+        velocityTracker.clear()
+        newPageSwipe.cancel()
+        stopPages()
+        stylus.finishGestures()
     }
 
     /** The stylus lands: nothing must move under it. */

@@ -350,7 +350,7 @@ class ScribbleEraserTest {
         val scribbles = ScribbleEraser(session) { PolylineHitTest }
         val writer = StrokeWriter(session.ink, wetLayer, scribbles::onStrokeFinished)
         writer.start(1, 0, checkNotNull(session.ink.target(page)), tool, 0, 500)
-        return checkNotNull(writer.finish(points, 1_000, isGuided)).stroke.id
+        return checkNotNull(writer.finish(points, 1_000, canBeScribble = !isGuided)).stroke.id
     }
 
     private fun undo() = runBlocking { session.history.undo { session.ink.apply(it as InkEdit) } }

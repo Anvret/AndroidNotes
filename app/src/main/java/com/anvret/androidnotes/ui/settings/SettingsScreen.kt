@@ -46,7 +46,10 @@ import com.anvret.androidnotes.ui.ChoiceMenu
 import com.anvret.androidnotes.ui.label
 import com.anvret.androidnotes.ui.theme.AppTheme
 
-/** Every setting of the app. Each change is saved at once. */
+/**
+ * Every setting of the app. Each change is saved at once. [onBack] goes to the screen it was opened
+ * from.
+ */
 @Composable
 fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,8 +120,8 @@ private fun SettingsFrame(
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            painterResource(R.drawable.ic_home),
-                            contentDescription = stringResource(R.string.notebook_back),
+                            painterResource(R.drawable.ic_chevron_left),
+                            contentDescription = stringResource(R.string.settings_back),
                         )
                     }
                     Text(

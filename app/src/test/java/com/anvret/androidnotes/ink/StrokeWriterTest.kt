@@ -80,6 +80,25 @@ class StrokeWriterTest {
     }
 
     @Test
+    fun `a stroke cut short by leaving is saved once, and dry when the view comes back`() {
+        val scribbles = mutableListOf<PageStroke>()
+        val writer = StrokeWriter(ink, wetLayer) { _, stroke -> scribbles += stroke }
+        writer.landPen(pointerId = 0)
+        writer.start(1, 0, checkNotNull(ink.target(page)), StrokeTool.PEN, 0, 500)
+        writer.finish(POINTS, 1_000, canBeScribble = false)
+        assertTrue("never erases", scribbles.isEmpty())
+
+        // The view goes away before the hand-over, and its touch is cancelled.
+        writer.cancel(1_001)
+        writer.onWetLayerGone()
+        writer.handOver(setOf(1), 1_002)
+
+        assertEquals(1, saved())
+        assertEquals(1, ink.pageInk(page.id)?.strokes?.size)
+        assertEquals(1, shown())
+    }
+
+    @Test
     fun `a pen that draws nothing holds the pages until it is lifted`() {
         assertFalse("no pen", writer.isPenDown || writer.holdsPages(1_000))
         writer.landPen(pointerId = 3)
