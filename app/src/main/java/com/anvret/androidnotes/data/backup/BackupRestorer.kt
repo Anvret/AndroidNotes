@@ -14,6 +14,7 @@ import com.anvret.androidnotes.data.NotebookDao
 import com.anvret.androidnotes.data.NotebookMergeResult
 import com.anvret.androidnotes.data.NotebookMerger
 import com.anvret.androidnotes.data.NotebookOutcome
+import com.anvret.androidnotes.data.PURGE_STARTED
 import com.anvret.androidnotes.data.PageCopy
 import com.anvret.androidnotes.data.PageFileKind
 import com.anvret.androidnotes.data.PageOutcome
@@ -31,6 +32,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
+private val PURGED_MEANWHILE = setOf(NotebookOutcome.PURGED, NotebookOutcome.BEING_PURGED)
 
 /**
  * Puts the notebooks of a backup back on this device, with the merge of [merger]: what is newer
@@ -95,19 +98,30 @@ internal class BackupRestorer(
             val inBackup = manifest.notebooks.mapTo(HashSet()) { it.notebook.id }
             for (saved in manifest.notebooks) {
                 currentCoroutineContext().ensureActive()
-                // Again for each one: the user can delete some meanwhile.
-                val device = presentNotebooks()
-                val id = restoredId(saved.notebook, device, inBackup)
-                shown.clear()
-                val result = merger.merge(copyOf(saved, id, restoredAt))
-                report(saved, id, result, wasLive = device[id] == NotebookPresence.LIVE)
-                stopIfUseless(result)
+                restore(saved, inBackup, restoredAt)
             }
             return RestoreReport(
                 manifest.notebooks.size,
                 notes.sortedBy { it.kind },
                 failure?.toBackupError(),
             )
+        }
+
+        private suspend fun restore(saved: SavedNotebook, inBackup: Set<UUID>, restoredAt: Long) {
+            val pagesBefore = donePages
+            while (true) {
+                // Again for each one: the user can delete some meanwhile.
+                val device = deviceNotebooks()
+                val id = restoredId(saved.notebook, device, inBackup)
+                val isLive = device.present[id] == NotebookPresence.LIVE
+                shown.clear()
+                donePages = pagesBefore
+                val result = merger.merge(copyOf(saved, id, isLive, restoredAt))
+                // Purged meanwhile: it has a mark now, so the next try has another ID.
+                if (result.notebook in PURGED_MEANWHILE) continue
+                report(saved, id, result, wasLive = isLive)
+                return stopIfUseless(result)
+            }
         }
 
         /** What cannot be imported does not stop the ink: the pages say that they miss it. */
@@ -135,16 +149,28 @@ internal class BackupRestorer(
             }
         }
 
-        private suspend fun presentNotebooks(): Map<UUID, NotebookPresence> = withIOExceptions {
-            dao.allNotebooks().associate {
-                it.id to
-                    if (it.deletedAt == null) NotebookPresence.LIVE else NotebookPresence.DELETED
-            }
+        /** The marks after the rows: a notebook purged in between is in one of them at least. */
+        private suspend fun deviceNotebooks(): DeviceNotebooks = withIOExceptions {
+            val (purging, present) = dao.allNotebooks().partition { it.deletedAt == PURGE_STARTED }
+            DeviceNotebooks(
+                present.associate {
+                    it.id to
+                        if (it.deletedAt == null) NotebookPresence.LIVE
+                        else NotebookPresence.TRASHED
+                },
+                // A purge that version 1 started has no mark before the purge of the start.
+                purging.mapTo(HashSet()) { it.id } + dao.purgedNotebooks(),
+            )
         }
 
-        private fun copyOf(saved: SavedNotebook, id: UUID, restoredAt: Long) =
+        private fun copyOf(saved: SavedNotebook, id: UUID, isLive: Boolean, restoredAt: Long) =
             NotebookCopy(
-                saved.notebook.copy(id = id),
+                // The deletion of a notebook says nothing of its copy, which the user still has.
+                if (isLive && id != saved.notebook.id) {
+                    saved.notebook.copy(id = id, deletedAt = null)
+                } else {
+                    saved.notebook.copy(id = id)
+                },
                 saved.pages.map { copyOf(it, id) },
                 // After all its ink and its deletion, even with the clock of this device behind:
                 // else the next merge would see newer ink and take it out of the trash.
@@ -214,9 +240,6 @@ internal class BackupRestorer(
             fun countPages(isCounted: (PageOutcome) -> Boolean) =
                 result.pages.values.count(isCounted)
 
-            if (result.notebook == NotebookOutcome.BEING_PURGED) {
-                return note(BackupNoteKind.BEING_DELETED, 1)
-            }
             // Unreadable, or with a cut journal whose readable part only is restored.
             note(
                 BackupNoteKind.DAMAGED_IN_BACKUP,
@@ -243,7 +266,9 @@ internal class BackupRestorer(
                 result.notebook == NotebookOutcome.WAITS_FOR_CLOSE ||
                     PageOutcome.WaitsForClose in result.pages.values
             note(BackupNoteKind.WAITS_FOR_CLOSE, if (isWaiting) 1 else 0)
-            note(BackupNoteKind.BACK_AS_COPY, if (id != saved.notebook.id) 1 else 0)
+            // One that the backup had in the trash is back there: not news either.
+            val isBackAsCopy = id != saved.notebook.id && saved.notebook.deletedAt == null
+            note(BackupNoteKind.BACK_AS_COPY, if (isBackAsCopy) 1 else 0)
             val isTrashed = wasLive && withIOExceptions { dao.notebook(id) }?.deletedAt != null
             note(BackupNoteKind.MOVED_TO_TRASH, if (isTrashed) 1 else 0)
             val isRefused = result.notebook == NotebookOutcome.DELETION_REFUSED

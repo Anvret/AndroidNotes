@@ -4,8 +4,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * From version 1 to version 2 of the database: the size and the source of a page, and the assets it
- * uses (ADR 0004). No row is moved or deleted.
+ * From version 1 to version 2 of the database: the size and the source of a page, the assets it
+ * uses (ADR 0004), and the purge marks (ADR 0006). No row is moved or deleted.
  *
  * The sizes are those that version 1 computed from the format. They are written here again so that
  * this migration never changes, even if `PageFormat` does. A page with another format, which
@@ -43,6 +43,8 @@ internal val MIGRATION_1_2_SQL =
             "PRIMARY KEY(`pageId`, `hash`), FOREIGN KEY(`pageId`) REFERENCES `page`(`id`) " +
             "ON UPDATE NO ACTION ON DELETE CASCADE )",
         "CREATE INDEX IF NOT EXISTS `index_page_asset_hash` ON `page_asset` (`hash`)",
+        "CREATE TABLE IF NOT EXISTS `purged_notebook` (`notebookId` TEXT NOT NULL, " +
+            "`purgedAt` INTEGER NOT NULL, PRIMARY KEY(`notebookId`))",
     )
 
 /** Android runs it in one transaction: it is done completely or not at all. */

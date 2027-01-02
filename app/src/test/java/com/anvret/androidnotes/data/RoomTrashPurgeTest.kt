@@ -27,7 +27,7 @@ class RoomTrashPurgeTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val now = 100 * DAY
-    private val dao = FakeTrashDao()
+    private val dao = PurgeDao()
     private val files = FailingFileLayer()
     private val notebooks by lazy { File(folder.root, "notebooks") }
     private val thumbnails by lazy { File(folder.root, "thumbnails") }
@@ -54,6 +54,7 @@ class RoomTrashPurgeTest {
         purge().purgeExpired()
 
         assertOnlyLeft(kept, recent)
+        assertEquals(mapOf(expired to now, otherExpired to now), dao.marks)
     }
 
     @Test
@@ -61,7 +62,20 @@ class RoomTrashPurgeTest {
         purge().emptyTrash()
 
         assertOnlyLeft(kept)
+        assertEquals(setOf(recent, expired, otherExpired), dao.marks.keys)
     }
+
+    @Test
+    fun `a purge that version 1 left unfinished gets its mark, and keeps the first date`() =
+        runTest {
+            add(recent, deletedAt = 0)
+            dao.marks[expired] = 5
+
+            purge().purgeExpired()
+
+            assertOnlyLeft(kept)
+            assertEquals(mapOf(expired to 5L, recent to now, otherExpired to now), dao.marks)
+        }
 
     @Test
     fun `a notebook purged elsewhere goes, in the trash or not, and nothing else`() = runTest {
@@ -70,6 +84,8 @@ class RoomTrashPurgeTest {
         purge().purgeNotebook(UUID(0, 99))
 
         assertOnlyLeft(expired, otherExpired)
+        // Even the one that this device never had.
+        assertEquals(setOf(kept, recent, UUID(0, 99)), dao.marks.keys)
     }
 
     @Test
@@ -78,6 +94,7 @@ class RoomTrashPurgeTest {
             // A failure at any step: each file, then the folder, of each notebook.
             for (failAt in 0..8) {
                 listOf(recent, expired, otherExpired).forEach { add(it, deletedAt = now - 1) }
+                dao.marks.clear()
                 val start = files.operations
                 files.failure = { if (it - start >= failAt) 0.0 else null }
 
@@ -88,6 +105,7 @@ class RoomTrashPurgeTest {
                 val left = dao.deletedAt.filterValues { it != null }
                 assertTrue(left.isNotEmpty())
                 assertTrue(left.values.all { it == 0L })
+                assertEquals(setOf(recent, expired, otherExpired), dao.marks.keys)
                 files.failure = { null }
 
                 purge().purgeExpired()
@@ -193,18 +211,27 @@ class RoomTrashPurgeTest {
         override suspend fun notebookIds() = dao.deletedAt.keys.toList()
     }
 
-    private inner class FakeTrashDao : TrashDao {
+    private inner class PurgeDao : TrashDao {
         val deletedAt = LinkedHashMap<UUID, Long?>()
+        val marks = LinkedHashMap<UUID, Long>()
         var beforePageIds: suspend () -> Unit = {}
 
-        override suspend fun startPurge(deletedBefore: Long, now: Long) {
+        override suspend fun setPurgeStarted(deletedBefore: Long, now: Long) {
             deletedAt.replaceAll { _, date ->
                 if (date != null && date > 0 && date < deletedBefore) 0L else date
             }
         }
 
-        override suspend fun startPurgeOf(id: UUID, now: Long) {
+        override suspend fun setPurgeStartedOf(id: UUID, now: Long) {
             if (id in deletedAt) deletedAt[id] = 0L
+        }
+
+        override suspend fun markStartedPurges(now: Long) {
+            for (id in notebooksToPurge()) marks.putIfAbsent(id, now)
+        }
+
+        override suspend fun insertMark(mark: PurgedNotebookEntity) {
+            marks.putIfAbsent(mark.notebookId, mark.purgedAt)
         }
 
         override suspend fun notebooksToPurge() = deletedAt.filterValues { it == 0L }.keys.toList()
@@ -215,7 +242,7 @@ class RoomTrashPurgeTest {
         }
 
         override suspend fun deleteNotebook(id: UUID) {
-            if (deletedAt[id] == 0L) deletedAt.remove(id)
+            if (deletedAt[id] == 0L && id in marks) deletedAt.remove(id)
         }
     }
 }

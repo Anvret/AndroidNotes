@@ -48,6 +48,13 @@ internal class FakeNotebookDao : NotebookDao by emptyDao() {
     override suspend fun assetsOf(pageId: UUID) =
         assets.filter { it.pageId == pageId }.map { it.hash }
 
+    /** The dates of `purged_notebook`, by ID. */
+    val purged = mutableMapOf<UUID, Long>()
+
+    override suspend fun purgedNotebooks() = purged.keys.toList()
+
+    override suspend fun isPurged(id: UUID) = id in purged
+
     override suspend fun allNotebooks() = notebooks.values.toList()
 
     override suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>) {

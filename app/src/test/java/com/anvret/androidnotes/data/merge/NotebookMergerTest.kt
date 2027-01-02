@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.AssetDao
 import com.anvret.androidnotes.data.DamagedFile
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.FakeNotebookDao
+import com.anvret.androidnotes.data.FakeTrashDao
 import com.anvret.androidnotes.data.HiddenInk
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.MemoryPreferences
@@ -211,24 +212,28 @@ class NotebookMergerTest {
     }
 
     @Test
-    fun `a notebook purged since the app started can come back with its IDs`() = runTest {
-        val device = Device()
-        val copy = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
-        device.put(copy)
-        assertEquals(NotebookOutcome.PURGED, device.app.merger.applyPurgeMark(NOTEBOOK.id))
-        assertNull(device.notebookOrNull())
+    fun `a notebook purged here, or elsewhere before it came, never comes back with its ID`() =
+        runTest {
+            val copy = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
+            for (isHere in listOf(true, false)) {
+                val device = Device("$isHere")
+                if (isHere) device.put(copy)
+                val mark = device.app.merger.applyPurgeMark(NOTEBOOK.id)
+                assertEquals(NotebookOutcome.PURGED, mark)
+                assertEquals(setOf(NOTEBOOK.id), device.dao.purged.keys)
+                val date = device.dao.purged.getValue(NOTEBOOK.id)
 
-        device.merge(copy)
-        // The next strokes are saved too.
-        device.app.strokes.save(PAGE, StrokeEdit(added = listOf(stroke(1))))
-        runCurrent()
-        device.restart()
+                repeat(2) {
+                    assertEquals(NotebookOutcome.PURGED, device.merge(copy).notebook)
+                    device.app.merger.applyPurgeMark(NOTEBOOK.id)
+                    device.restart()
+                }
 
-        assertEquals(
-            listOf(stroke(0), stroke(1)),
-            device.notebook().pages.getValue(PAGE.id).content.strokes,
-        )
-    }
+                assertNull(device.notebookOrNull())
+                assertEquals(emptyMap<String, List<Byte>>(), device.fileBytes())
+                assertEquals(date, device.dao.purged[NOTEBOOK.id])
+            }
+        }
 
     // Deletions and purges.
 
@@ -266,10 +271,13 @@ class NotebookMergerTest {
 
         assertEquals(NotebookOutcome.PURGED, device.app.merger.merge(purged).notebook)
         assertNull(device.notebookOrNull())
+        assertEquals(setOf(NOTEBOOK.id), device.dao.purged.keys)
 
+        device.dao.purged.clear()
         device.put(copy)
         assertEquals(NotebookOutcome.PURGED, device.app.merger.merge(purged).notebook)
         assertNull(device.notebookOrNull())
+        assertEquals(setOf(NOTEBOOK.id), device.dao.purged.keys)
         assertEquals(emptyMap<String, List<Byte>>(), device.fileBytes())
     }
 
@@ -499,6 +507,8 @@ class NotebookMergerTest {
         assertEquals(PageStrokes(listOf(stroke(0), stroke(1))), ink.shown[PAGE.id])
         val mark = device.app.merger.applyPurgeMark(NOTEBOOK.id)
         assertEquals(NotebookOutcome.WAITS_FOR_CLOSE, mark)
+        // Nothing is purged yet: what the user writes meanwhile is still merged.
+        assertEquals(emptySet<UUID>(), device.dao.purged.keys)
 
         device.app.openNotebooks.close(NOTEBOOK.id, ink)
         assertTrue(device.merge(copy).isComplete)
@@ -704,10 +714,8 @@ class NotebookMergerTest {
     fun `a purge during a merge leaves nothing behind`() = runTest {
         duringMerge(
             action = { app.purge.purgeNotebook(NOTEBOOK.id) },
-            check = {
-                // The merge asked again after the purge adds the notebook: that is up to the
-                // caller.
-                app.merger.applyPurgeMark(NOTEBOOK.id)
+            check = { result ->
+                assertEquals(NotebookOutcome.PURGED, result.notebook)
                 assertNull(notebookOrNull())
                 assertEquals(emptySet<String>(), fileBytes().keys)
             },
@@ -1136,22 +1144,12 @@ class NotebookMergerTest {
             override suspend fun notebookIds() = dao.notebooks.keys.toList()
         }
 
-        private inner class PurgeDao : TrashDao {
-            override suspend fun startPurge(deletedBefore: Long, now: Long) = error("Not used")
+        private inner class PurgeDao : TrashDao by FakeTrashDao(dao) {
+            private val rows = FakeTrashDao(dao)
 
             override suspend fun startPurgeOf(id: UUID, now: Long) {
                 beforePurge()
-                dao.notebooks.computeIfPresent(id) { _, row -> row.copy(deletedAt = 0) }
-            }
-
-            override suspend fun notebooksToPurge() =
-                dao.notebooks.values.filter { it.deletedAt == 0L }.map { it.id }
-
-            override suspend fun pageIds(notebookId: UUID) = dao.allPages(notebookId).map { it.id }
-
-            override suspend fun deleteNotebook(id: UUID) {
-                dao.notebooks -= id
-                dao.pages.value = dao.pages.value.filterValues { it.notebookId != id }
+                rows.startPurgeOf(id, now)
             }
         }
     }

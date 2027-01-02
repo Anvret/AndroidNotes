@@ -23,8 +23,8 @@ interface NotebookMerger {
      * purge could otherwise delete them before a page uses them. An asset that could not be
      * imported does not stop the ink, see [NotebookMergeResult.missingAssets].
      *
-     * A notebook that is not on this device any more, because its purge ended, is added again with
-     * its ID: the caller must check the purge marks it knows, and set [NotebookCopy.isPurged].
+     * A notebook that was purged here, or whose purge mark was received, never comes back with its
+     * ID: nothing is merged. A restore gives it new IDs first.
      *
      * @throws IOException if the storage fails for the notebook itself
      */
@@ -32,6 +32,8 @@ interface NotebookMerger {
 
     /**
      * Deletes a notebook of this device for good, trash included, because it was purged elsewhere.
+     * The mark is kept, even for a notebook that this device never had: a copy of it that comes
+     * later is not added.
      *
      * @return [NotebookOutcome.PURGED], or [NotebookOutcome.WAITS_FOR_CLOSE]
      * @throws IOException if it could not be deleted entirely. Like any purge, it goes on at the
@@ -45,7 +47,7 @@ class NotebookCopy(
     val notebook: Notebook,
     /** All its pages, the deleted ones included. */
     val pages: List<PageCopy>,
-    /** There is a purge mark for this notebook, wherever it comes from. It beats everything. */
+    /** The copy comes with a purge mark for this notebook. It beats everything, and is kept. */
     val isPurged: Boolean = false,
     /**
      * For a restore: when the copy puts the notebook in the trash of this device, it is as if it
@@ -108,7 +110,7 @@ data class NotebookMergeResult(
 enum class NotebookOutcome {
     MERGED,
 
-    /** The notebook is gone, or already was. */
+    /** The notebook is gone, or already was: it has a purge mark. Nothing was merged. */
     PURGED,
 
     /** Nothing was merged: the purge of the notebook has started, here or in the copy. */

@@ -9,6 +9,7 @@ import com.anvret.androidnotes.data.NotebookMergeResult
 import com.anvret.androidnotes.data.NotebookMerger
 import com.anvret.androidnotes.data.NotebookOutcome
 import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PURGE_STARTED
 import com.anvret.androidnotes.data.PageAssetEntity
 import com.anvret.androidnotes.data.PageCopy
 import com.anvret.androidnotes.data.PageOutcome
@@ -34,9 +35,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** The `deletedAt` of a notebook whose purge has started, see `TrashDao`. */
-private const val PURGE_STARTED = 0L
 
 /**
  * Applies the [rules][mergePages] to the files and to the rows, one page at a time. What is already
@@ -76,7 +74,9 @@ class RoomNotebookMerger(
         withContext(dispatcher) { merging.withLock { purge(notebookId) } }
 
     private suspend fun purge(id: UUID): NotebookOutcome {
-        if (withIOExceptions { dao.notebook(id) } == null) return NotebookOutcome.PURGED
+        if (withIOExceptions { dao.notebook(id) == null && dao.isPurged(id) }) {
+            return NotebookOutcome.PURGED
+        }
         return withContext(main) {
             openNotebooks.awaitCleanup(id)
             // What is written on screen would be dropped without a word.
@@ -94,7 +94,10 @@ class RoomNotebookMerger(
             return NotebookMergeResult(NotebookOutcome.BEING_PURGED)
         }
         if (row == null) {
-            // It may have been purged since the app started. Its row went last, so that is over.
+            // Looked at after the row: the mark is there before the row goes away.
+            if (dao.isPurged(id)) return NotebookMergeResult(NotebookOutcome.PURGED)
+            // A purge blocks the writes, and always leaves a mark. In case one did not: without
+            // this, the ink would be dropped without a word.
             strokeRepository.allowNotebook(id)
             val isTrashed = copy.notebook.deletedAt != null
             val notebook = if (isTrashed) copy.notebook.trashedAt(copy.trashedAt) else copy.notebook

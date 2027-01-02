@@ -449,6 +449,51 @@ class RoomNotebookRepositoryTest {
         assertEquals(listOf(other), notebooks())
     }
 
+    @Test
+    fun aStartedPurgeLeavesAMarkThatKeepsItsFirstDate() = runTest {
+        val kept = create("Kept")
+        val trashed = create("Trashed")
+        val neverHere = UUID.randomUUID()
+        repository.deleteNotebook(trashed.id)
+        assertEquals(emptyList<UUID>(), dao.purgedNotebooks())
+
+        trashDao.startPurge(deletedBefore = Long.MAX_VALUE, now = 5_000)
+        trashDao.startPurgeOf(neverHere, now = 6_000)
+        trashDao.startPurge(deletedBefore = Long.MAX_VALUE, now = 7_000)
+        trashDao.startPurgeOf(neverHere, now = 8_000)
+        trashDao.deleteNotebook(trashed.id)
+
+        assertTrue(dao.isPurged(trashed.id))
+        assertFalse(dao.isPurged(kept.id))
+        val marks =
+            database.openHelper.readableDatabase
+                .query("SELECT notebookId, purgedAt FROM purged_notebook")
+                .use {
+                    generateSequence {
+                        if (it.moveToNext()) it.getString(0) to it.getLong(1) else null
+                    }
+                        .toMap()
+                }
+        assertEquals(mapOf("${trashed.id}" to 5_000L, "$neverHere" to 6_000L), marks)
+    }
+
+    @Test
+    fun aPurgeThatCannotLeaveItsMarkDoesNotStart() = runTest {
+        val notebook = create("Maths")
+        repository.deleteNotebook(notebook.id)
+        val before = dao.notebook(notebook.id)
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER full_disk BEFORE INSERT ON purged_notebook " +
+                "BEGIN SELECT RAISE(ABORT, 'full'); END",
+        )
+
+        val all = runCatching { trashDao.startPurge(Long.MAX_VALUE, now = 5_000) }
+        val one = runCatching { trashDao.startPurgeOf(notebook.id, now = 5_000) }
+
+        assertTrue(all.isFailure && one.isFailure)
+        assertEquals(before, dao.notebook(notebook.id))
+    }
+
     private suspend fun replace(row: NotebookEntity, seenUpdatedAt: Long): Int =
         dao.replaceNotebook(
             row.id,

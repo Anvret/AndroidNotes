@@ -82,7 +82,14 @@ interface NotebookDao {
     @Query("SELECT hash FROM page_asset WHERE pageId = :pageId ORDER BY hash")
     suspend fun assetsOf(pageId: UUID): List<String>
 
+    /** The IDs of all the purge marks. */
+    @Query("SELECT notebookId FROM purged_notebook") suspend fun purgedNotebooks(): List<UUID>
+
     // The merge.
+
+    /** Whether the notebook has a purge mark. */
+    @Query("SELECT EXISTS(SELECT 1 FROM purged_notebook WHERE notebookId = :id)")
+    suspend fun isPurged(id: UUID): Boolean
 
     @Insert suspend fun insertNotebook(notebook: NotebookEntity)
 

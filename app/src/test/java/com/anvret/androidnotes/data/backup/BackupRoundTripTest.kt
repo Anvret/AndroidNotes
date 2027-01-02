@@ -124,7 +124,7 @@ class BackupRoundTripTest {
     }
 
     @Test
-    fun `a notebook purged in the same run comes back with its IDs, and keeps what is written`() =
+    fun `a notebook purged in the same run comes back as a copy, and keeps what is written`() =
         runTest {
             val device = device()
             device.put(notebook(NOTEBOOK, stroke(0)))
@@ -133,14 +133,20 @@ class BackupRoundTripTest {
             device.app.purge.emptyTrash()
             assertTrue(device.content().isEmpty())
 
-            device.restore(backup)
-            device.app.strokes.save(PAGE, StrokeEdit(added = listOf(stroke(1))))
-            assertEquals(listOf(stroke(0), stroke(1)), device.inkOf(PAGE))
-            device.app.strokes.loadForBackup(PAGE)
+            assertEquals(
+                listOf(BackupNote(BackupNoteKind.BACK_AS_COPY, "Maths")),
+                device.restore(backup).notes,
+            )
+            val copy = device.content().values.single()
+            assertTrue(copy.notebook.id != NOTEBOOK.id)
+            val (page, ink) = copy.pages.values.single()
+            assertEquals(listOf(stroke(0).points), ink.strokes.map { it.points })
+            device.app.strokes.save(page, StrokeEdit(added = listOf(stroke(1))))
+            device.app.strokes.loadForBackup(page)
             testScheduler.runCurrent()
             device.restart()
 
-            assertEquals(listOf(stroke(0), stroke(1)), device.inkOf(PAGE))
+            assertEquals(ink.strokes + stroke(1), device.inkOf(page))
         }
 
     // Over existing notebooks.
@@ -206,27 +212,108 @@ class BackupRoundTripTest {
             device.restore(backup)
             assertEquals(setOf(copy.notebook.id), device.content().keys)
 
-            // The copy is deleted too: another one, or the first one if it is free.
-            device.dao.delete(copy.notebook.id, now = 10_000)
-            device.restore(backup)
-            assertEquals(setOf(copy.notebook.id, NOTEBOOK.id), device.content().keys)
-            device.dao.delete(NOTEBOOK.id, now = 11_000)
-            device.restore(backup)
-            val third = device.content().values.single { it.notebook.deletedAt == null }
-            assertTrue(third.notebook.id !in setOf(copy.notebook.id, NOTEBOOK.id))
-            assertEquals(3, device.content().size)
+            // The copies are deleted too, in the trash or for good: another one each time.
+            val seen = mutableSetOf(NOTEBOOK.id, copy.notebook.id)
+            var last = copy.notebook.id
+            for (isPurged in listOf(false, true, true, false)) {
+                device.dao.delete(last, now = 10_000)
+                if (isPurged) device.app.purge.emptyTrash()
+                repeat(2) { device.restore(backup) }
+
+                val new = device.content().values.single { it.notebook.deletedAt == null }
+                last = new.notebook.id
+                assertTrue(seen.add(last))
+                val newInk = new.pages.values.single().second
+                assertEquals(listOf(stroke(0).points), newInk.strokes.map { it.points })
+                assertEquals(listOf(hash), newInk.images.map { it.assetHash })
+                assertTrue(device.assetFile(hash).isFile)
+            }
+            assertTrue(device.content().keys.none { it in device.dao.purged })
         }
 
     @Test
     fun `a copy and its original of the same backup are never mixed`() {
-        val copyId = restoredId(NOTEBOOK, mapOf(NOTEBOOK.id to NotebookPresence.DELETED), setOf())
-        val device = mapOf(NOTEBOOK.id to NotebookPresence.DELETED, copyId to NotebookPresence.LIVE)
+        val trashed = DeviceNotebooks(mapOf(NOTEBOOK.id to NotebookPresence.TRASHED))
+        val copyId = restoredId(NOTEBOOK, trashed, setOf())
+        val device = DeviceNotebooks(trashed.present + (copyId to NotebookPresence.LIVE))
 
         assertEquals(copyId, restoredId(NOTEBOOK, device, setOf(NOTEBOOK.id)))
         val other = restoredId(NOTEBOOK, device, setOf(NOTEBOOK.id, copyId))
-        assertTrue(other !in device)
+        assertTrue(other !in device.present)
         // In the trash in the backup too: nothing was deleted since.
         assertEquals(NOTEBOOK.id, restoredId(NOTEBOOK.copy(deletedAt = 5), device, setOf()))
+        // Both purged since, and whatever the backup that has them.
+        val purged = DeviceNotebooks(mapOf(), setOf(NOTEBOOK.id, copyId))
+        val ids = setOf(NOTEBOOK.id, copyId)
+        for (inBackup in listOf(ids, setOf())) {
+            val copies = ids.map { restoredId(NOTEBOOK.copy(id = it), purged, inBackup) }
+            assertEquals(2, (copies - ids).toSet().size)
+        }
+    }
+
+    @Test
+    fun `after many copies deleted for good, the last one is still found`() {
+        val purged = HashSet<UUID>()
+        repeat(40) {
+            purged += restoredId(NOTEBOOK, DeviceNotebooks(mapOf(), purged), setOf())
+        }
+        assertEquals(40, purged.size)
+        val last = restoredId(NOTEBOOK, DeviceNotebooks(mapOf(), purged), setOf())
+        val device = DeviceNotebooks(mapOf(last to NotebookPresence.LIVE), purged)
+        assertEquals(last, restoredId(NOTEBOOK, device, setOf()))
+    }
+
+    @Test
+    fun `a notebook of the trash, purged since, comes back in the trash as one copy`() = runTest {
+        val device = device()
+        device.put(notebook(NOTEBOOK.copy(updatedAt = 2_000, deletedAt = 2_000), stroke(0)))
+        val backup = device.backUp()
+        device.app.purge.emptyTrash()
+
+        repeat(2) { assertEquals(emptyList<BackupNote>(), device.restore(backup).notes) }
+
+        val copy = device.content().values.single()
+        assertTrue(copy.notebook.id != NOTEBOOK.id)
+        assertEquals(device.now, copy.notebook.deletedAt)
+        assertEquals(1, copy.pages.values.single().second.strokes.size)
+    }
+
+    @Test
+    fun `a newer backup with the notebook in the trash leaves its copy in the library`() = runTest {
+        val device = device()
+        device.put(notebook(NOTEBOOK, stroke(0)))
+        val whenLive = device.backUp()
+        device.dao.delete(NOTEBOOK.id, now = 9_000)
+        val whenTrashed = device.backUp()
+        device.app.purge.emptyTrash()
+        device.restore(whenLive)
+        val copy = device.content()
+
+        device.restore(whenTrashed)
+
+        assertEquals(copy.keys, device.content().keys)
+        assertNull(device.content().values.single().notebook.deletedAt)
+    }
+
+    @Test
+    fun `a purge that version 1 started does not stop the restore`() = runTest {
+        for (deletedAt in listOf(null, 5_000L)) {
+            val from = device("from-$deletedAt")
+            from.put(notebook(NOTEBOOK.copy(deletedAt = deletedAt), stroke(0)))
+            val backup = from.backUp()
+            val to = device("to-$deletedAt")
+            // No mark, and the purge of the start has not run yet.
+            to.put(notebook(NOTEBOOK.copy(deletedAt = 0), stroke(0)))
+
+            to.restore(backup)
+            to.app.purge.purgeExpired()
+            to.restore(backup)
+
+            val copy = to.content().values.single()
+            assertTrue(copy.notebook.id != NOTEBOOK.id)
+            assertEquals(deletedAt == null, copy.notebook.deletedAt == null)
+            assertEquals(1, copy.pages.values.single().second.strokes.size)
+        }
     }
 
     @Test
@@ -539,8 +626,126 @@ class BackupRoundTripTest {
         assertTrue(to.assetFile(hash).isFile)
         // What the purge took from the trash comes back with the next restore.
         to.restore(backup)
-        assertEquals(listOf(stroke(1)), to.inkOf(trashedPage))
+        val back = (to.content() - NOTEBOOK.id).values.single()
+        assertEquals(listOf(stroke(1).points), back.pages.values.single().second.pointsOf())
     }
+
+    @Test
+    fun `a notebook purged while it is restored comes back as a copy at once`() = runTest {
+        val second = PAGE.copy(id = UUID(1, 2), orderKey = FractionalIndex("a1"))
+        for (purgeAt in 0L..2L) {
+            val from = device("from-$purgeAt")
+            from.put(
+                notebook(NOTEBOOK, PAGE to listOf(stroke(0)), second to listOf(stroke(1))),
+            )
+            val backup = from.backUp()
+            val to = device("to-$purgeAt")
+            to.put(notebook(NOTEBOOK, stroke(0)))
+
+            val pagesDone = mutableListOf<Long>()
+            var purge: Job? = null
+            val report =
+                to.restore(backup) {
+                    if (it.step == BackupStep.RESTORING_PAGES) pagesDone += it.done
+                    val isNow =
+                        if (purgeAt == 0L) it.step == BackupStep.CHECKING
+                        else it.step == BackupStep.RESTORING_PAGES && it.done == purgeAt - 1
+                    if (isNow && purge == null) {
+                        purge = launch { to.app.purge.purgeNotebook(NOTEBOOK.id) }
+                    }
+                }
+            checkNotNull(purge).join()
+
+            val message = "purge at $purgeAt"
+            assertNull(message, report.incomplete)
+            assertTrue(message, pagesDone.all { it < 2 })
+            to.restore(backup)
+            val copy = to.content().values.single()
+            assertEquals(message, 2, copy.pages.size)
+            assertEquals(
+                message,
+                setOf(stroke(0).points, stroke(1).points),
+                copy.pages.values.flatMap { it.second.pointsOf() }.toSet(),
+            )
+            assertEquals(message, setOf(NOTEBOOK.id), to.dao.purged.keys)
+            assertEquals(message, copy.notebook.id != NOTEBOOK.id, true)
+        }
+    }
+
+    @Test
+    fun `a purge killed at any step never leaves a notebook gone without its mark`() = runTest {
+        var step = 0
+        while (true) {
+            val device = device("purge-$step")
+            device.put(notebook(NOTEBOOK, stroke(0)))
+            val backup = device.backUp()
+            device.dao.delete(NOTEBOOK.id, now = 9_000)
+            device.failFrom = device.steps + step
+            runCatching { device.app.purge.emptyTrash() }
+            val isKilled = device.steps >= device.failFrom
+            device.restart()
+
+            val row = device.dao.notebooks[NOTEBOOK.id]
+            val isStarted = row == null || row.deletedAt == 0L
+            assertEquals("killed at $step", isStarted, NOTEBOOK.id in device.dao.purged)
+            // Before, then after the purge of the start.
+            device.restore(backup)
+            device.app.purge.purgeExpired()
+            device.restore(backup)
+
+            val live = device.content().values.single { it.notebook.deletedAt == null }
+            assertTrue("killed at $step", live.notebook.id != NOTEBOOK.id)
+            assertEquals(
+                listOf(stroke(0).points),
+                live.pages.values.single().second.pointsOf(),
+            )
+            assertEquals("killed at $step", if (isStarted) 1 else 2, device.content().size)
+            if (!isKilled) break
+            step++
+        }
+        assertTrue("$step steps", step >= 5)
+    }
+
+    @Test
+    fun `a restore interrupted, then resumed after a purge, ends with one copy`() = runTest {
+        val from = device("from")
+        val second = PAGE.copy(id = UUID(1, 2), orderKey = FractionalIndex("a1"))
+        from.put(notebook(NOTEBOOK, PAGE to listOf(stroke(0)), second to listOf(stroke(1))))
+        val backup = from.backUp()
+        // First on its own IDs, then on those of its copy, purged too.
+        for (isCopy in listOf(false, true)) {
+            var step = 0
+            while (true) {
+                val device = device("resumed-$isCopy-$step")
+                if (isCopy) device.app.purge.purgeNotebook(NOTEBOOK.id)
+                device.failFrom = device.steps + step
+                runCatching { device.restore(backup) }
+                val isKilled = device.steps >= device.failFrom
+                device.restart()
+                val before = device.content().keys
+                before.forEach { device.dao.delete(it, now = 9_000) }
+                device.app.purge.emptyTrash()
+
+                repeat(2) { device.restore(backup) }
+
+                val message = "$isCopy, killed at $step"
+                val copy = device.content().values.single()
+                assertTrue(message, copy.notebook.id !in before)
+                assertNull(message, copy.notebook.deletedAt)
+                assertEquals(message, 2, copy.pages.size)
+                assertEquals(
+                    message,
+                    setOf(stroke(0).points, stroke(1).points),
+                    copy.pages.values.flatMap { it.second.pointsOf() }.toSet(),
+                )
+                if (!isKilled) break
+                step++
+            }
+            assertTrue("$step steps", step >= 5)
+        }
+    }
+
+    private fun PageStrokes.pointsOf() = strokes.map { it.points }
 
     @Test
     fun `a full disk is told, and what is restored stays`() = runTest {

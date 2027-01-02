@@ -100,7 +100,8 @@ interface StrokeRepository {
 
     /**
      * Accepts writes again for a notebook that comes back from elsewhere after [deleteNotebook]. To
-     * call once its purge has ended, before the first write.
+     * call once its purge has ended, before the first write. Only a safety: a purged notebook has a
+     * mark, and never comes back with its ID.
      */
     fun allowNotebook(notebookId: UUID)
 }

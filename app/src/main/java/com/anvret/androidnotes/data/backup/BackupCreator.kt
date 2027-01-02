@@ -11,6 +11,7 @@ import com.anvret.androidnotes.data.BackupStep
 import com.anvret.androidnotes.data.NotebookDao
 import com.anvret.androidnotes.data.NotebookEntity
 import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PURGE_STARTED
 import com.anvret.androidnotes.data.PageEntity
 import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.StoredPage
@@ -31,9 +32,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-
-/** `deletedAt` of a notebook whose purge has started, see `TrashDao`. Its files go away. */
-private const val PURGE_STARTED = 0L
 
 /** The app that keeps a folder can still be writing a file that was just closed. */
 private const val CHECK_ATTEMPTS = 3
