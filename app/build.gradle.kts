@@ -64,8 +64,7 @@ val checkReleaseSigning by tasks.registering {
     doLast {
         if (missing.isNotEmpty()) {
             throw GradleException(
-                "No release key: ${missing.joinToString()} not set in ~/.gradle/gradle.properties. " +
-                    "See docs/signing.md.",
+                "No release key: ${missing.joinToString()} not set. See docs/signing.md.",
             )
         }
         if (keystoreFile?.isFile != true) {

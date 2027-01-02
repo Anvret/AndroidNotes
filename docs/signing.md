@@ -10,13 +10,24 @@ Add these lines to `~/.gradle/gradle.properties` (never to a file of the reposit
 ```properties
 androidnotes.keystore=C:/path/to/androidnotes.jks
 androidnotes.keyAlias=androidnotes
-androidnotes.keystorePassword=the password
 ```
 
-Use `/` in the path, and write a `\` of the password as `\\`. Then:
+The password is written in no file, because agents can read the files of the PC. Type it in a
+PowerShell window of your own, outside any agent session, then build there:
 
-- `bash scripts/device.sh install release` builds, signs and installs the app.
-- Without these lines, debug builds and tests still work, and a release build says what is missing.
+```powershell
+$p = Read-Host "Password" -AsSecureString
+${env:ORG_GRADLE_PROJECT_androidnotes.keystorePassword} = [Net.NetworkCredential]::new('', $p).Password
+.\gradlew assembleRelease
+```
+
+Close the window when you are done. Only the owner can make a signed build: an agent never asks for
+the password.
+
+- `bash scripts/device.sh install release` builds, signs and installs the app. It needs the password
+  in its environment too.
+- Without the key or the password, debug builds and tests still work, and a release build says what
+  is missing.
 
 ## Change the key of an installed app
 Android refuses a release build over an app that has a debug key
