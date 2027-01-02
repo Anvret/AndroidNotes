@@ -79,7 +79,13 @@ internal class FailingFileLayer(var failure: (operation: Int) -> Double? = { nul
     var operations = 0
         private set
 
-    override fun read(file: File) = DiskFileLayer.read(file)
+    /** Files that the disk does not give back. */
+    var unreadable: Set<File> = emptySet()
+
+    override fun read(file: File): ByteArray? {
+        if (file in unreadable) throw IOException("I/O error")
+        return DiskFileLayer.read(file)
+    }
 
     override fun write(file: File, bytes: ByteArray) =
         attempt(bytes) { DiskFileLayer.write(file, it) }

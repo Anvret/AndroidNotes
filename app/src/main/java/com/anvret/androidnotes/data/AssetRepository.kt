@@ -62,7 +62,9 @@ fun interface AssetImporter {
     /**
      * Stores the file that [open] reads and returns its hash, once it is complete.
      *
-     * @param expected fails, and stores nothing, if the file has another hash
+     * @param expected fails, and stores nothing, if the file has another hash. If this asset is
+     *   already there and is good, nothing is read from [open] nor written: it is only kept from
+     *   the purge like the others.
      */
     suspend fun import(open: () -> InputStream, expected: AssetHash?): AssetHash
 }

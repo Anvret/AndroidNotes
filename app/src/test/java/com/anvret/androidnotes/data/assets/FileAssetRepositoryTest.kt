@@ -95,6 +95,56 @@ class FileAssetRepositoryTest {
     }
 
     @Test
+    fun `a good asset already here is not written again, and is kept until its row`() = runTest {
+        val repository = repository()
+        repository.import(open("abc")) {}
+        val writes = files.operations
+
+        repository.importAll {
+            val hash = import({ error("Read again") }, ABC)
+            assertEquals(ABC, hash)
+            assertEquals(writes, files.operations)
+            repository.deleteUnused()
+            assertStored(ABC)
+            repository.addToPage(PAGE.id, hash)
+        }
+        repository.deleteUnused()
+
+        assertStored(ABC)
+    }
+
+    @Test
+    fun `a damaged asset already here is written again when its hash is expected`() = runTest {
+        directory.mkdirs()
+        File(directory, ABC.value).writeText("abd")
+
+        repository().importAll { import(open("abc"), ABC) }
+
+        assertEquals("abc", File(directory, ABC.value).readText())
+    }
+
+    @Test
+    fun `a damaged asset that cannot be written again is not held`() = runTest {
+        val repository = repository()
+        directory.mkdirs()
+        File(directory, ABC.value).writeText("abd")
+        val start = files.operations
+        files.failure = { if (it >= start) 0.5 else null }
+
+        val result = runCatching {
+            repository.importAll {
+                import(open("abc"), ABC)
+                error("Not stored")
+            }
+        }
+
+        assertTrue(result.exceptionOrNull() is IOException)
+        files.failure = { null }
+        repository.deleteUnused()
+        assertStored()
+    }
+
+    @Test
     fun `a file with another hash than expected is refused and leaves nothing`() = runTest {
         var isUsed = false
 

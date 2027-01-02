@@ -257,14 +257,14 @@ private fun sums(deltas: IntArray): IntArray {
 private inline fun floats(present: Boolean, size: Int, value: (Int) -> Float): FloatArray =
     if (present) FloatArray(size) { value(it) } else FloatArray(0)
 
-private fun UUID.toBytes(): ByteString =
+internal fun UUID.toBytes(): ByteString =
     ByteBuffer.allocate(UUID_SIZE)
         .putLong(mostSignificantBits)
         .putLong(leastSignificantBits)
         .array()
         .toByteString()
 
-private fun ByteString.toUuid(): UUID {
+internal fun ByteString.toUuid(): UUID {
     require(size == UUID_SIZE) { "Not a UUID" }
     val buffer = asByteBuffer()
     return UUID(buffer.getLong(), buffer.getLong())

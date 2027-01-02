@@ -11,6 +11,7 @@ import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
 import com.anvret.androidnotes.ui.notebook.NotebookViewModel
+import com.anvret.androidnotes.ui.settings.BackupViewModel
 import com.anvret.androidnotes.ui.settings.SettingsScreen
 import com.anvret.androidnotes.ui.settings.SettingsViewModel
 import com.anvret.androidnotes.ui.trash.TrashScreen
@@ -100,6 +101,7 @@ fun AppNavHost(container: AppContainer) {
         composable<SettingsRoute> {
             SettingsScreen(
                 viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
+                backupViewModel = viewModel { BackupViewModel(container.backupRepository) },
                 onBack = backToLibrary,
             )
         }

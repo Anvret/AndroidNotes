@@ -1,6 +1,7 @@
 package com.anvret.androidnotes.data.merge
 
 import com.anvret.androidnotes.data.AssetDao
+import com.anvret.androidnotes.data.DamagedFile
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.FakeNotebookDao
 import com.anvret.androidnotes.data.HiddenInk
@@ -13,6 +14,7 @@ import com.anvret.androidnotes.data.OpenInk
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageAssetEntity
 import com.anvret.androidnotes.data.PageCopy
+import com.anvret.androidnotes.data.PageFileKind
 import com.anvret.androidnotes.data.PageOutcome
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
@@ -20,6 +22,7 @@ import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
+import com.anvret.androidnotes.data.TRASH_RETENTION
 import com.anvret.androidnotes.data.TrashDao
 import com.anvret.androidnotes.data.assets.FileAssetRepository
 import com.anvret.androidnotes.data.proto.PageFile
@@ -318,6 +321,85 @@ class NotebookMergerTest {
                 assertEquals(NOTEBOOK, device.notebook().row)
             }
         }
+
+    @Test
+    fun `a restore repairs a damaged page, but leaves one from a newer version`() = runTest {
+        val local = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0), stroke(2))))
+        val copy =
+            state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0), stroke(1)), listOf(image(0))))
+        val device = Device().apply { put(local) }
+        val file = device.pageFile(PAGE)
+        val damaged = file.readBytes().also { it[40]++ }
+        file.writeBytes(damaged)
+        // What the user sees until then.
+        assertEquals(ReadOnlyReason.UNREADABLE, device.app.strokes.load(PAGE).readOnly)
+
+        val result = device.app.merger.merge(copy.toCopy(repairsPages = true))
+
+        assertEquals(setOf(PAGE.id), result.repairedPages)
+        assertTrue(result.isComplete)
+        assertEquals(copy, device.notebook())
+        assertArrayEquals(damaged, File("${file.path}.corrupt").readBytes())
+        assertEquals(setOf(PageAssetEntity(PAGE.id, image(0).assetHash.value)), device.dao.assets)
+
+        file.writeBytes(newerFile())
+        val newer = device.app.merger.merge(copy.toCopy(repairsPages = true))
+        assertEquals(PageOutcome.NotReadable(NEWER, isHere = true), newer.pages[PAGE.id])
+        assertArrayEquals(newerFile(), file.readBytes())
+    }
+
+    @Test
+    fun `a page damaged in the copy arrives as it is, only where there is nothing`() = runTest {
+        val bytes = byteArrayOf(1, 2, 3)
+        val files = listOf(DamagedFile(PageFileKind.PAGE, bytes))
+        val copy =
+            NotebookCopy(
+                NOTEBOOK,
+                listOf(PageCopy(PAGE, { files }) { readPageFile(bytes, PAGE.id) }),
+            )
+        val outcome = PageOutcome.NotReadable(ReadOnlyReason.UNREADABLE, isHere = false)
+
+        val empty = Device("empty")
+        repeat(2) {
+            assertEquals(outcome, empty.app.merger.merge(copy).pages[PAGE.id])
+            assertEquals(PAGE, empty.page())
+            assertArrayEquals(bytes, empty.pageFile(PAGE).readBytes())
+        }
+
+        val local = state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0))))
+        val device = Device("other").apply { put(local) }
+        assertEquals(outcome, device.app.merger.merge(copy).pages[PAGE.id])
+        assertEquals(local, device.notebook())
+    }
+
+    @Test
+    fun `a notebook that a restore puts in the trash stays there as if deleted now`() = runTest {
+        val ink = PAGE to PageContent(listOf(stroke(0)))
+        val trashed = NOTEBOOK.copy(updatedAt = 5_000, deletedAt = 5_000)
+        val expected = NOTEBOOK.copy(updatedAt = 90_000, deletedAt = 90_000)
+
+        val empty = Device("empty")
+        assertTrue(empty.merge(state(trashed, ink), trashedAt = 90_000).isComplete)
+        assertEquals(state(expected, ink), empty.notebook())
+        // Restored again later: it does not stay longer.
+        assertTrue(empty.merge(state(trashed, ink), trashedAt = 99_000).isComplete)
+        assertEquals(state(expected, ink), empty.notebook())
+
+        // Unless the next start would delete it.
+        val later = 90_000 + TRASH_RETENTION.inWholeMilliseconds
+        assertTrue(empty.merge(state(trashed, ink), trashedAt = later).isComplete)
+        assertEquals(later, empty.notebook().row.deletedAt)
+
+        val live = Device("live").apply { put(state(NOTEBOOK, ink)) }
+        assertTrue(live.merge(state(trashed, ink), trashedAt = 90_000).isComplete)
+        assertEquals(state(expected, ink), live.notebook())
+
+        // Its ink is newer than the real date of the deletion.
+        val inUse = Device("in use")
+        inUse.put(state(NOTEBOOK, PAGE to PageContent(listOf(stroke(0).copy(updatedAt = 6_000)))))
+        assertTrue(inUse.merge(state(trashed, ink), trashedAt = 90_000).isComplete)
+        assertNull(inUse.notebook().row.deletedAt)
+    }
 
     @Test
     fun `a page unreadable or newer in the copy changes nothing here`() = runTest {
@@ -778,12 +860,14 @@ class NotebookMergerTest {
 
     /** A whole notebook, to compare. */
     private data class NotebookState(val row: Notebook, val pages: Map<UUID, PageState>) {
-        fun toCopy() =
+        fun toCopy(trashedAt: Long? = null, repairsPages: Boolean = false) =
             NotebookCopy(
                 row,
                 pages.values.map { (page, content) ->
                     PageCopy(page) { PageStrokes(content.strokes, images = content.images) }
                 },
+                trashedAt = trashedAt,
+                repairsPages = repairsPages,
             )
     }
 
@@ -868,8 +952,8 @@ class NotebookMergerTest {
                 )
         }
 
-        suspend fun merge(copy: NotebookState): NotebookMergeResult =
-            app.merger.merge(copy.toCopy())
+        suspend fun merge(copy: NotebookState, trashedAt: Long? = null): NotebookMergeResult =
+            app.merger.merge(copy.toCopy(trashedAt))
 
         /** As if it had been made on this device. */
         suspend fun put(state: NotebookState) {

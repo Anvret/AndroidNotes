@@ -17,6 +17,8 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -64,6 +66,7 @@ internal class FileAssetRepository(
 
         override suspend fun import(open: () -> InputStream, expected: AssetHash?): AssetHash =
             withContext(dispatcher) {
+                if (expected != null && holdExisting(expected)) return@withContext expected
                 val temporary = File(directory, "${UUID.randomUUID()}$TEMPORARY_SUFFIX")
                 mutex.withLock { temporaryFiles += temporary }
                 try {
@@ -75,8 +78,7 @@ internal class FileAssetRepository(
                         val held = checkNotNull(held) { "This import is over" }
                         // Over the same file if it is already there: that repairs a damaged one.
                         files.replace(temporary, file(hash))
-                        holds[hash] = (holds[hash] ?: 0) + 1
-                        held += hash
+                        hold(hash, held)
                     }
                     hash
                 } finally {
@@ -89,6 +91,32 @@ internal class FileAssetRepository(
                     }
                 }
             }
+
+        /** Returns whether the asset is there and good. If so, the purge leaves it alone. */
+        private suspend fun holdExisting(hash: AssetHash): Boolean {
+            // Held first: it could go away while it is read.
+            mutex.withLock {
+                val held = checkNotNull(held) { "This import is over" }
+                if (!file(hash).isFile) return false
+                hold(hash, held)
+            }
+            var isGood = false
+            try {
+                isGood = isGood(hash)
+            } finally {
+                if (!isGood) {
+                    withContext(NonCancellable) {
+                        mutex.withLock { if (held?.remove(hash) == true) release(hash) }
+                    }
+                }
+            }
+            return isGood
+        }
+
+        private fun hold(hash: AssetHash, held: MutableList<AssetHash>) {
+            holds[hash] = (holds[hash] ?: 0) + 1
+            held += hash
+        }
 
         suspend fun close() = mutex.withLock {
             held?.forEach(::release)
@@ -159,6 +187,24 @@ internal class FileAssetRepository(
         val digest = MessageDigest.getInstance("SHA-256")
         open().use { files.write(temporary, DigestInputStream(it, digest)) }
         return AssetHash(digest.digest().toHexString())
+    }
+
+    private suspend fun isGood(hash: AssetHash): Boolean {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        try {
+            file(hash).inputStream().use { input ->
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+        } catch (_: IOException) {
+            return false
+        }
+        return digest.digest().toHexString() == hash.value
     }
 
     private fun release(hash: AssetHash) {
