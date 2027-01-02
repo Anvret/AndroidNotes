@@ -71,6 +71,7 @@ bash scripts/device.sh run                 # build, install, launch, show warnin
 - [`docs/mvp.md`](docs/mvp.md): what v1 contains.
 - [`docs/v2.md`](docs/v2.md): what v2 adds.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): modules, data model, ink pipeline, glossary.
+- [`docs/signing.md`](docs/signing.md): signed builds, and changing the key without losing notes.
 - [`docs/adr/`](docs/adr/): the lasting decisions.
   - [0001](docs/adr/0001-sync-ready-data-format.md): a sync-ready data format.
   - [0002](docs/adr/0002-page-journal.md): an append-only journal per page.
