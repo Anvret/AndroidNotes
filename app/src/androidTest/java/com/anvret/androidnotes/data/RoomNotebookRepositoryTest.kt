@@ -1,15 +1,21 @@
 package com.anvret.androidnotes.data
 
+import android.database.sqlite.SQLiteConstraintException
 import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteFullException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.ink.testImage
+import com.anvret.androidnotes.model.AssetHash
 import com.anvret.androidnotes.model.Notebook
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
 import com.anvret.androidnotes.model.PageOrientation
+import com.anvret.androidnotes.model.PageSize
+import com.anvret.androidnotes.model.PageSource
+import com.anvret.androidnotes.model.PageSourceKind
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -23,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -272,6 +279,93 @@ class RoomNotebookRepositoryTest {
     }
 
     @Test
+    fun aCopyHasTheImagesOfThePageAndAnUndoneDeletionGivesThemBack() = runTest {
+        val notebook = create("Maths")
+        val page = repository.pages(notebook.id).first().single()
+        val image = testImage()
+        val deleted = testImage().copy(deletedAt = 1)
+        database.assetDao().insert(PageAssetEntity(page.id, image.assetHash.value))
+        strokeRepository.save(page, StrokeEdit(images = listOf(image, deleted)))
+
+        val copy = repository.duplicatePage(page.id).after
+        val copied = strokeRepository.load(copy).images.single()
+        assertEquals(image.centerX to image.width, copied.centerX to copied.width)
+        assertFalse("another image", copied.id == image.id)
+        assertTrue(dao.hasAssets(copy.id))
+
+        val deletion = repository.deletePage(page.id)
+        repository.applyPageEdit(deletion.reversed())
+        assertEquals(
+            listOf(image),
+            strokeRepository.load(page).images.filter { it.deletedAt == null },
+        )
+    }
+
+    @Test
+    fun anImportedPageAndItsCopyKeepTheAssetUntilThePurge() = runTest {
+        val notebook = create("Maths")
+        val source = PageSource(AssetHash("a".repeat(64)), PageSourceKind.PDF, pageIndex = 2)
+        val page =
+            dao.allPages(notebook.id)
+                .single()
+                .toModel()
+                .copy(
+                    id = UUID.randomUUID(),
+                    format = PageFormat.CUSTOM,
+                    size = PageSize(123.4f, 56.7f),
+                    source = source,
+                )
+        dao.insertPage(page.toEntity(), listOf(PageAssetEntity(page.id, source.hash.value)))
+        assertEquals(page, dao.page(page.id)?.toModel())
+
+        val copy = repository.duplicatePage(page.id).after
+        assertEquals(page.size to source, copy.size to copy.source)
+        repository.deletePage(page.id)
+        repository.deletePage(copy.id)
+        now = 2_000
+        repository.deleteNotebook(notebook.id)
+        assertTrue(database.assetDao().isUsed(source.hash.value))
+
+        trashDao.startPurge(deletedBefore = 2_001, now = 3_000)
+        trashDao.deleteNotebook(notebook.id)
+        assertFalse(database.assetDao().isUsed(source.hash.value))
+    }
+
+    @Test
+    fun aSourceIsUsedEvenWithoutItsPageAssetRow() = runTest {
+        val first = dao.allPages(create("Maths").id).single()
+        val hash = "d".repeat(64)
+        val page =
+            first.copy(
+                id = UUID.randomUUID(),
+                sourceHash = hash,
+                sourceKind = PageSourceKind.IMAGE,
+                deletedAt = 2_000,
+            )
+
+        dao.insertPage(page, emptyList())
+
+        assertTrue(database.assetDao().isUsed(hash))
+    }
+
+    @Test
+    fun anAssetIsRegisteredOnceAndOnlyForAPageThatExists() = runTest {
+        val page = dao.allPages(create("Maths").id).single()
+        val assets = database.assetDao()
+        val hash = "b".repeat(64)
+
+        assertFalse(dao.hasAssets(page.id))
+        assets.insert(PageAssetEntity(page.id, hash))
+        assets.insert(PageAssetEntity(page.id, hash))
+        assertTrue(dao.hasAssets(page.id))
+
+        assertTrue(assets.isUsed(hash))
+        assertFalse(assets.isUsed("c".repeat(64)))
+        val missing = runCatching { assets.insert(PageAssetEntity(UUID.randomUUID(), hash)) }
+        assertTrue(missing.exceptionOrNull() is SQLiteConstraintException)
+    }
+
+    @Test
     fun updatingAMissingPageChangesNoRow() = runTest {
         val page = dao.allPages(create("Maths").id).single()
 
@@ -314,6 +408,61 @@ class RoomNotebookRepositoryTest {
         assertTrue(write.exceptionOrNull() is IOException)
     }
 
+    @Test
+    fun aMergedRowReplacesOnlyTheOneItWasMadeFrom() = runTest {
+        val row = create("Maths").toEntity()
+        val merged =
+            row.copy(
+                title = "Physics",
+                defaultFormat = PageFormat.A5,
+                defaultOrientation = PageOrientation.LANDSCAPE,
+                defaultBackground = PageBackground.DOTTED,
+                createdAt = 5,
+                updatedAt = 900,
+                deletedAt = 800,
+                deviceId = UUID.randomUUID(),
+            )
+
+        assertEquals(0, replace(merged, seenUpdatedAt = row.updatedAt - 1))
+        assertEquals(row, dao.notebook(row.id))
+        assertEquals(1, replace(merged, seenUpdatedAt = row.updatedAt))
+        assertEquals(merged, dao.notebook(row.id))
+        val added = merged.copy(id = UUID.randomUUID(), deletedAt = null)
+        dao.insertNotebook(added)
+        assertEquals(added, dao.notebook(added.id))
+    }
+
+    @Test
+    fun aPurgeFromElsewhereStartsWhetherTheNotebookIsInTheTrashOrNot() = runTest {
+        val live = create("Maths")
+        val trashed = create("Physics")
+        val other = create("Other")
+        repository.deleteNotebook(trashed.id)
+
+        trashDao.startPurgeOf(live.id, now = 5_000)
+        trashDao.startPurgeOf(trashed.id, now = 5_000)
+        val started = dao.notebook(live.id)
+        trashDao.startPurgeOf(live.id, now = 9_000)
+
+        assertEquals(setOf(live.id, trashed.id), trashDao.notebooksToPurge().toSet())
+        assertEquals(started, dao.notebook(live.id))
+        assertEquals(listOf(other), notebooks())
+    }
+
+    private suspend fun replace(row: NotebookEntity, seenUpdatedAt: Long): Int =
+        dao.replaceNotebook(
+            row.id,
+            seenUpdatedAt,
+            row.title,
+            row.defaultFormat,
+            row.defaultOrientation,
+            row.defaultBackground,
+            row.createdAt,
+            row.updatedAt,
+            row.deletedAt,
+            row.deviceId,
+        )
+
     private fun runTest(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }
 
     private suspend fun notebooks(): List<Notebook> = repository.notebooks.first()
@@ -331,6 +480,7 @@ class RoomNotebookRepositoryTest {
         val first = dao.allPages(notebook.id).single { it.orderKey == "a0" }
         dao.insertPage(
             first.copy(id = UUID.randomUUID(), orderKey = orderKey, deletedAt = deletedAt),
+            emptyList(),
         )
     }
 }

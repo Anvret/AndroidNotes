@@ -21,7 +21,7 @@ interface WetLayer<K> {
  * pointer writes, when a stroke is saved, and whether the wet layer can still be trusted. Without
  * Android, to test it. Times are those of the events. Main thread only.
  *
- * @param onFreeStroke called with each finished stroke that followed no ruler, once it is saved and
+ * @param onFreeStroke called with each finished stroke that can be a scribble, once it is saved and
  *   the wet layer knows
  */
 class StrokeWriter<K>(
@@ -36,6 +36,7 @@ class StrokeWriter<K>(
         val tool: StrokeTool,
         val color: Int,
         val width: Int,
+        val opacity: Int?,
     )
 
     /** The stroke being drawn. */
@@ -72,8 +73,9 @@ class StrokeWriter<K>(
         tool: StrokeTool,
         color: Int,
         width: Int,
+        opacity: Int?,
     ) {
-        writing = Writing(key, pointerId, target, tool, color, width)
+        writing = Writing(key, pointerId, target, tool, color, width, opacity)
     }
 
     /** The stylus lands, wherever it is. Until it is lifted, nothing must move under it. */
@@ -90,9 +92,9 @@ class StrokeWriter<K>(
      * The pen is up. Saved first: whatever the wet layer does next, the stroke is safe. Returns
      * null if its page turned out to be read-only.
      *
-     * @param isGuided whether the ruler moved some of its points: it is a line, never a scribble
+     * @param canBeScribble false if the ruler moved some of its points, or if it was cut short
      */
-    fun finish(points: StrokePoints, timeMs: Long, isGuided: Boolean = false): PageStroke? {
+    fun finish(points: StrokePoints, timeMs: Long, canBeScribble: Boolean = true): PageStroke? {
         val writing = checkNotNull(writing) { "No stroke is being drawn" }
         val stroke =
             ink.addWetStroke(
@@ -100,6 +102,7 @@ class StrokeWriter<K>(
                 writing.tool,
                 writing.color,
                 writing.width,
+                writing.opacity,
                 points,
             )
         if (stroke == null) {
@@ -111,7 +114,7 @@ class StrokeWriter<K>(
         lastFinishMs = timeMs
         lastWorkMs = timeMs
         wetLayer.finish(writing.key)
-        if (!isGuided) onFreeStroke(writing.target.page, stroke)
+        if (canBeScribble) onFreeStroke(writing.target.page, stroke)
         return stroke
     }
 

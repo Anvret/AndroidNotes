@@ -28,6 +28,9 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    // The migration test builds a database of each old version from its exported schema.
+    sourceSets.getByName("androidTest").assets.directories.add("$projectDir/schemas")
 }
 
 ktfmt { kotlinLangStyle() }
@@ -56,6 +59,8 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    // The automatic backup (ADR 0006), in the background.
+    implementation(libs.androidx.work.runtime.ktx)
 
     // The ink engine (ADR 0003).
     implementation(libs.androidx.ink.authoring)

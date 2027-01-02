@@ -82,30 +82,19 @@ private fun OpenPageMenu(menu: PageMenuUiState, viewModel: NotebookViewModel) {
 
     when (step) {
         PageMenuStep.ENTRIES ->
-            Box(Modifier.offset { IntOffset(menu.xPx.roundToInt(), menu.yPx.roundToInt()) }) {
-                DropdownMenu(
-                    expanded = true,
-                    onDismissRequest = viewModel::closePageMenu,
-                    modifier = Modifier.width(dimensionResource(R.dimen.page_menu_width)),
-                    shape = MaterialTheme.shapes.large,
-                    border =
-                        BorderStroke(
-                            dimensionResource(R.dimen.border_width),
-                            MaterialTheme.colorScheme.outline,
-                        ),
-                ) {
-                    MenuEntries(
-                        menu = menu,
-                        onFormat = { step = PageMenuStep.FORMAT },
-                        onBackground = { step = PageMenuStep.BACKGROUND },
-                        onInsertBefore = { ifOpen { viewModel.insertPageBefore(page.id) } },
-                        onInsertAfter = { ifOpen { viewModel.insertPageAfter(page.id) } },
-                        onDuplicate = { ifOpen { viewModel.duplicatePage(page.id) } },
-                        onExport = { ifOpen { viewModel.exportPage(page.id) } },
-                        onDelete = { ifOpen { viewModel.deletePage(page.id) } },
-                        onPaste = { ifOpen { viewModel.paste() } },
-                    )
-                }
+            MenuAt(menu.xPx, menu.yPx, onDismiss = viewModel::closePageMenu) {
+                MenuEntries(
+                    menu = menu,
+                    onFormat = { step = PageMenuStep.FORMAT },
+                    onBackground = { step = PageMenuStep.BACKGROUND },
+                    onInsertBefore = { ifOpen { viewModel.insertPageBefore(page.id) } },
+                    onInsertAfter = { ifOpen { viewModel.insertPageAfter(page.id) } },
+                    onDuplicate = { ifOpen { viewModel.duplicatePage(page.id) } },
+                    onExport = { ifOpen { viewModel.exportPage(page.id) } },
+                    onDelete = { ifOpen { viewModel.deletePage(page.id) } },
+                    onPaste = { ifOpen { viewModel.paste() } },
+                    onUnlockImages = { ifOpen { viewModel.unlockImages() } },
+                )
             }
         PageMenuStep.FORMAT ->
             FormatDialog(
@@ -126,6 +115,44 @@ private fun OpenPageMenu(menu: PageMenuUiState, viewModel: NotebookViewModel) {
     }
 }
 
+/** A menu near the finger, at this place of the canvas in pixels. */
+@Composable
+internal fun MenuAt(
+    xPx: Float,
+    yPx: Float,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(Modifier.offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }) {
+        DropdownMenu(
+            expanded = true,
+            onDismissRequest = onDismiss,
+            modifier = Modifier.width(dimensionResource(R.dimen.page_menu_width)),
+            shape = MaterialTheme.shapes.large,
+            border =
+                BorderStroke(
+                    dimensionResource(R.dimen.border_width),
+                    MaterialTheme.colorScheme.outline,
+                ),
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun MenuTitle(text: String) =
+    Text(
+        text = text,
+        style = MaterialTheme.typography.menuSection,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier =
+            Modifier.padding(
+                start = dimensionResource(R.dimen.spacing_20),
+                top = dimensionResource(R.dimen.spacing_12),
+                bottom = dimensionResource(R.dimen.spacing_4),
+            ),
+    )
+
 @Composable
 private fun MenuEntries(
     menu: PageMenuUiState,
@@ -137,18 +164,9 @@ private fun MenuEntries(
     onExport: () -> Unit,
     onDelete: () -> Unit,
     onPaste: () -> Unit,
+    onUnlockImages: () -> Unit,
 ) {
-    Text(
-        text = stringResource(R.string.page_menu_title, menu.pageNumber),
-        style = MaterialTheme.typography.menuSection,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier =
-            Modifier.padding(
-                start = dimensionResource(R.dimen.spacing_20),
-                top = dimensionResource(R.dimen.spacing_12),
-                bottom = dimensionResource(R.dimen.spacing_4),
-            ),
-    )
+    MenuTitle(stringResource(R.string.page_menu_title, menu.pageNumber))
     if (menu.canPaste) MenuItem(R.drawable.ic_paste, R.string.page_menu_paste, onPaste)
     MenuItem(
         icon = R.drawable.ic_page,
@@ -161,6 +179,9 @@ private fun MenuEntries(
     MenuItem(R.drawable.ic_insert_after, R.string.page_menu_insert_after, onInsertAfter)
     MenuItem(R.drawable.ic_duplicate, R.string.page_menu_duplicate, onDuplicate)
     MenuItem(R.drawable.ic_share, R.string.page_menu_export, onExport)
+    if (menu.hasLockedImages) {
+        MenuItem(R.drawable.ic_lock_open, R.string.page_menu_unlock_images, onUnlockImages)
+    }
     HorizontalDivider()
     MenuItem(
         icon = R.drawable.ic_trash,
@@ -172,7 +193,7 @@ private fun MenuEntries(
 }
 
 @Composable
-private fun MenuItem(
+internal fun MenuItem(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     onClick: () -> Unit,
@@ -209,7 +230,7 @@ private fun FormatDialog(
     PageDialog(R.string.page_menu_format, onDismiss) {
         Row(horizontalArrangement = gap) {
             ChoiceMenu(
-                options = PageFormat.entries,
+                options = PageFormat.PRESETS,
                 selected = format,
                 label = { stringResource(it.label) },
                 onSelect = { format = it },
@@ -278,8 +299,15 @@ private val PageError.message: Int
     get() =
         when (this) {
             PageError.HAS_INK -> R.string.page_error_has_ink
+            PageError.IMPORTED -> R.string.page_error_imported
             PageError.MISSING -> R.string.page_error_missing
             PageError.READ_ONLY -> R.string.page_error_read_only
             PageError.NOT_WRITABLE -> R.string.page_error_not_writable
             PageError.STORAGE -> R.string.page_error_storage
+            PageError.IMAGE_UNSUPPORTED -> R.string.image_error_unsupported
+            PageError.IMAGE_DAMAGED -> R.string.image_error_damaged
+            PageError.IMAGE_TOO_LARGE -> R.string.image_error_too_large
+            PageError.IMAGE_UNREADABLE -> R.string.image_error_unreadable
+            PageError.IMAGE_STORAGE -> R.string.image_error_storage
+            PageError.NO_IMAGE_PICKER -> R.string.image_error_no_picker
         }

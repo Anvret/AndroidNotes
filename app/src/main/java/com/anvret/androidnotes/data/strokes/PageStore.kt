@@ -1,8 +1,13 @@
 package com.anvret.androidnotes.data.strokes
 
+import com.anvret.androidnotes.data.DamagedFile
+import com.anvret.androidnotes.data.PageFileKind
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
+import com.anvret.androidnotes.data.StoredPage
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.merge.mergeContents
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import java.io.IOException
@@ -53,12 +58,10 @@ internal class PageStore(
 
     /** Reads the page, then applies [pending], the edits that are not on disk yet. */
     fun read(pending: Collection<StrokeEdit>): PageStrokes {
-        val content = readFiles()
-        pending.forEach { content.strokes.merge(it) }
-        return PageStrokes(
-            content.strokes.values.sortedWith(Stroke.DRAWING_ORDER),
-            content.readOnly,
-        )
+        val files = readFiles()
+        pending.forEach { files.merge(it) }
+        val content = files.toPageContent()
+        return PageStrokes(content.strokes, files.readOnly, content.images)
     }
 
     /**
@@ -87,15 +90,127 @@ internal class PageStore(
         val content = readFiles()
         content.readOnly?.let { throw PageReadOnlyException(it) }
         if (content.journalLength == 0L) return
+        replaceFiles(content, content.toPageContent())
+    }
+
+    /**
+     * Merges another copy of the page into its page file, and the journal with it. Writes nothing
+     * if the copy has nothing new. Returns what the page now has.
+     *
+     * @throws IOException if it could not finish, or if the page is read-only. Then the page has
+     *   its old content or the merged one, never a part of it.
+     */
+    fun merge(copy: PageContent): PageStrokes {
+        val content = readFiles()
+        content.readOnly?.let { throw PageReadOnlyException(it) }
+        val current = content.toPageContent()
+        val merged = mergeContents(current, copy)
+        if (merged != current) replaceFiles(content, merged)
+        return PageStrokes(merged.strokes, images = merged.images)
+    }
+
+    /** The same as [read], with the files that cannot be read entirely, as they are. */
+    fun readForBackup(pending: Collection<StrokeEdit>): StoredPage {
+        val files = readFiles()
+        pending.forEach { files.merge(it) }
+        val content = files.toPageContent()
+        val kinds =
+            when {
+                files.readOnly != null -> PageFileKind.entries
+                files.isJournalCorrupted -> listOf(PageFileKind.JOURNAL)
+                else -> emptyList()
+            }
+        var hasLostFiles = false
+        val damagedFiles = kinds.mapNotNull { kind ->
+            try {
+                this.files.read(fileOf(kind))?.let { DamagedFile(kind, it) }
+            } catch (_: IOException) {
+                // The disk itself does not give it back.
+                hasLostFiles = true
+                null
+            }
+        }
+        return StoredPage(
+            PageStrokes(content.strokes, files.readOnly, content.images),
+            damagedFiles,
+            hasLostFiles,
+        )
+    }
+
+    /**
+     * Writes the page file again from another copy of the page, for a page file that cannot be
+     * read. What can be read of the journal is applied over it: its edits are newer than the
+     * damaged file. The damaged files are copied before, so a crash leaves the page as it was, or
+     * repaired.
+     *
+     * @throws IOException if it could not finish, if the disk does not give a file back (it may be
+     *   good), or if one comes from a newer version of the app
+     */
+    fun repair(copy: PageContent): PageStrokes {
+        val damaged = files.read(pageFile) ?: throw IOException("No page file to repair")
+        try {
+            decodePageFile(damaged, pageId)
+            throw IOException("Page $pageId can be read")
+        } catch (e: PageReadOnlyException) {
+            if (e.reason != ReadOnlyReason.UNREADABLE) throw e
+        }
+        val journal = decodeJournal(files.read(journalFile) ?: ByteArray(0))
+        if (journal.isNewer) throw PageReadOnlyException(ReadOnlyReason.NEWER_VERSION)
+        val content =
+            Content(
+                copy.strokes.associateByTo(HashMap()) { it.id },
+                copy.images.associateByTo(HashMap()) { it.id },
+                journal.validLength,
+                journal.isCorrupted,
+                readOnly = null,
+            )
+        journal.edits.forEach { content.merge(it) }
+        keepCopy(pageFile, damaged)
+        val repaired = content.toPageContent()
+        replaceFiles(content, repaired)
+        return PageStrokes(repaired.strokes, images = repaired.images)
+    }
+
+    /**
+     * Writes the files of a page that cannot be read, for a page that has none.
+     *
+     * @throws IOException if they are not all on disk, or if the page has other files
+     */
+    fun createDamaged(damaged: List<DamagedFile>) {
+        val missing = damaged.filter { file ->
+            val existing = files.read(fileOf(file.kind))
+            if (existing != null && !existing.contentEquals(file.bytes)) {
+                throw IOException("Page $pageId already has other files")
+            }
+            existing == null
+        }
+        missing.forEach { writeAtomically(fileOf(it.kind), it.bytes) }
+        // To be read from the new files.
+        journalLength = null
+    }
+
+    private fun fileOf(kind: PageFileKind) =
+        when (kind) {
+            PageFileKind.PAGE -> pageFile
+            PageFileKind.JOURNAL -> journalFile
+        }
+
+    /** @param old what the files have now */
+    private fun replaceFiles(old: Content, new: PageContent) {
         // The journal can also have been damaged since it was first read.
-        isJournalCorrupted =
-            content.isJournalCorrupted || content.journalLength < (journalLength ?: 0)
+        isJournalCorrupted = old.isJournalCorrupted || old.journalLength < (journalLength ?: 0)
         keepCorruptedJournal()
-        writeAtomically(pageFile, encodePageFile(pageId, content.strokes.values.toList()))
-        // A crash here is harmless: replaying the journal on the new page file changes nothing.
-        files.delete(journalFile)
-        journalLength = 0
-        maxJournalLength = MAX_JOURNAL_LENGTH
+        writeAtomically(pageFile, encodePageFile(pageId, new))
+        // The new content is saved. If the journal stays, or after a crash here, replaying it on
+        // the new page file changes nothing, and the next edits go after its last good record.
+        val left = minOf(old.journalLength, journalLength ?: old.journalLength)
+        try {
+            files.delete(journalFile)
+            journalLength = 0
+        } catch (_: IOException) {
+            journalLength = left
+        }
+        maxJournalLength = checkNotNull(journalLength) + MAX_JOURNAL_LENGTH
     }
 
     /**
@@ -110,9 +225,9 @@ internal class PageStore(
      *
      * @throws IOException if it is not on disk
      */
-    fun create(strokes: List<Stroke>) {
+    fun create(content: PageContent) {
         check(!hasInk()) { "Page $pageId already has ink" }
-        writeAtomically(pageFile, encodePageFile(pageId, strokes))
+        writeAtomically(pageFile, encodePageFile(pageId, content))
     }
 
     private fun openJournal(): Long {
@@ -123,17 +238,33 @@ internal class PageStore(
 
     private class Content(
         val strokes: MutableMap<UUID, Stroke>,
+        val images: MutableMap<UUID, PageImage>,
         val journalLength: Long,
         val isJournalCorrupted: Boolean,
         val readOnly: ReadOnlyReason?,
-    )
+    ) {
+        fun merge(edit: StrokeEdit) {
+            strokes.merge(edit)
+            images.merge(edit.images)
+        }
+
+        /** In drawing order. */
+        fun toPageContent() =
+            PageContent(
+                strokes.values.sortedWith(Stroke.DRAWING_ORDER),
+                images.values.sortedWith(PageImage.DRAWING_ORDER),
+            )
+    }
 
     private fun readFiles(): Content {
         val strokes = HashMap<UUID, Stroke>()
+        val images = HashMap<UUID, PageImage>()
         var readOnly: ReadOnlyReason? = null
         try {
             files.read(pageFile)?.let { bytes ->
-                decodePageFile(bytes, pageId).forEach { strokes[it.id] = it }
+                val content = decodePageFile(bytes, pageId)
+                content.strokes.forEach { strokes[it.id] = it }
+                images.merge(content.images)
             }
         } catch (e: IOException) {
             readOnly = (e as? PageReadOnlyException)?.reason ?: ReadOnlyReason.UNREADABLE
@@ -142,30 +273,36 @@ internal class PageStore(
             try {
                 decodeJournal(files.read(journalFile) ?: ByteArray(0))
             } catch (_: IOException) {
-                return Content(strokes, 0, false, readOnly ?: ReadOnlyReason.UNREADABLE)
+                return Content(strokes, images, 0, false, readOnly ?: ReadOnlyReason.UNREADABLE)
             }
         if (journal.isNewer && readOnly == null) readOnly = ReadOnlyReason.NEWER_VERSION
-        journal.edits.forEach { strokes.merge(it) }
         if (readOnly == null && journalLength == null) {
             journalLength = journal.validLength
             isJournalCorrupted = journal.isCorrupted
         }
-        return Content(strokes, journal.validLength, journal.isCorrupted, readOnly)
+        return Content(strokes, images, journal.validLength, journal.isCorrupted, readOnly).also {
+            content ->
+            journal.edits.forEach { content.merge(it) }
+        }
     }
 
     /** Copies a corrupted journal before the caller cuts or deletes it. */
     private fun keepCorruptedJournal() {
         if (!isJournalCorrupted) return
-        val bytes = files.read(journalFile) ?: ByteArray(0)
-        var copy = File(journalFile.path + ".corrupt")
+        keepCopy(journalFile, files.read(journalFile) ?: ByteArray(0))
+        isJournalCorrupted = false
+    }
+
+    /** Next to [file], under a name that no other copy has. */
+    private fun keepCopy(file: File, bytes: ByteArray) {
+        var copy = File(file.path + ".corrupt")
         var number = 2
         while (true) {
             val existing = files.read(copy)
             if (existing == null) writeAtomically(copy, bytes)
-            if (existing == null || existing.contentEquals(bytes)) break
-            copy = File("${journalFile.path}.corrupt${number++}")
+            if (existing == null || existing.contentEquals(bytes)) return
+            copy = File("${file.path}.corrupt${number++}")
         }
-        isJournalCorrupted = false
     }
 
     private fun writeAtomically(file: File, bytes: ByteArray) {
@@ -182,6 +319,15 @@ internal class PageStore(
             }
             throw e
         }
+    }
+}
+
+/** Merging a state twice changes nothing: the newest one of each image wins (ADR 0005). */
+@JvmName("mergeImages")
+private fun MutableMap<UUID, PageImage>.merge(images: List<PageImage>) {
+    for (image in images) {
+        val current = this[image.id]
+        if (current == null || image.isNewerThan(current)) this[image.id] = image
     }
 }
 

@@ -33,8 +33,18 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when the ruler appears or disappears. Set by the view while it is on screen. */
     var onRulerChanged: (() -> Unit)? = null
 
-    /** The strokes chosen with the lasso. */
+    /** The strokes and images chosen with the lasso. */
     val selection = InkSelection(ink)
+
+    /** The image chosen with a finger. Never together with [selection]. */
+    val images = ImageSelection(ink)
+
+    /** The locked images of a page, to unlock some. Never together with a selected one. */
+    val unlocking = ImageUnlocking(ink)
+
+    /** The fingers crop an image or unlock some: nothing else must end that by accident. */
+    val isEditingImages: Boolean
+        get() = images.crop != null || unlocking.page != null
 
     /** What the stylus does, to read when it lands: a button can give it another tool. */
     val tools = ToolSwitch()
@@ -81,13 +91,79 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
      */
     var onPagesChanged: (() -> Unit)? = null
 
+    /** To call when an image was imported: its file may have been missing. Set by the view. */
+    var onAssetStored: (() -> Unit)? = null
+
     /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
     var onPageShown: (() -> Unit)? = null
 
+    /** Called by [finishGestures]. Set by the view while it is on screen. */
+    var onFinishGestures: (() -> Unit)? = null
+
+    /** The last list given to [updatePages], if a part of it waits for the end of a touch. */
+    private var waitingPages: List<Page>? = null
+
+    /** Called when [pages] followed the notebook, see [updatePages]. Set by the ViewModel. */
+    var onPagesUpdated: (() -> Unit)? = null
+
+    /** Called once the selections followed a change of the ink. Set by the ViewModel. */
+    var onInkFollowed: (() -> Unit)? = null
+
     init {
-        ink.onStrokesChanged = selection::follow
-        selection.onActiveChanged = { tools.hasSelection = it }
+        ink.onStrokesChanged = ::followInk
+        ink.touches.onEnd = { waitingPages?.let { updatePages(it) } }
+        selection.onActiveChanged = { isActive ->
+            tools.hasSelection = isActive
+            if (isActive) dropImages()
+        }
+        images.onSelected = {
+            selection.clear()
+            unlocking.stop()
+        }
+        unlocking.onStarted = {
+            selection.clear()
+            images.clear()
+        }
         tools.onChanged = { onToolChanged?.invoke() }
+    }
+
+    private fun followInk() {
+        selection.follow()
+        images.follow()
+        unlocking.follow()
+        onInkFollowed?.invoke()
+    }
+
+    /** What a finger was doing to the images is over. */
+    private fun dropImages() {
+        images.clear()
+        unlocking.stop()
+    }
+
+    /**
+     * To call when the user leaves the notebook, before the view goes away: the stylus may still be
+     * down, and what it wrote is then saved.
+     */
+    fun finishGestures() {
+        onFinishGestures?.invoke()
+    }
+
+    /**
+     * Follows the pages of the notebook. What a merge changed waits as long as something touches
+     * the screen: another page must not come under the eraser or the lasso. What the user does to
+     * the pages shows at once.
+     */
+    fun updatePages(latest: List<Page>) {
+        val shown = if (ink.touches.isDown) ink.mergedPages.removeFrom(latest, pages) else latest
+        if (shown === latest) {
+            waitingPages = null
+            ink.mergedPages.onShown(latest)
+        } else {
+            waitingPages = latest
+            if (shown == pages) return
+        }
+        setPages(shown)
+        onPagesUpdated?.invoke()
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */
@@ -122,14 +198,16 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     }
 
     /**
-     * The stylus lands. The selection made with a button is dropped by any gesture outside it. The
-     * tool of the gesture is then the one of [tools].
+     * The stylus lands. It writes on a selected image too, which is dropped: its handles would hide
+     * the ink. The same for the locked images to choose from. The selection made with a button is
+     * dropped by any gesture outside it. The tool of the gesture is then the one of [tools].
      *
      * @param isOnSelection whether it lands on what the selection can be grabbed by
      * @param isSelectionVisible whether a part of the selection is on screen: nobody taps to drop
      *   what they do not see
      */
     fun land(isOnSelection: Boolean, isSelectionVisible: Boolean): Landing {
+        dropImages()
         if (tools.isOnlyForSelection) {
             if (isOnSelection) return Landing.TOOL
             selection.clear()
@@ -206,7 +284,7 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
 
     private fun loadInk() {
         ink.keepLoaded(pages.slice(loadedPages))
-        selection.follow()
+        followInk()
     }
 
     private class PageToShow(val id: UUID, val updatedAt: Long, val evenOnScreen: Boolean)

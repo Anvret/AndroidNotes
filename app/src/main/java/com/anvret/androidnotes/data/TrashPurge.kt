@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.data
 
+import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 
@@ -8,10 +9,10 @@ val TRASH_RETENTION: Duration = 30.days
 
 /**
  * Deletes the notebooks of the trash for good. Once started, a purge always goes to its end: if the
- * app is killed or a file cannot be deleted, the next call of either function finishes it.
+ * app is killed or a file cannot be deleted, the next call of any function finishes it.
  *
- * Both functions fail with a [java.io.IOException] when a notebook could not be purged, after
- * having purged the others.
+ * All functions fail with a [java.io.IOException] when a notebook could not be purged, after having
+ * purged the others.
  */
 interface TrashPurge {
     /** Deletes every notebook of the trash. */
@@ -19,4 +20,7 @@ interface TrashPurge {
 
     /** Deletes the notebooks that are in the trash for more than [TRASH_RETENTION]. */
     suspend fun purgeExpired()
+
+    /** Deletes a notebook that was purged on another device, whether it is in the trash or not. */
+    suspend fun purgeNotebook(id: UUID)
 }

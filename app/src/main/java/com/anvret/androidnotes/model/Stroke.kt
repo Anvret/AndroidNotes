@@ -29,7 +29,16 @@ data class Stroke(
     /** In micrometers. */
     val width: Int,
     val points: StrokePoints,
+    /**
+     * From 0 (invisible) to [MAX_OPACITY], or null for the opacity of the [brushVersion], which is
+     * the only one that version 1 of the app knew.
+     */
+    val opacity: Int? = null,
 ) {
+    init {
+        require(opacity == null || opacity in 0..MAX_OPACITY) { "Invalid opacity: $opacity" }
+    }
+
     /**
      * Sets or clears the tombstone. [updatedAt] always increases, even if the clock went back,
      * because the newest one wins when two versions of a stroke are merged.
@@ -56,12 +65,12 @@ data class Stroke(
          */
         const val MIN_WIDTH = 20
 
+        const val MAX_OPACITY = 255
+
         /** From the bottom to the top: highlighter then pen, each by [orderKey] then [id]. */
         val DRAWING_ORDER: Comparator<Stroke> =
             compareBy<Stroke> { it.tool != StrokeTool.HIGHLIGHTER }
                 .thenBy { it.orderKey }
-                // UUID.compareTo is signed; this is the order of the bytes and of the text form.
-                .thenBy { it.id.mostSignificantBits.toULong() }
-                .thenBy { it.id.leastSignificantBits.toULong() }
+                .thenBy(UUID_BYTE_ORDER) { it.id }
     }
 }

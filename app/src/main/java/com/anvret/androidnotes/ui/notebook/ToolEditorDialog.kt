@@ -33,9 +33,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import com.anvret.androidnotes.R
 import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.ink.drawnColor
 import com.anvret.androidnotes.model.BrushSettings
 import com.anvret.androidnotes.model.EraserSettings
 import com.anvret.androidnotes.model.LassoMode
@@ -75,7 +77,7 @@ internal fun ToolEditorDialog(
                 tool = editor.tool,
                 initialColor = settings.brush(editor.tool).favoriteColors[editor.index],
                 initialWidth = null,
-                onConfirm = { color, _ ->
+                onConfirm = { color, _, _ ->
                     if (color != null) {
                         onChange { all ->
                             all.withBrush(editor.tool) { it.withFavoriteColor(editor.index, color) }
@@ -90,7 +92,7 @@ internal fun ToolEditorDialog(
                 tool = editor.tool,
                 initialColor = null,
                 initialWidth = settings.brush(editor.tool).favoriteWidths[editor.index],
-                onConfirm = { _, width ->
+                onConfirm = { _, width, _ ->
                     if (width != null) {
                         onChange { all ->
                             all.withBrush(editor.tool) { it.withFavoriteWidth(editor.index, width) }
@@ -123,15 +125,21 @@ private fun OptionsDialog(
         Tool.LASSO ->
             LassoDialog(
                 initial = settings,
-                onConfirm = { mode, scalesWidths ->
-                    onChange { it.copy(lassoMode = mode, lassoScalesWidths = scalesWidths) }
+                onConfirm = { mode, scalesWidths, selectsImages ->
+                    onChange {
+                        it.copy(
+                            lassoMode = mode,
+                            lassoScalesWidths = scalesWidths,
+                            lassoSelectsImages = selectsImages,
+                        )
+                    }
                 },
                 onDismiss = onDismiss,
             )
     }
 }
 
-/** The exact color and width of a tool. Its favorites do not change. */
+/** The exact color, width and opacity of a tool. Its favorites do not change. */
 @Composable
 private fun BrushOptions(
     tool: StrokeTool,
@@ -146,10 +154,15 @@ private fun BrushOptions(
         tool = tool,
         initialColor = brush.color,
         initialWidth = brush.width,
-        onConfirm = { color, width ->
+        initialOpacity = brush.opacity,
+        onConfirm = { color, width, opacity ->
             onChange { all ->
                 all.withBrush(tool) {
-                    it.copy(color = color ?: it.color, width = width ?: it.width)
+                    it.copy(
+                        color = color ?: it.color,
+                        width = width ?: it.width,
+                        opacity = opacity ?: it.opacity,
+                    )
                 }
             }
         },
@@ -157,20 +170,28 @@ private fun BrushOptions(
     )
 }
 
-/** Edits a color, a width, or both. The one whose initial value is null is not shown. */
+/**
+ * Edits a color, a width, an opacity, or several. Those whose initial value is null are not shown.
+ */
 @Composable
 private fun BrushDialog(
     @StringRes title: Int,
     tool: StrokeTool,
     initialColor: Int?,
     initialWidth: Int?,
-    onConfirm: (color: Int?, width: Int?) -> Unit,
+    onConfirm: (color: Int?, width: Int?, opacity: Int?) -> Unit,
     onDismiss: () -> Unit,
+    initialOpacity: Int? = null,
 ) {
     var color by rememberSaveable { mutableStateOf(initialColor?.let { HsvColor.of(it) }) }
     var width by rememberSaveable { mutableStateOf(initialWidth) }
+    var opacity by rememberSaveable { mutableStateOf(initialOpacity) }
     val theme = AppTheme.colors.pageTheme
-    EditorFrame(title, onConfirm = { onConfirm(color?.toArgb(), width) }, onDismiss = onDismiss) {
+    EditorFrame(
+        title = title,
+        onConfirm = { onConfirm(color?.toArgb(), width, opacity) },
+        onDismiss = onDismiss,
+    ) {
         color?.let { real -> RealColorPicker(real, setOf(tool), onChange = { color = it }) }
         width?.let { shown ->
             SizeSlider(
@@ -182,6 +203,10 @@ private fun BrushDialog(
                 val ink = color?.let { Color(theme.shown(tool, it.toArgb())) }
                 WidthMark(tool, shown, ink ?: MaterialTheme.colorScheme.onSurface)
             }
+        }
+        opacity?.let { shown ->
+            OpacitySlider(shown, onChange = { opacity = it })
+            color?.let { OpacityPreview(drawnColor(tool, it.toArgb(), shown, theme)) }
         }
     }
 }
@@ -202,31 +227,22 @@ private fun EraserDialog(
         SizeSlider(R.string.option_eraser_size, size, EraserSettings.SIZES, { size = it }) {
             EraserMark(size, MaterialTheme.colorScheme.primary)
         }
-        OptionRow(
-            label = R.string.option_highlighter_only,
-            modifier =
-                Modifier.toggleable(
-                    value = highlighterOnly,
-                    role = Role.Switch,
-                    onValueChange = { highlighterOnly = it },
-                ),
-        ) {
-            Switch(checked = highlighterOnly, onCheckedChange = null)
-        }
+        SwitchRow(R.string.option_highlighter_only, highlighterOnly) { highlighterOnly = it }
     }
 }
 
 @Composable
 private fun LassoDialog(
     initial: ToolSettings,
-    onConfirm: (LassoMode, Boolean) -> Unit,
+    onConfirm: (LassoMode, scalesWidths: Boolean, selectsImages: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var mode by rememberSaveable { mutableStateOf(initial.lassoMode) }
     var scalesWidths by rememberSaveable { mutableStateOf(initial.lassoScalesWidths) }
+    var selectsImages by rememberSaveable { mutableStateOf(initial.lassoSelectsImages) }
     EditorFrame(
         title = Tool.LASSO.label,
-        onConfirm = { onConfirm(mode, scalesWidths) },
+        onConfirm = { onConfirm(mode, scalesWidths, selectsImages) },
         onDismiss = onDismiss,
     ) {
         Column(Modifier.selectableGroup()) {
@@ -244,17 +260,18 @@ private fun LassoDialog(
                 }
             }
         }
-        OptionRow(
-            label = R.string.option_scale_widths,
-            modifier =
-                Modifier.toggleable(
-                    value = scalesWidths,
-                    role = Role.Switch,
-                    onValueChange = { scalesWidths = it },
-                ),
-        ) {
-            Switch(checked = scalesWidths, onCheckedChange = null)
-        }
+        SwitchRow(R.string.option_scale_widths, scalesWidths) { scalesWidths = it }
+        SwitchRow(R.string.option_select_images, selectsImages) { selectsImages = it }
+    }
+}
+
+@Composable
+private fun SwitchRow(@StringRes label: Int, isOn: Boolean, onChange: (Boolean) -> Unit) {
+    OptionRow(
+        label = label,
+        modifier = Modifier.toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
+    ) {
+        Switch(checked = isOn, onCheckedChange = null)
     }
 }
 
@@ -344,18 +361,57 @@ private fun SizeSlider(
     onChange: (Int) -> Unit,
     mark: @Composable () -> Unit,
 ) {
+    ValueSlider(
+        label = label,
+        text = stringResource(R.string.option_millimeters, size.toMm()),
+        value = size.toFloat(),
+        range = range.first.toFloat()..range.last.toFloat(),
+        onChange = { onChange((it / WIDTH_STEP).roundToInt() * WIDTH_STEP) },
+        mark = mark,
+    )
+}
+
+/** How strong the highlighter is: from 0 to 255, chosen in whole percents. */
+@Composable
+private fun OpacitySlider(opacity: Int, onChange: (Int) -> Unit) {
+    val percent = BrushSettings.percentOf(opacity)
+    val range = BrushSettings.OPACITY_PERCENTS
+    ValueSlider(
+        label = R.string.option_opacity,
+        text = stringResource(R.string.option_percent, percent),
+        value = percent.toFloat(),
+        range = range.first.toFloat()..range.last.toFloat(),
+        onChange = { onChange(BrushSettings.opacityOf(it.roundToInt())) },
+    )
+}
+
+/** The name of a value, the value as [text], a slider and maybe its [mark]. */
+@Composable
+private fun ValueSlider(
+    @StringRes label: Int,
+    text: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+    mark: @Composable () -> Unit = {},
+) {
     val name = stringResource(label)
     Column {
-        OptionRow(label) { Text(stringResource(R.string.option_millimeters, size.toMm())) }
+        OptionRow(label) { Text(text) }
         Row(
             horizontalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Slider(
-                value = size.toFloat(),
-                onValueChange = { onChange((it / WIDTH_STEP).roundToInt() * WIDTH_STEP) },
-                modifier = Modifier.weight(1f).semantics { contentDescription = name },
-                valueRange = range.first.toFloat()..range.last.toFloat(),
+                value = value,
+                onValueChange = onChange,
+                modifier =
+                    Modifier.weight(1f).semantics {
+                        contentDescription = name
+                        // Otherwise the place in the range is read, not the value.
+                        stateDescription = text
+                    },
+                valueRange = range,
             )
             mark()
         }
@@ -395,6 +451,12 @@ private val LassoMode.label: Int
 @Composable
 private fun PenOptionsPreview() {
     AppTheme { ToolEditorDialog(ToolEditor.Options(Tool.PEN), ToolSettings(), {}, {}) }
+}
+
+@PreviewLightDark
+@Composable
+private fun HighlighterOptionsPreview() {
+    AppTheme { ToolEditorDialog(ToolEditor.Options(Tool.HIGHLIGHTER), ToolSettings(), {}, {}) }
 }
 
 @PreviewLightDark

@@ -2,11 +2,15 @@ package com.anvret.androidnotes.ui.notebook
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.anvret.androidnotes.data.AssetRepository
 import com.anvret.androidnotes.data.Edit
+import com.anvret.androidnotes.data.ImageImporter
+import com.anvret.androidnotes.data.ImportedImage
 import com.anvret.androidnotes.data.InkEdit
 import com.anvret.androidnotes.data.InkEdits
 import com.anvret.androidnotes.data.NotebookRepository
 import com.anvret.androidnotes.data.OpenNotebooks
+import com.anvret.androidnotes.data.PageActionException
 import com.anvret.androidnotes.data.PageEdit
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.SettingsRepository
@@ -19,10 +23,18 @@ import com.anvret.androidnotes.ink.EditHistory
 import com.anvret.androidnotes.ink.EditorSession
 import com.anvret.androidnotes.ink.NotebookInk
 import com.anvret.androidnotes.ink.Tool
+import com.anvret.androidnotes.ink.broughtForward
+import com.anvret.androidnotes.ink.lockedImages
+import com.anvret.androidnotes.ink.newImagePlace
+import com.anvret.androidnotes.ink.sentBackward
+import com.anvret.androidnotes.ink.unlockImage
 import com.anvret.androidnotes.model.AppSettings
+import com.anvret.androidnotes.model.AssetHash
+import com.anvret.androidnotes.model.ImageCrop
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.PageBackground
 import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageOrientation
 import com.anvret.androidnotes.model.PageTheme
 import com.anvret.androidnotes.model.StrokeTool
@@ -30,20 +42,26 @@ import com.anvret.androidnotes.model.ToolSettings
 import com.anvret.androidnotes.model.ToolbarPosition
 import com.anvret.androidnotes.ui.export.PdfExport
 import com.anvret.androidnotes.ui.export.PdfExportUiState
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class NotebookUiState(
     /** 0 until the pages are loaded. */
@@ -59,12 +77,20 @@ data class NotebookUiState(
     val toolbar: ToolbarUiState = ToolbarUiState(),
     /** Null when it is closed. */
     val pageMenu: PageMenuUiState? = null,
+    /** Null when it is closed. */
+    val imageMenu: ImageMenuUiState? = null,
+    /** An image is being imported. The notebook can be used meanwhile. */
+    val isImportingImage: Boolean = false,
     /** Why the page being read cannot be written on, or null if it can. */
     val readOnly: ReadOnlyReason? = null,
     /** Some ink could not be written: it is only in memory for now, and is tried again. */
     val hasUnsavedInk: Boolean = false,
-    /** Strokes are selected with the lasso. */
+    /** Strokes or images are selected with the lasso. */
     val hasSelection: Boolean = false,
+    /** There are strokes among them. */
+    val canRecolorSelection: Boolean = false,
+    /** What the fingers do to the images instead of the usual, or null. */
+    val imageMode: ImageMode? = null,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
     val pageError: PageError? = null,
     /** The PDF export of a page, or null if there is none. */
@@ -94,6 +120,8 @@ class NotebookViewModel(
     private val toolbarRepository: ToolbarRepository,
     private val toolSettingsRepository: ToolSettingsRepository,
     private val strokeRepository: StrokeRepository,
+    private val assetRepository: AssetRepository,
+    private val imageImporter: ImageImporter,
     private val openNotebooks: OpenNotebooks,
     private val exporter: NotebookExporter,
     deviceId: suspend () -> UUID,
@@ -123,11 +151,22 @@ class NotebookViewModel(
         PdfExport(viewModelScope) { state -> _uiState.update { it.copy(export = state) } }
 
     private var loading: Job? = null
+    private var settingsFollowing: Job? = null
     private var inkCheck: Job? = null
     private var pageCreation: Job? = null
+    private var imageImport: Job? = null
+
+    /** The images of the page of the open image menu, as they were when it opened. */
+    private var menuImages: List<PageImage>? = null
+
+    /** Changes at each import and each cancel: an old import that ends late says nothing. */
+    private var imageImportNumber = 0
+
+    /** Held while an imported image is put on its page: leaving the notebook waits for it. */
+    private val imagePlacement = Mutex()
 
     init {
-        openNotebooks.open(notebookId)
+        openNotebooks.open(notebookId, session.ink)
         viewModelScope.launch {
             session.currentPage.collect { index ->
                 _uiState.update { it.copy(currentPage = index + 1) }
@@ -135,6 +174,8 @@ class NotebookViewModel(
                 refreshReadOnly()
             }
         }
+        session.onPagesUpdated = ::onPagesUpdated
+        session.onInkFollowed = ::followImageMenu
         session.ink.onStrokeRefused = ::onReadOnlyPageTouched
         viewModelScope.launch { session.ink.readOnlyPages.collect { refreshReadOnly() } }
         viewModelScope.launch {
@@ -153,9 +194,25 @@ class NotebookViewModel(
             }
         }
         viewModelScope.launch {
+            session.selection.hasStrokes.collect { hasStrokes ->
+                _uiState.update { it.copy(canRecolorSelection = hasStrokes) }
+            }
+        }
+        viewModelScope.launch {
+            combine(session.images.isCropping, session.unlocking.isActive) { isCropping, isUnlocking
+                    ->
+                    when {
+                        isCropping -> ImageMode.CROP
+                        isUnlocking -> ImageMode.UNLOCK
+                        else -> null
+                    }
+                }
+                .collect { mode -> _uiState.update { it.copy(imageMode = mode) } }
+        }
+        viewModelScope.launch {
             session.tools.tool.collect { tool -> updateToolbar { it.copy(tool = tool) } }
         }
-        viewModelScope.launch { followSettings() }
+        followSettings()
         viewModelScope.launch { loadToolbar() }
         load()
     }
@@ -167,18 +224,20 @@ class NotebookViewModel(
         loading = viewModelScope.launch {
             openNotebooks.awaitCleanup(notebookId)
             try {
-                repository.pages(notebookId).collect { pages ->
-                    session.setPages(pages)
-                    _uiState.update {
-                        it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
-                    }
-                    refreshPageOverview()
-                    refreshReadOnly()
-                }
+                repository.pages(notebookId).collect { session.updatePages(it) }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true, pageOverview = null) }
             }
         }
+    }
+
+    private fun onPagesUpdated() {
+        val pages = session.pages
+        _uiState.update {
+            it.copy(pageCount = pages.size, pageMenu = it.pageMenu?.follow(pages))
+        }
+        refreshPageOverview()
+        refreshReadOnly()
     }
 
     private fun refreshReadOnly() {
@@ -190,8 +249,19 @@ class NotebookViewModel(
     /** The stylus landed on a read-only page, which may not be the one being read. */
     fun onReadOnlyPageTouched() = _uiState.update { it.copy(pageError = PageError.NOT_WRITABLE) }
 
-    /** The app is not on screen any more. */
+    /**
+     * The notebook is on screen, maybe again after the settings. If they could not be read, they
+     * are now.
+     */
+    fun onStart() {
+        if (settingsFollowing?.isActive != true) followSettings()
+    }
+
+    /** The notebook is not on screen any more: the app is in the background, or another screen. */
     fun onStop() = session.ink.compact()
+
+    /** To call before another screen opens: the stylus may still be writing. */
+    fun onLeaving() = session.finishGestures()
 
     // Thumbnail view of the pages
 
@@ -242,7 +312,7 @@ class NotebookViewModel(
         session.tool = tool
     }
 
-    // Strokes selected with the lasso. Nothing happens if there are none any more.
+    // Strokes and images selected with the lasso. Nothing happens if there are none any more.
 
     /** The color of the selected strokes, to start from when choosing another one. */
     val selectionColor: Int?
@@ -260,22 +330,31 @@ class NotebookViewModel(
 
     /**
      * Pastes what was copied where the page menu was opened, and selects it: the lasso is then the
-     * tool, to move it.
+     * tool, to move it. All of it is pasted, or nothing.
      */
     fun paste() {
         val menu = _uiState.value.pageMenu ?: return
         closePageMenu()
         val pageId = menu.page.id
         val place = session.pointOnPage(pageId, menu.xPx, menu.yPx) ?: return
+        // Another copy can be made while the assets are registered.
+        val copied = session.selection.copied
         viewModelScope.launch {
             session.ink.awaitLoaded(pageId)
             if (session.ink.pageInk(pageId)?.readOnly != null) {
                 onReadOnlyPageTouched()
                 return@launch
             }
+            try {
+                for (hash in copied?.assets.orEmpty()) assetRepository.addToPage(pageId, hash)
+            } catch (e: IOException) {
+                // A page that has only the rows of some assets is not changed.
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+                return@launch
+            }
             // First, because another tool drops the selection.
             selectTool(Tool.LASSO)
-            session.selection.paste(menu.page, place.x, place.y)
+            session.selection.paste(menu.page, place.x, place.y, copied)
         }
     }
 
@@ -318,7 +397,11 @@ class NotebookViewModel(
         it.copy(toolbar = transform(it.toolbar))
     }
 
-    private suspend fun followSettings() {
+    private fun followSettings() {
+        settingsFollowing = viewModelScope.launch { applySettings() }
+    }
+
+    private suspend fun applySettings() {
         try {
             settingsRepository.settings.collect { settings ->
                 session.tools.mode = settings.stylusButtonMode
@@ -354,6 +437,185 @@ class NotebookViewModel(
         updateToolbar { it.copy(position = position) }
     }
 
+    // Images
+
+    /** The file of an image, or null if it is missing. */
+    suspend fun findAsset(hash: AssetHash): File? = assetRepository.find(hash)
+
+    /** The page that gets the image the user is about to choose, or null if it cannot be. */
+    fun pageForImage(): UUID? {
+        if (imageImport?.isActive == true) return null
+        val pageId = session.pages.getOrNull(session.currentPage.value)?.id
+        if (session.ink.readOnlyPages.value[pageId] == null) return pageId
+        onReadOnlyPageTouched()
+        return null
+    }
+
+    fun onImagePickerMissing() = _uiState.update {
+        it.copy(pageError = PageError.NO_IMAGE_PICKER)
+    }
+
+    /**
+     * Adds the image at [uri] in the middle of a page, over the others, and selects it, unless
+     * another one is being cropped or unlocked. Does nothing while another one is being imported.
+     *
+     * Android can close this screen while the picker is over it. That removes the page if it was an
+     * empty last one: the image then goes on a new page at the end.
+     */
+    fun importImage(uri: String, pageId: UUID) {
+        if (imageImport?.isActive == true) return
+        val number = ++imageImportNumber
+        _uiState.update { it.copy(isImportingImage = true) }
+        imageImport = viewModelScope.launch {
+            try {
+                val target = pageId.takeIf { hasPage(it) }
+                imageImporter.import(uri) { image ->
+                    // Once started, it goes to its end, even if the notebook is left.
+                    withContext(Dispatchers.Main.immediate) {
+                        withContext(NonCancellable) {
+                            imagePlacement.withLock { placeImage(image, target) }
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                if (number == imageImportNumber) {
+                    _uiState.update { it.copy(pageError = e.toImageError()) }
+                }
+            } finally {
+                if (number == imageImportNumber) {
+                    _uiState.update { it.copy(isImportingImage = false) }
+                }
+            }
+        }
+    }
+
+    private suspend fun hasPage(pageId: UUID): Boolean {
+        openNotebooks.awaitCleanup(notebookId)
+        return repository.pages(notebookId).first().any { it.id == pageId }
+    }
+
+    /** On a new page at the end if [target] is null. */
+    private suspend fun placeImage(image: ImportedImage, target: UUID?) {
+        val pageId = target ?: newPageForImage()
+        val page =
+            repository.pages(notebookId).first().find { it.id == pageId }
+                ?: throw PageActionException(PageActionException.Reason.PAGE_MISSING)
+        session.onAssetStored?.invoke()
+        assetRepository.addToPage(pageId, image.hash)
+        val place = newImagePlace(page.size, image.widthPx, image.heightPx)
+        val added = session.ink.addImage(page, image.hash, place)
+        if (added == null) {
+            onReadOnlyPageTouched()
+            return
+        }
+        // The crop, or the unlocking, that the user started meanwhile goes on.
+        if (session.isEditingImages) return
+        session.revealPage(pageId)
+        session.images.select(page, added.id)
+    }
+
+    private suspend fun newPageForImage(): UUID {
+        val edit = session.history.perform { repository.appendPage(notebookId) }
+        return checkNotNull(edit).pageId
+    }
+
+    /** Another one can start at once, even if this one takes a while to stop. */
+    fun cancelImageImport() {
+        imageImport?.cancel()
+        imageImport = null
+        imageImportNumber++
+        _uiState.update { it.copy(isImportingImage = false) }
+    }
+
+    /** Opens the menu of [image], pressed at this place of the canvas, and selects it. */
+    fun openImageMenu(page: Page, image: PageImage, xPx: Float, yPx: Float) {
+        val images = session.ink.pageInk(page.id)?.images ?: return
+        session.images.select(page, image.id)
+        val menu =
+            ImageMenuUiState(
+                pageId = page.id,
+                imageId = image.id,
+                xPx = xPx,
+                yPx = yPx,
+                canBringForward = images.broughtForward(image) != null,
+                canSendBackward = images.sentBackward(image) != null,
+            )
+        menuImages = images
+        _uiState.update { it.copy(imageMenu = menu) }
+    }
+
+    fun closeImageMenu() {
+        menuImages = null
+        _uiState.update { it.copy(imageMenu = null) }
+    }
+
+    /** What the menu says may not be true any more once an image of its page changed (a merge). */
+    private fun followImageMenu() {
+        val menu = _uiState.value.imageMenu ?: return
+        if (session.ink.pageInk(menu.pageId)?.images != menuImages) closeImageMenu()
+    }
+
+    fun bringImageForward() = changeMenuImage { images, image -> images.broughtForward(image) }
+
+    fun sendImageBackward() = changeMenuImage { images, image -> images.sentBackward(image) }
+
+    /** Shows the whole image, with handles around the part to keep. */
+    fun cropImage() {
+        val menu = _uiState.value.imageMenu ?: return
+        closeImageMenu()
+        // Something else may have dropped it since.
+        if (session.images.selected?.image?.id != menu.imageId) {
+            val page = session.pages.find { it.id == menu.pageId } ?: return
+            session.images.select(page, menu.imageId)
+        }
+        if (session.images.selected?.image?.id == menu.imageId) session.images.startCrop()
+    }
+
+    /** Still to confirm. The handles alone could not get there: they stay on screen. */
+    fun cropToWholeImage() = session.images.previewCrop(ImageCrop.WHOLE)
+
+    fun confirmImageCrop() = session.images.finishCrop()
+
+    /** Leaves the [ImageMode]. A crop that is not confirmed is given up. */
+    fun closeImageMode() {
+        session.images.cancelCrop()
+        session.unlocking.stop()
+    }
+
+    /** The image then ignores the fingers, until [unlockImages]. */
+    fun lockImage() = changeMenuImage { _, image -> image.copy(isLocked = true) }
+
+    /**
+     * Unlocks the locked image of the page of the open menu, and selects it to show which one it
+     * is. If there are several, shows them: a tap unlocks one.
+     */
+    fun unlockImages() {
+        val page = (_uiState.value.pageMenu ?: return).page
+        closePageMenu()
+        val image = session.ink.lockedImages(page.id).singleOrNull()
+        if (image == null) {
+            session.unlocking.start(page)
+        } else if (session.ink.unlockImage(page.id, image) != null) {
+            session.images.select(page, image.id)
+        }
+    }
+
+    fun deleteImage() {
+        val menu = _uiState.value.imageMenu ?: return
+        closeImageMenu()
+        val image = session.ink.pageInk(menu.pageId)?.images?.find { it.id == menu.imageId }
+        if (image != null) session.ink.deleteImage(menu.pageId, image)
+    }
+
+    /** Changes the image of the open menu as it is now. Nothing if it is gone meanwhile. */
+    private fun changeMenuImage(change: (List<PageImage>, PageImage) -> PageImage?) {
+        val menu = _uiState.value.imageMenu ?: return
+        closeImageMenu()
+        val images = session.ink.pageInk(menu.pageId)?.images ?: return
+        val image = images.find { it.id == menu.imageId } ?: return
+        change(images, image)?.let { session.ink.changeImage(menu.pageId, it) }
+    }
+
     // Page menu
 
     /** Opens the menu of [page], pressed at this place of the canvas. */
@@ -367,6 +629,7 @@ class NotebookViewModel(
                 yPx = yPx,
                 canDelete = pages.size > 1,
                 canPaste = session.selection.hasCopy,
+                hasLockedImages = session.ink.lockedImages(page.id).isNotEmpty(),
             )
         _uiState.update { it.copy(pageMenu = menu) }
         inkCheck?.cancel()
@@ -379,6 +642,10 @@ class NotebookViewModel(
                     false
                 }
             _uiState.update { it.copy(pageMenu = it.pageMenu?.copy(canChangeFormat = isEmpty)) }
+            // Its images were not known yet if the page was still being read.
+            session.ink.awaitLoaded(page.id)
+            val hasLocked = session.ink.lockedImages(page.id).isNotEmpty()
+            _uiState.update { it.copy(pageMenu = it.pageMenu?.copy(hasLockedImages = hasLocked)) }
         }
     }
 
@@ -457,6 +724,7 @@ class NotebookViewModel(
     private fun changeHistory(change: suspend EditHistory.() -> Unit) {
         // What it shows may not be true any more.
         closePageMenu()
+        closeImageMenu()
         viewModelScope.launch {
             try {
                 session.history.change()
@@ -504,6 +772,10 @@ class NotebookViewModel(
      */
     override fun onCleared() {
         session.ink.close()
-        openNotebooks.close(notebookId, session.ink::saveLastDrafts)
+        openNotebooks.close(notebookId, session.ink) {
+            // An image that is still being read is given up, not one that has its row.
+            imagePlacement.withLock {}
+            session.ink.saveLastDrafts()
+        }
     }
 }

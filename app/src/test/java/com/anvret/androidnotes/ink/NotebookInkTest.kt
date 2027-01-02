@@ -6,6 +6,8 @@ import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.image
+import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.Page
 import com.anvret.androidnotes.model.Stroke
 import com.anvret.androidnotes.model.StrokePoints
@@ -217,7 +219,7 @@ class NotebookInkTest {
         val target = checkNotNull(ink.target(pages[3]))
         val drafts =
             List(3) {
-                val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)
+                val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS)
                 // All but the last one are undone.
                 if (it < 2) {
                     scope.launch {
@@ -246,7 +248,7 @@ class NotebookInkTest {
         val gate = holdLoads()
         ink.keepLoaded(pages.drop(3))
         val target = checkNotNull(ink.target(pages[3]))
-        val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)
+        val draft = ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS)
         gate.complete(Unit)
         assertSame(draft?.shape, ink.pageInk(pages[3].id)?.strokes?.single()?.shape)
     }
@@ -258,7 +260,8 @@ class NotebookInkTest {
         holdLoads()
         ink.keepLoaded(listOf(page))
         val target = checkNotNull(ink.target(page))
-        val stroke = checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS))
+        val stroke =
+            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS))
         ink.close()
         storage.loadGate = null
         failing.mustFail = true
@@ -282,7 +285,7 @@ class NotebookInkTest {
         assertEquals(1, refused)
         assertFalse(history.state.value.canUndo)
         // The page is known to be read-only when this pen is lifted.
-        assertNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS))
+        assertNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS))
         assertTrue(saved(pages[3]).isEmpty())
     }
 
@@ -412,7 +415,8 @@ class NotebookInkTest {
 
         val target = checkNotNull(ink.target(page))
         val stroke =
-            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)).stroke
+            checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS))
+                .stroke
         scope.cancel()
         ink.close()
 
@@ -423,6 +427,198 @@ class NotebookInkTest {
         assertEquals(POINTS, reopened.points)
         assertEquals(stroke, reopened)
     }
+
+    // Merge of another copy.
+
+    @Test
+    fun `a merge shows on an open page, apart from the undo history`() = runBlocking {
+        val mine = write()
+        waiting.add(1, mine.id)
+        waiting.handOver(setOf(1))
+        val before = checkNotNull(ink.pageInk(page.id))
+        var changes = 0
+        ink.onInkChanged = { changes++ }
+        val other = elsewhere(UUID(0, 1))
+
+        ink.showMerged(page.id, PageStrokes(listOf(other, mine)))
+
+        val after = checkNotNull(ink.pageInk(page.id))
+        assertEquals(setOf(mine.id, other.id), shown().toSet())
+        assertEquals(1, changes)
+        assertSame("its pictures are completed, not drawn again", before.origin, after.origin)
+        assertEquals(
+            listOf(other.id),
+            after.changesSince(before.version, MmBox(-1e6f, -1e6f, 1e6f, 1e6f))?.added?.map {
+                it.stroke.id
+            },
+        )
+        // The only edit to undo is the one of the user.
+        storage.strokes[page.id] = listOf(other, mine)
+        undo()
+        assertEquals(listOf(other.id), shown())
+        assertFalse(history.state.value.canUndo)
+
+        ink.showMerged(page.id, PageStrokes(listOf(other)))
+        assertEquals("nothing new", 2, changes)
+    }
+
+    @Test
+    fun `undo and redo still work on a stroke that a merge erased`() = runBlocking {
+        val stroke = write()
+        waiting.add(1, stroke.id)
+        waiting.handOver(setOf(1))
+        // Erased elsewhere, by a clock that is ahead.
+        val erased = stroke.withDeletedAt(9_000, now = 9_000)
+        storage.strokes[page.id] = listOf(erased)
+        ink.showMerged(page.id, PageStrokes(listOf(erased)))
+        assertEquals(emptyList<UUID>(), shown())
+
+        undo()
+        assertEquals(emptyList<UUID>(), shown())
+        history.redo { ink.apply(it as InkEdit) }
+
+        assertEquals(listOf(stroke.id), shown())
+        assertEquals(listOf(null), saved().map { it.deletedAt })
+        assertTrue(saved().single().updatedAt > erased.updatedAt)
+    }
+
+    @Test
+    fun `a merge waits for the end of the touch, and keeps the stroke then written`() {
+        val other = elsewhere(UUID(0, 1))
+        ink.touches.start()
+        val settled = scope.launch { ink.awaitSettled(page.id) }
+        val showing = scope.launch { ink.showMerged(page.id, PageStrokes(listOf(other))) }
+        assertFalse(settled.isCompleted)
+        assertEquals(emptyList<UUID>(), shown())
+
+        val mine = write()
+        waiting.add(1, mine.id)
+        assertFalse(showing.isCompleted)
+        ink.touches.end()
+
+        assertTrue(settled.isCompleted)
+        assertTrue(showing.isCompleted)
+        assertEquals(listOf(other.id), shown())
+        assertTrue("still wet", ink.pageInk(page.id)!!.strokes.single { it.isWet }.stroke == mine)
+        waiting.handOver(setOf(1))
+        assertEquals(setOf(other.id, mine.id), shown().toSet())
+    }
+
+    @Test
+    fun `a merge during the read of a page waits for its drafts, and is not lost`() {
+        ink.keepLoaded(emptyList())
+        val gate = holdLoads()
+        ink.keepLoaded(pages.take(1))
+        val draft = write()
+        waiting.add(1, draft.id)
+        val settled = scope.launch { ink.awaitSettled(page.id) }
+        val other = elsewhere(UUID(0, 1))
+        // The merge of an earlier attempt: what is being read does not have it.
+        scope.launch { ink.showMerged(page.id, PageStrokes(listOf(other))) }
+        assertFalse(settled.isCompleted)
+
+        gate.complete(Unit)
+
+        assertTrue(settled.isCompleted)
+        assertEquals(listOf(draft.id), saved().map { it.id })
+        waiting.handOver(setOf(1))
+        assertEquals(setOf(other.id, draft.id), shown().toSet())
+    }
+
+    @Test
+    fun `what merges gave during a read is computed off the main thread, without losing any`() {
+        val worker = MainLikeDispatcher()
+        val gate = holdLoads()
+        val ink = inkOn(storage, computing = worker).apply { keepLoaded(pages.take(1)) }
+        val others = (1L..2L).map { elsewhere(UUID(0, it)) }
+        scope.launch { ink.showMerged(page.id, PageStrokes(others.take(1))) }
+        gate.complete(Unit)
+        worker.runNext()
+        assertNull("the first merge is still to compute", ink.pageInk(page.id))
+        scope.launch { ink.showMerged(page.id, PageStrokes(others.drop(1))) }
+
+        worker.runNext()
+        assertNull("the second one too", ink.pageInk(page.id))
+        worker.runNext()
+
+        assertEquals(others, ink.pageInk(page.id)?.strokes?.map { it.stroke })
+    }
+
+    @Test
+    fun `nobody waits for a touch once the notebook is closed`() {
+        ink.touches.start()
+        val showing = scope.launch {
+            ink.showMerged(page.id, PageStrokes(listOf(elsewhere(UUID(0, 1)))))
+        }
+        ink.close()
+        assertTrue(showing.isCompleted)
+    }
+
+    @Test
+    fun `other ink with the same ID replaces the pictures of the page`() = runBlocking {
+        val stroke = write()
+        waiting.add(1, stroke.id)
+        waiting.handOver(setOf(1))
+        val before = checkNotNull(ink.pageInk(page.id))
+        val longer = StrokePoints(IntArray(9) { it }, IntArray(9), IntArray(9) { it })
+
+        ink.showMerged(page.id, PageStrokes(listOf(stroke.copy(points = longer))))
+
+        val after = checkNotNull(ink.pageInk(page.id))
+        assertEquals(longer, after.strokes.single().shape.stroke.points)
+        assertFalse(before.origin === after.origin)
+    }
+
+    @Test
+    fun `a merge shows the images of the other copy on an open page`() = runBlocking {
+        val mine = image(0)
+        storage.images[page.id] = listOf(mine)
+        ink.keepLoaded(emptyList())
+        ink.keepLoaded(pages.take(1))
+        var changes = 0
+        ink.onInkChanged = { changes++ }
+        val moved = mine.copy(updatedAt = 9_000, centerX = 1)
+        val added = image(1)
+
+        ink.showMerged(page.id, PageStrokes(emptyList(), images = listOf(moved, added)))
+
+        assertEquals(listOf(moved, added), ink.pageInk(page.id)?.images)
+        assertEquals(1, changes)
+        val deleted = added.copy(updatedAt = 9_500, deletedAt = 9_500)
+        ink.showMerged(page.id, PageStrokes(emptyList(), images = listOf(deleted)))
+        assertEquals(listOf(moved, deleted), ink.pageInk(page.id)?.images)
+        assertEquals(2, changes)
+        assertFalse("not in the history", history.state.value.canUndo)
+    }
+
+    @Test
+    fun `images that merges gave during a read are not lost`() {
+        ink.keepLoaded(emptyList())
+        val gate = holdLoads()
+        ink.keepLoaded(pages.take(1))
+        val theirs = image(1)
+        scope.launch { ink.showMerged(page.id, PageStrokes(emptyList(), images = listOf(theirs))) }
+
+        gate.complete(Unit)
+
+        assertEquals(listOf(theirs), ink.pageInk(page.id)?.images)
+    }
+
+    /** A stroke written on another device. */
+    private fun elsewhere(id: UUID) =
+        Stroke(
+            id = id,
+            deviceId = UUID(0, 7),
+            createdAt = 500,
+            updatedAt = 500,
+            deletedAt = null,
+            orderKey = FractionalIndex("a0"),
+            tool = StrokeTool.PEN,
+            brushVersion = 1,
+            color = INK_COLOR,
+            width = 500,
+            points = POINTS,
+        )
 
     /**
      * Like `Dispatchers.Main.immediate`: what resumes during a task runs at once, inside it. The
@@ -437,6 +633,8 @@ class NotebookInkTest {
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             tasks += block
         }
+
+        fun runNext() = tasks.removeFirst().run()
 
         fun runAll() {
             isRunning = true
@@ -461,6 +659,7 @@ class NotebookInkTest {
         repository: StrokeRepository,
         scope: CoroutineScope = this.scope,
         deviceId: suspend () -> UUID = { TEST_DEVICE_ID },
+        computing: CoroutineDispatcher = Dispatchers.Unconfined,
     ) =
         NotebookInk(
             repository,
@@ -468,14 +667,14 @@ class NotebookInkTest {
             history,
             deviceId,
             now = { 1_000 },
-            computing = Dispatchers.Unconfined,
+            computing = computing,
         )
 
     private fun write(
         page: Page = this.page,
         target: NotebookInk.Target = checkNotNull(ink.target(page)),
     ): Stroke =
-        checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, POINTS)).stroke
+        checkNotNull(ink.addWetStroke(target, StrokeTool.PEN, INK_COLOR, 500, null, POINTS)).stroke
 
     private fun holdLoads() = CompletableDeferred<Unit>().also { storage.loadGate = it }
 

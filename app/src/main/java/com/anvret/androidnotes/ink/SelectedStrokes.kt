@@ -1,5 +1,6 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.PageSize
 import com.anvret.androidnotes.model.Similarity
 import com.anvret.androidnotes.model.StrokeTool
@@ -53,8 +54,8 @@ internal constructor(
     val base: PageInk = ink.filter { it.stroke.id !in ids }
     val strokes: PageInk = ink.filter { it.stroke.id in ids }
 
-    /** Around [strokes]. */
-    val bounds: MmBox = boundsOf(strokes.strokes) { it.bounds }
+    /** Around [strokes]. Touches nothing if there are none. */
+    val bounds: MmBox = around(strokes.strokes.map { it.shape.bounds })
 
     /** From [strokes] to what they are on screen now, in millimeters. */
     fun change(): Similarity {
@@ -63,15 +64,15 @@ internal constructor(
     }
 }
 
-private inline fun boundsOf(strokes: List<PageStroke>, bounds: (StrokeShape) -> MmBox): MmBox {
-    val boxes = strokes.map { bounds(it.shape) }
-    return MmBox(
-        boxes.minOf { it.left },
-        boxes.minOf { it.top },
-        boxes.maxOf { it.right },
-        boxes.maxOf { it.bottom },
-    )
-}
+private fun around(boxes: List<MmBox>): MmBox =
+    boxes.fold(MmBox.EMPTY) { all, box ->
+        MmBox(
+            minOf(all.left, box.left),
+            minOf(all.top, box.top),
+            maxOf(all.right, box.right),
+            maxOf(all.bottom, box.bottom),
+        )
+    }
 
 /**
  * How much a selection was turned since it was made, and around what, in micrometers. So it can
@@ -83,8 +84,8 @@ internal class SelectionTurn(val degrees: Double, val centerX: Double, val cente
 }
 
 /**
- * Selected strokes, all on one page. Only the change in progress (a move, a resize or a rotation)
- * is not fixed: anything else makes another object.
+ * Selected strokes and images, all on one page. There is at least one of either. Only the change in
+ * progress (a move, a resize or a rotation) is not fixed: anything else makes another object.
  */
 class SelectedStrokes
 internal constructor(
@@ -92,8 +93,11 @@ internal constructor(
     internal val pageSize: PageSize,
     /** As they are saved, in drawing order. */
     val strokes: List<PageStroke>,
+    /** As they are saved, in drawing order. None is locked. */
+    val images: List<PageImage>,
     /** The ink of the page they were taken from. */
     val ink: PageInk,
+    /** Of the [strokes] only: nothing is drawn ahead for the images. */
     val lifted: LiftedInk,
     // Their position without the change in progress, in micrometers.
     internal val savedX: Int,
@@ -103,16 +107,18 @@ internal constructor(
     internal val madeFrom: SelectionPosition?,
 ) {
     internal val ids: Set<UUID> = strokes.mapTo(HashSet()) { it.stroke.id }
+    internal val imageIds: Set<UUID> = images.mapTo(HashSet()) { it.id }
 
-    /** Around the ink of the [strokes], without the change in progress. */
-    val bounds: MmBox = boundsOf(strokes) { it.inkBounds }
+    /** Around the ink of the [strokes] and the [images], without the change in progress. */
+    val bounds: MmBox =
+        around(strokes.map { it.shape.inkBounds } + images.map { it.visibleBounds() })
 
     /** The part of [bounds] that is on the page. */
     val visibleBounds: MmBox = bounds.cutAt(pageSize)
-    private val limits = PageLimits(strokes, pageSize, bounds)
+    private val limits = PageLimits(strokes, pageSize, bounds, images)
     private val hasHighlighter = strokes.any { it.stroke.tool == StrokeTool.HIGHLIGHTER }
 
-    internal val maxWidthMm = strokes.maxOf { it.stroke.width } / MICROMETERS_PER_MM
+    internal val maxWidthMm = (strokes.maxOfOrNull { it.stroke.width } ?: 0) / MICROMETERS_PER_MM
 
     internal val turn: SelectionTurn =
         turn
@@ -135,7 +141,7 @@ internal constructor(
 
     /** The place of the ink during a resize that [keepsWidths]. */
     internal val fixedWidths by
-        lazy(LazyThreadSafetyMode.NONE) { FixedWidths(strokes, pageSize, limits) }
+        lazy(LazyThreadSafetyMode.NONE) { FixedWidths(strokes, images, pageSize, limits) }
 
     /** The widths of the strokes do not follow the size. */
     internal var keepsWidths = false
@@ -150,18 +156,31 @@ internal constructor(
      * stay the same, or the tip of the highlighter, which is not round, does not turn with them.
      */
     val looksDifferent: Boolean
-        get() = !change.isMove && (keepsWidths || (hasHighlighter && turnedBy != 0.0))
+        get() =
+            strokes.isNotEmpty() &&
+                !change.isMove &&
+                (keepsWidths || (hasHighlighter && turnedBy != 0.0))
 
     init {
         show()
     }
 
-    /** Other strokes, which look like [lifted] once moved this far. */
-    internal fun with(strokes: List<PageStroke>, ink: PageInk, dx: Int, dy: Int) =
+    /** One of the [images], or its last saved state, as the change in progress shows it. */
+    fun shown(image: PageImage): PageImage = if (isMoving) image.changedBy(change) else image
+
+    /** Other strokes, which look like [lifted] once moved this far, and the images with them. */
+    internal fun with(
+        strokes: List<PageStroke>,
+        images: List<PageImage>,
+        ink: PageInk,
+        dx: Int,
+        dy: Int,
+    ) =
         SelectedStrokes(
             pageId,
             pageSize,
             strokes,
+            images,
             ink,
             lifted,
             savedX + dx,
@@ -171,11 +190,18 @@ internal constructor(
         )
 
     /** The same selection, but [lifted] is not what the page shows any more. */
-    internal fun liftedAgain(strokes: List<PageStroke>, ink: PageInk, dx: Int, dy: Int) =
+    internal fun liftedAgain(
+        strokes: List<PageStroke>,
+        images: List<PageImage>,
+        ink: PageInk,
+        dx: Int,
+        dy: Int,
+    ) =
         selectionOf(
             pageId,
             pageSize,
             strokes,
+            images,
             ink,
             lifted.position,
             savedX + dx,
@@ -272,6 +298,7 @@ internal fun selectionOf(
     pageId: UUID,
     pageSize: PageSize,
     strokes: List<PageStroke>,
+    images: List<PageImage>,
     ink: PageInk,
     position: SelectionPosition = SelectionPosition(),
     savedX: Int = 0,
@@ -281,5 +308,16 @@ internal fun selectionOf(
 ): SelectedStrokes {
     val ids = strokes.mapTo(HashSet()) { it.stroke.id }
     val lifted = LiftedInk(ink, ids, position, savedX, savedY)
-    return SelectedStrokes(pageId, pageSize, strokes, ink, lifted, savedX, savedY, turn, madeFrom)
+    return SelectedStrokes(
+        pageId,
+        pageSize,
+        strokes,
+        images,
+        ink,
+        lifted,
+        savedX,
+        savedY,
+        turn,
+        madeFrom,
+    )
 }

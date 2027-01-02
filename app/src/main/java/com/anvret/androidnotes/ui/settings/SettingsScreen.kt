@@ -46,9 +46,16 @@ import com.anvret.androidnotes.ui.ChoiceMenu
 import com.anvret.androidnotes.ui.label
 import com.anvret.androidnotes.ui.theme.AppTheme
 
-/** Every setting of the app. Each change is saved at once. */
+/**
+ * Every setting of the app. Each change is saved at once. [onBack] goes to the screen it was opened
+ * from.
+ */
 @Composable
-fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    viewModel: SettingsViewModel,
+    backupViewModel: BackupViewModel,
+    onBack: () -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val saveError = stringResource(R.string.settings_save_error)
@@ -86,6 +93,8 @@ fun SettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
                 ExportSettings(settings, viewModel::setPdfStrokeStyle)
             }
         }
+        // Even if the settings cannot be read: that may be when it is needed.
+        BackupSettings(backupViewModel, snackbar)
     }
 }
 
@@ -117,8 +126,8 @@ private fun SettingsFrame(
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            painterResource(R.drawable.ic_home),
-                            contentDescription = stringResource(R.string.notebook_back),
+                            painterResource(R.drawable.ic_chevron_left),
+                            contentDescription = stringResource(R.string.settings_back),
                         )
                     }
                     Text(
@@ -189,7 +198,7 @@ private fun NewNotebookSettings(
     Section(R.string.settings_new_notebooks) {
         SettingRow(R.string.settings_default_format) {
             ChoiceMenu(
-                options = PageFormat.entries,
+                options = PageFormat.PRESETS,
                 selected = settings.defaultFormat,
                 label = { stringResource(it.label) },
                 onSelect = onFormat,
@@ -227,7 +236,7 @@ private fun ExportSettings(settings: AppSettings, onStrokeStyle: (PdfStrokeStyle
 }
 
 @Composable
-private fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
+internal fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
     Text(
         text = stringResource(title),
         modifier =
@@ -243,7 +252,7 @@ private fun Section(@StringRes title: Int, content: @Composable () -> Unit) {
 
 /** A setting: its name, then its [control] at the end of the row. */
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     @StringRes label: Int,
     modifier: Modifier = Modifier,
     control: @Composable () -> Unit,
@@ -265,7 +274,7 @@ private fun SettingRow(
 
 /** A setting that is on or off. The whole row can be touched. */
 @Composable
-private fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingRow(
         label = label,
         modifier =
@@ -276,7 +285,7 @@ private fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolea
 }
 
 @Composable
-private fun LoadError(onRetry: () -> Unit) {
+internal fun LoadError(onRetry: () -> Unit) {
     Column(
         modifier = Modifier.padding(top = dimensionResource(R.dimen.spacing_32)),
         verticalArrangement = Arrangement.spacedBy(dimensionResource(R.dimen.spacing_12)),
@@ -325,6 +334,7 @@ private fun SettingsPreview() {
             StylusSettings(settings, onButtonMode = {}, onScribbleToErase = {})
             NewNotebookSettings(settings, onFormat = {}, onOrientation = {}, onBackground = {})
             ExportSettings(settings, onStrokeStyle = {})
+            BackupSettingsSample()
         }
     }
 }

@@ -1,7 +1,9 @@
 package com.anvret.androidnotes.data
 
+import com.anvret.androidnotes.data.assets.FileAssetRepository
 import com.anvret.androidnotes.data.strokes.FailingFileLayer
 import com.anvret.androidnotes.data.strokes.JournalStrokeRepository
+import com.anvret.androidnotes.data.strokes.assetHash
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -29,6 +31,10 @@ class RoomTrashPurgeTest {
     private val files = FailingFileLayer()
     private val notebooks by lazy { File(folder.root, "notebooks") }
     private val thumbnails by lazy { File(folder.root, "thumbnails") }
+    private val assets by lazy { File(folder.root, "assets") }
+
+    /** Used by a page of every notebook, except [kept]. */
+    private val sharedAsset = assetHash(50).value
 
     private val kept = UUID(0, 1)
     private val recent = UUID(0, 2)
@@ -55,6 +61,15 @@ class RoomTrashPurgeTest {
         purge().emptyTrash()
 
         assertOnlyLeft(kept)
+    }
+
+    @Test
+    fun `a notebook purged elsewhere goes, in the trash or not, and nothing else`() = runTest {
+        purge().purgeNotebook(kept)
+        purge().purgeNotebook(recent)
+        purge().purgeNotebook(UUID(0, 99))
+
+        assertOnlyLeft(expired, otherExpired)
     }
 
     @Test
@@ -113,10 +128,31 @@ class RoomTrashPurgeTest {
     private fun TestScope.purge(): RoomTrashPurge {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val strokes = JournalStrokeRepository(notebooks, dispatcher, files, backgroundScope)
-        return RoomTrashPurge(dao, strokes, thumbnails, dispatcher, now = { now })
+        val assets = FileAssetRepository(assets, notebooks, PurgeAssetDao(), dispatcher, files)
+        return RoomTrashPurge(dao, strokes, thumbnails, assets, dispatcher, now = { now })
     }
 
-    /** Adds a notebook with one page, its two files and its thumbnail in both themes. */
+    @Test
+    fun `an asset goes with the last notebook that uses it, even after a failure`() = runTest {
+        // Three notebooks of two files and a folder, then their assets.
+        files.failure = { if (it >= 9) 0.0 else null }
+
+        val result = runCatching { purge().emptyTrash() }
+
+        assertTrue(result.exceptionOrNull() is IOException)
+        assertEquals(setOf(kept), dao.deletedAt.keys)
+        assertTrue(File(assets, sharedAsset).exists())
+        files.failure = { null }
+
+        purge().purgeExpired()
+
+        assertOnlyLeft(kept)
+    }
+
+    /**
+     * Adds a notebook with one page, its two files, its thumbnail in both themes, its asset and the
+     * shared one.
+     */
     private fun add(id: UUID, deletedAt: Long?) {
         dao.deletedAt[id] = deletedAt
         val pageId = pageOf(id)
@@ -125,6 +161,8 @@ class RoomTrashPurgeTest {
         File(directory, "$pageId.journal").writeBytes(byteArrayOf(2))
         thumbnails.mkdirs()
         for (name in thumbnailsOf(id)) File(thumbnails, name).writeBytes(byteArrayOf(3))
+        assets.mkdirs()
+        for (name in assetsOf(id)) File(assets, name).writeBytes(byteArrayOf(4))
     }
 
     private fun assertOnlyLeft(vararg ids: UUID) {
@@ -132,12 +170,28 @@ class RoomTrashPurgeTest {
         assertEquals(ids.map { "$it" }.toSet(), notebooks.list()?.toSet())
         assertEquals(ids.flatMap { thumbnailsOf(it) }.toSet(), thumbnails.list()?.toSet())
         for (id in ids) assertEquals(2, File(notebooks, "$id").list()?.size)
+        assertEquals(ids.flatMap { assetsOf(it) }.toSet(), assets.list()?.toSet())
     }
 
     private fun thumbnailsOf(notebookId: UUID) =
         listOf("${pageOf(notebookId)}.webp", "${pageOf(notebookId)}-dark.webp")
 
+    private fun assetsOf(notebookId: UUID) =
+        listOfNotNull(
+            assetHash(notebookId.leastSignificantBits.toInt()).value,
+            sharedAsset.takeIf { notebookId != kept },
+        )
+
     private fun pageOf(notebookId: UUID) = UUID(1, notebookId.leastSignificantBits)
+
+    /** The rows follow those of the notebooks. */
+    private inner class PurgeAssetDao : AssetDao {
+        override suspend fun insert(pageAsset: PageAssetEntity) = error("Not used by the purge")
+
+        override suspend fun isUsed(hash: String) = dao.deletedAt.keys.any { hash in assetsOf(it) }
+
+        override suspend fun notebookIds() = dao.deletedAt.keys.toList()
+    }
 
     private inner class FakeTrashDao : TrashDao {
         val deletedAt = LinkedHashMap<UUID, Long?>()
@@ -147,6 +201,10 @@ class RoomTrashPurgeTest {
             deletedAt.replaceAll { _, date ->
                 if (date != null && date > 0 && date < deletedBefore) 0L else date
             }
+        }
+
+        override suspend fun startPurgeOf(id: UUID, now: Long) {
+            if (id in deletedAt) deletedAt[id] = 0L
         }
 
         override suspend fun notebooksToPurge() = deletedAt.filterValues { it == 0L }.keys.toList()

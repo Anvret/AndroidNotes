@@ -1,6 +1,8 @@
 package com.anvret.androidnotes.ui.notebook
 
 import com.anvret.androidnotes.MainDispatcherRule
+import com.anvret.androidnotes.data.FakeAssetRepository
+import com.anvret.androidnotes.data.FakeImageImporter
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
@@ -91,6 +93,20 @@ class NotebookViewModelTest {
     fun `a new page is counted`() {
         assertEquals(9, state.pageCount)
         repository.allPages.value = testPages(10, notebookId)
+        assertEquals(10, state.pageCount)
+    }
+
+    @Test
+    fun `a page that a merge adds during a touch is counted at its end`() {
+        val ink = viewModel.session.ink
+        val added = testPages(10, notebookId).last()
+        ink.touches.start()
+        ink.expectPage(added)
+        repository.allPages.value += added
+        assertEquals(9, state.pageCount)
+
+        ink.touches.end()
+
         assertEquals(10, state.pageCount)
     }
 
@@ -206,6 +222,48 @@ class NotebookViewModelTest {
     fun `scribbling never erases when its setting cannot be read`() {
         settings.failure = IOException("broken")
         assertEquals(false, viewModel.session.scribbleToErase)
+    }
+
+    @Test
+    fun `settings that could not be read apply once the notebook is shown again`() {
+        settings.failure = IOException("broken")
+        viewModel.onStart()
+        assertFalse(viewModel.session.scribbleToErase)
+
+        // Fixed and changed in the settings screen.
+        settings.failure = null
+        settings.saved.value = AppSettings(favoriteCount = 6, showRulerButton = true)
+        viewModel.onStart()
+        assertTrue(viewModel.session.scribbleToErase && state.toolbar.showRulerButton)
+        assertEquals(6, state.toolbar.favoriteCount)
+
+        settings.saved.value = AppSettings(favoriteCount = 2)
+        assertEquals("still followed", 2, state.toolbar.favoriteCount)
+    }
+
+    @Test
+    fun `leaving ends the gestures, then the notebook is found again as it was`() {
+        val session = viewModel.session
+        var ended = 0
+        session.onFinishGestures = { ended++ }
+        session.viewport.resize(1000, 1000, 5.0)
+        session.showPage(pages[5].id)
+        viewModel.selectTool(Tool.HIGHLIGHTER)
+        viewModel.insertPageAfter(pages[5].id)
+        val shown = state
+        val top = session.viewport.yMmAt(0f)
+        assertTrue(shown.toolbar.canUndo)
+
+        viewModel.onLeaving()
+        assertEquals(1, ended)
+        session.onFinishGestures = null
+        viewModel.onStop()
+        settings.saved.value = AppSettings(stylusButtonMode = StylusButtonMode.PRESS)
+        viewModel.onStart()
+
+        assertEquals(shown, state)
+        assertEquals(top, session.viewport.yMmAt(0f), 0.0)
+        assertEquals(StylusButtonMode.PRESS, session.tools.mode)
     }
 
     @Test
@@ -520,6 +578,8 @@ class NotebookViewModelTest {
             toolbar,
             tools,
             strokes,
+            FakeAssetRepository(),
+            FakeImageImporter(),
             openNotebooks,
             exporter,
             deviceId = { TEST_DEVICE_ID },

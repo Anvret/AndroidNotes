@@ -196,7 +196,7 @@ class PageSceneTest {
     fun `a stroke written just after a move shows at once, and the move once`() {
         moveA()
         val target = checkNotNull(session.ink.target(page))
-        val wet = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(120))
+        val wet = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, line(120))
         val id = checkNotNull(wet).stroke.id
         assertEquals("still wet", setOf(b at 0, a at 10), frame())
         session.ink.dry(setOf(id))
@@ -498,7 +498,7 @@ class PageSceneTest {
 
     private fun write(at: Int): UUID {
         val target = checkNotNull(session.ink.target(page))
-        val stroke = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(at))
+        val stroke = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, line(at))
         return checkNotNull(stroke).stroke.id.also { session.ink.dry(setOf(it)) }
     }
 

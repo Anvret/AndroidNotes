@@ -58,7 +58,7 @@ class StrokeShape(val stroke: Stroke) {
 
     /** Shares the outline of [ink]. */
     private val darkInk by lazy {
-        val color = drawnColor(stroke.tool, stroke.color, PageTheme.DARK)
+        val color = stroke.drawnColor(PageTheme.DARK)
         ink.copy(ink.brush.copyWithColorIntArgb(color))
     }
 

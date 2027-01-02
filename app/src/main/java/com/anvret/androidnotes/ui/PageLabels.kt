@@ -13,6 +13,7 @@ val PageFormat.label: Int
             PageFormat.A4 -> R.string.format_a4
             PageFormat.A5 -> R.string.format_a5
             PageFormat.LETTER -> R.string.format_letter
+            PageFormat.CUSTOM -> R.string.format_custom
         }
 
 @get:StringRes

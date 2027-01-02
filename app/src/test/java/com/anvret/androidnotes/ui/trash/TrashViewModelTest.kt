@@ -130,5 +130,7 @@ class TrashViewModelTest {
         }
 
         override suspend fun purgeExpired() = error("Only called at app start")
+
+        override suspend fun purgeNotebook(id: UUID) = error("Only called by a merge")
     }
 }

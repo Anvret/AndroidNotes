@@ -61,9 +61,12 @@ private const val DISABLED_ALPHA = 0.38f
 /** What the buttons of the toolbar do. */
 class ToolbarActions(
     val onBack: () -> Unit,
+    val onOpenSettings: () -> Unit,
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
     val onSelectTool: (Tool) -> Unit,
+    /** Chooses an image to add to the page being read. */
+    val onImage: () -> Unit,
     /** Shows the ruler, or hides it. */
     val onRuler: (isShown: Boolean) -> Unit,
     val onChangeSettings: ((ToolSettings) -> ToolSettings) -> Unit,
@@ -119,6 +122,7 @@ fun FloatingToolbar(
 @Composable
 private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions, taps: DoubleTaps) {
     ActionButton(R.drawable.ic_home, R.string.notebook_back, actions.onBack)
+    ActionButton(R.drawable.ic_settings, R.string.settings_title, actions.onOpenSettings)
     ActionButton(R.drawable.ic_undo, R.string.toolbar_undo, actions.onUndo, uiState.canUndo)
     ActionButton(R.drawable.ic_redo, R.string.toolbar_redo, actions.onRedo, uiState.canRedo)
     Separator()
@@ -126,6 +130,7 @@ private fun ToolbarContent(uiState: ToolbarUiState, actions: ToolbarActions, tap
         actions.onSelectTool(tool)
         taps.onTap(SystemClock.uptimeMillis()) { actions.onEdit(ToolEditor.Options(tool)) }
     }
+    ActionButton(R.drawable.ic_image, R.string.toolbar_image, actions.onImage)
     if (uiState.showRulerButton) {
         RulerButton(uiState.isRulerShown, actions.onRuler)
     }
@@ -403,9 +408,11 @@ private fun FloatingToolbarPreview() {
             actions =
                 ToolbarActions(
                     onBack = {},
+                    onOpenSettings = {},
                     onUndo = {},
                     onRedo = {},
                     onSelectTool = {},
+                    onImage = {},
                     onRuler = {},
                     onChangeSettings = {},
                     onEdit = {},

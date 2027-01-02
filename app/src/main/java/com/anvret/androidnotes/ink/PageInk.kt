@@ -3,7 +3,11 @@ package com.anvret.androidnotes.ink
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.merge.hasSameInkAs
+import com.anvret.androidnotes.data.merge.mergeImages
+import com.anvret.androidnotes.data.merge.mergeStrokes
 import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.PageImage
 import java.util.UUID
 
 /** How many changes a page remembers for the pictures drawn before them. */
@@ -32,6 +36,11 @@ private constructor(
     /** The last changes of the edits that only add or only delete, see [addedAloneSince]. */
     private val aloneChanges: List<Change>,
     private val lastOrderKey: FractionalIndex?,
+    /**
+     * In drawing order, under all the strokes, the deleted ones too. They are not in the pictures
+     * of the ink: a change of theirs is not another [version].
+     */
+    val images: List<PageImage>,
 ) {
     constructor(
         content: PageStrokes,
@@ -47,6 +56,7 @@ private constructor(
         changesFrom = 0,
         aloneChanges = emptyList(),
         lastOrderKey = content.strokes.maxOfOrNull { it.orderKey },
+        images = content.images,
     )
 
     /** A stroke that appeared or disappeared, as it is since [version]. */
@@ -57,6 +67,10 @@ private constructor(
      * must not share it.
      */
     fun nextOrderKey(): FractionalIndex = FractionalIndex.between(lastOrderKey, null)
+
+    /** The same for a new image. */
+    fun nextImageKey(): FractionalIndex =
+        FractionalIndex.between(images.maxOfOrNull { it.orderKey }, null)
 
     /**
      * The page after [edit]. Applying an edit twice changes nothing: like in the files, the newest
@@ -69,6 +83,10 @@ private constructor(
         wetIds: Set<UUID> = emptySet(),
         shapes: Map<UUID, StrokeShape> = emptyMap(),
     ): PageInk {
+        val images = if (edit.images.isEmpty()) images else images.mergedWith(edit.images)
+        if (edit.added.isEmpty() && edit.deletionChanges.isEmpty()) {
+            return changed(strokes, toggled = emptyList(), images)
+        }
         val changesById = edit.deletionChanges.associateBy { it.strokeId }
         val addedById = edit.added.associateByTo(LinkedHashMap()) { it.id }
         val result = ArrayList<PageStroke>(strokes.size + edit.added.size)
@@ -95,7 +113,44 @@ private constructor(
             result += added.sortedWith(PageStroke.DRAWING_ORDER)
             result.sortWith(PageStroke.DRAWING_ORDER)
         }
-        return changed(result, toggled + added.filter { it.isShown })
+        return changed(result, toggled + added.filter { it.isShown }, images)
+    }
+
+    /**
+     * The page once merged with the strokes and the images of another copy of it, by the rules of
+     * the files. Better off the main thread. Those of this page that the copy does not have stay.
+     * Returns this same object if the copy has nothing new.
+     */
+    fun mergedWith(copy: PageStrokes): PageInk {
+        val mergedImages = mergeImages(images, copy.images)
+        val images = if (mergedImages == images) images else mergedImages
+        val places = HashMap<UUID, PageStroke>(strokes.size * 2)
+        for (stroke in strokes) places[stroke.stroke.id] = stroke
+        val toggled = ArrayList<PageStroke>()
+        var isChanged = false
+        var hasOtherInk = false
+        val result =
+            mergeStrokes(strokes.map { it.stroke }, copy.strokes).map { stroke ->
+                val current = places[stroke.id]
+                if (current?.stroke === stroke) return@map current
+                isChanged = true
+                when {
+                    current == null -> PageStroke(stroke, isWet = false)
+                    stroke.hasSameInkAs(current.stroke) -> current.with(stroke = stroke)
+                    else -> {
+                        hasOtherInk = true
+                        PageStroke(stroke, current.isWet)
+                    }
+                }.also { if (it.isShown != (current?.isShown == true)) toggled += it }
+            }
+        return when {
+            // Images are not in the pictures of the ink: no other version for them.
+            !isChanged ->
+                if (images === this.images) this else changed(strokes, emptyList(), images)
+            // Never seen: one copy was damaged. The pictures of the page cannot be completed.
+            hasOtherInk -> withoutPast(result, images)
+            else -> changed(result, toggled, images)
+        }
     }
 
     /** The strokes with these [ids], in the same order, or null if one is not there. */
@@ -109,18 +164,22 @@ private constructor(
 
     /**
      * Only the strokes that [keep] accepts, as if they were the ink of another page: its pictures
-     * have nothing to do with those of this one.
+     * have nothing to do with those of this one. It has no image.
      */
     fun filter(keep: (PageStroke) -> Boolean): PageInk =
+        withoutPast(strokes.filter(keep), images = emptyList())
+
+    private fun withoutPast(strokes: List<PageStroke>, images: List<PageImage>): PageInk =
         PageInk(
-            strokes = strokes.filter(keep),
+            strokes = strokes,
             readOnly = readOnly,
             origin = Any(),
             version = 0,
             changes = emptyList(),
             changesFrom = 0,
             aloneChanges = emptyList(),
-            lastOrderKey = lastOrderKey,
+            lastOrderKey = lastOrderKeyWith(strokes),
+            images = images,
         )
 
     /** The page once the wet layer has given back the strokes [ids]. */
@@ -136,7 +195,11 @@ private constructor(
         return if (dried.isEmpty()) this else changed(result, dried.filter { it.isShown })
     }
 
-    private fun changed(strokes: List<PageStroke>, toggled: List<PageStroke>): PageInk {
+    private fun changed(
+        strokes: List<PageStroke>,
+        toggled: List<PageStroke>,
+        images: List<PageImage> = this.images,
+    ): PageInk {
         val newVersion = if (toggled.isEmpty()) version else version + 1
         val new = toggled.map { Change(newVersion, it) }
         val all = changes + new
@@ -153,10 +216,13 @@ private constructor(
             changesFrom = from,
             aloneChanges =
                 if (aloneFrom == null) allAlone else allAlone.filter { it.version > aloneFrom },
-            lastOrderKey =
-                listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull(),
+            lastOrderKey = lastOrderKeyWith(strokes),
+            images = images,
         )
     }
+
+    private fun lastOrderKeyWith(strokes: List<PageStroke>): FractionalIndex? =
+        listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull()
 
     /**
      * The last version to forget when there are too many changes, or null. A version is forgotten
@@ -208,6 +274,16 @@ private constructor(
         }
         return changed.values.filter { it.isShown }.sortedWith(PageStroke.DRAWING_ORDER)
     }
+}
+
+/** Like in the files, the newest state of each image wins. */
+private fun List<PageImage>.mergedWith(states: List<PageImage>): List<PageImage> {
+    val byId = associateByTo(LinkedHashMap()) { it.id }
+    for (state in states) {
+        val current = byId[state.id]
+        if (current == null || state.isNewerThan(current)) byId[state.id] = state
+    }
+    return byId.values.sortedWith(PageImage.DRAWING_ORDER)
 }
 
 /** What a part of a page shows now and did not show before. */

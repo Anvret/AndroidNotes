@@ -385,7 +385,8 @@ class StrokeEraserTest {
     @Test
     fun `a wet stroke that is erased never becomes dry`() {
         val target = checkNotNull(session.ink.target(pages[0]))
-        val wet = checkNotNull(session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(20)))
+        val wet =
+            checkNotNull(session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, line(20)))
         sweep()
         session.ink.dry(setOf(wet.stroke.id))
         assertEquals(emptyList<UUID>(), shown())
@@ -543,7 +544,7 @@ class StrokeEraserTest {
         while (session.loadedPages.any { session.ink.pageInk(pages[it].id) == null }) delay(1)
         for ((page, at) in listOf(0 to 270, 0 to 280, 1 to 10, 1 to 20)) {
             val target = checkNotNull(session.ink.target(pages[page]))
-            session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, line(at))
+            session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, line(at))
         }
         val eraser = StrokeEraser(session, PolylineHitTest)
         eraser.start(PEN, 50f, 260f)
@@ -608,7 +609,7 @@ class StrokeEraserTest {
         tool: StrokeTool = StrokeTool.PEN,
     ): UUID {
         val target = checkNotNull(session.ink.target(page))
-        val stroke = session.ink.addWetStroke(target, tool, 0, 500, line(at, fromX, toX))
+        val stroke = session.ink.addWetStroke(target, tool, 0, 500, null, line(at, fromX, toX))
         return checkNotNull(stroke).stroke.id.also { session.ink.dry(setOf(it)) }
     }
 
@@ -621,7 +622,7 @@ class StrokeEraserTest {
                 IntArray(pointsMm.size) { it * 8 },
             )
         val target = checkNotNull(session.ink.target(pages[0]))
-        val stroke = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, points)
+        val stroke = session.ink.addWetStroke(target, StrokeTool.PEN, 0, 500, null, points)
         return checkNotNull(stroke).stroke.id.also { session.ink.dry(setOf(it)) }
     }
 
@@ -635,7 +636,7 @@ class StrokeEraserTest {
     private fun stroke(at: Int): Stroke {
         val source = FakeStrokeRepository(emptySet())
         val ink = testSession(source).ink.apply { keepLoaded(pages.take(1)) }
-        ink.addWetStroke(checkNotNull(ink.target(pages[0])), StrokeTool.PEN, 0, 500, line(at))
+        ink.addWetStroke(checkNotNull(ink.target(pages[0])), StrokeTool.PEN, 0, 500, null, line(at))
         return source.strokes.getValue(pages[0].id).single()
     }
 

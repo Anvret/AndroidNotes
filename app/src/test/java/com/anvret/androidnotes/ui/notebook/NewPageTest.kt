@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.anvret.androidnotes.MainDispatcherRule
+import com.anvret.androidnotes.data.FakeAssetRepository
+import com.anvret.androidnotes.data.FakeImageImporter
 import com.anvret.androidnotes.data.FakeNotebookRepository
 import com.anvret.androidnotes.data.FakeSettingsRepository
 import com.anvret.androidnotes.data.FakeStrokeRepository
@@ -30,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -69,6 +72,19 @@ class NewPageTest {
 
     private val livePages: List<Page>
         get() = storage.allPages.value.filter { it.deletedAt == null }
+
+    @Test
+    fun `a merge finds the ink of the notebooks on screen, and only those`() {
+        val oldScreen = ViewModelStore()
+        val old = open(oldScreen)
+        val new = open(ViewModelStore())
+        assertEquals(listOf(old.session.ink, new.session.ink), openNotebooks.inks(notebookId))
+
+        oldScreen.clear()
+
+        assertEquals(listOf(new.session.ink), openNotebooks.inks(notebookId))
+        assertTrue(openNotebooks.isOpen(notebookId))
+    }
 
     @Test
     fun `a new page has the defaults of the notebook and is shown`() {
@@ -145,6 +161,7 @@ class NewPageTest {
                 StrokeTool.PEN,
                 0,
                 500,
+                null,
                 StrokePoints(IntArray(1), IntArray(1), IntArray(1)),
             )
         strokes.loadGate = null
@@ -205,6 +222,8 @@ class NewPageTest {
                     FakeToolbarRepository(),
                     FakeToolSettingsRepository(),
                     strokes,
+                    FakeAssetRepository(),
+                    FakeImageImporter(),
                     openNotebooks,
                     FakeNotebookExporter(),
                     deviceId = { TEST_DEVICE_ID },

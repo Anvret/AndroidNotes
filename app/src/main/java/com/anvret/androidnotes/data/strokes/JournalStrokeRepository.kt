@@ -1,15 +1,19 @@
 package com.anvret.androidnotes.data.strokes
 
+import com.anvret.androidnotes.data.DamagedFile
 import com.anvret.androidnotes.data.PageStrokes
+import com.anvret.androidnotes.data.StoredPage
 import com.anvret.androidnotes.data.StrokeEdit
 import com.anvret.androidnotes.data.StrokeRepository
 import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageImage
 import com.anvret.androidnotes.model.Stroke
 import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +49,10 @@ internal class JournalStrokeRepository(
 ) : StrokeRepository {
     private val writers = ConcurrentHashMap<UUID, PageWriter>()
 
-    /** The notebooks deleted for good since the app started. Nothing is written for them. */
+    /**
+     * The notebooks deleted for good since the app started, unless they came back since. Nothing is
+     * written for them.
+     */
     private val deletedNotebooks = ConcurrentHashMap.newKeySet<UUID>()
     private val _unsavedPages = MutableStateFlow(emptySet<UUID>())
 
@@ -69,8 +76,22 @@ internal class JournalStrokeRepository(
     override suspend fun hasInk(page: Page): Boolean =
         withContext(dispatcher) { writer(page).hasInk() }
 
-    override suspend fun saveNewPage(page: Page, strokes: List<Stroke>) =
-        withContext(dispatcher) { writer(page).create(strokes) }
+    override suspend fun saveNewPage(page: Page, strokes: List<Stroke>, images: List<PageImage>) =
+        withContext(dispatcher) { writer(page).create(PageContent(strokes, images)) }
+
+    override suspend fun merge(page: Page, copy: PageStrokes): PageStrokes =
+        withContext(dispatcher) { writer(page).merge(PageContent(copy.strokes, copy.images)) }
+
+    override suspend fun loadForBackup(page: Page): StoredPage =
+        withContext(dispatcher) { writer(page).loadForBackup() }
+
+    override suspend fun replaceDamaged(page: Page, copy: PageStrokes): PageStrokes =
+        withContext(dispatcher) {
+            writer(page).replaceDamaged(PageContent(copy.strokes, copy.images))
+        }
+
+    override suspend fun saveDamagedPage(page: Page, files: List<DamagedFile>) =
+        withContext(dispatcher) { writer(page).createDamaged(files) }
 
     override fun inkVersions(page: Page): Flow<String> =
         writeCounts
@@ -90,6 +111,10 @@ internal class JournalStrokeRepository(
             }
             deleteTree(File(notebooksDirectory, notebookId.toString()))
         }
+    }
+
+    override fun allowNotebook(notebookId: UUID) {
+        deletedNotebooks.remove(notebookId)
     }
 
     /** Deletes a link itself, never what it points to. */
@@ -118,19 +143,31 @@ internal class JournalStrokeRepository(
         private val pending = ConcurrentLinkedQueue<StrokeEdit>()
         private val wakeUp = Channel<Unit>(Channel.CONFLATED)
 
-        init {
+        /**
+         * Whether the coroutine that writes [pending] runs. Only from the first edit: a page that
+         * is only read, by a backup for example, keeps no coroutine for the life of the app.
+         */
+        private val isWriting = AtomicBoolean(false)
+
+        private fun startWriting() {
+            if (!isWriting.compareAndSet(false, true)) return
             scope.launch {
                 for (signal in wakeUp) {
                     while (!mutex.withLock { writePending() }) delay(RETRY_DELAY)
-                    writeCounts.update { it + (pageId to (it[pageId] ?: 0) + 1) }
+                    countWrite()
                 }
             }
         }
 
+        private fun countWrite() = writeCounts.update { it + (pageId to (it[pageId] ?: 0) + 1) }
+
         suspend fun load(): PageStrokes = mutex.withLock { store.read(pending) }
+
+        suspend fun loadForBackup(): StoredPage = mutex.withLock { store.readForBackup(pending) }
 
         fun save(edit: StrokeEdit) {
             pending.add(edit)
+            startWriting()
             wakeUp.trySend(Unit)
         }
 
@@ -148,9 +185,35 @@ internal class JournalStrokeRepository(
 
         suspend fun hasInk(): Boolean = mutex.withLock { pending.isNotEmpty() || store.hasInk() }
 
-        suspend fun create(strokes: List<Stroke>) = mutex.withLock {
+        suspend fun create(content: PageContent) = mutex.withLock {
             if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
-            store.create(strokes)
+            store.create(content)
+        }
+
+        /** The pending edits go first: the page file must not get ahead of the journal. */
+        suspend fun merge(copy: PageContent): PageStrokes = mutex.withLock {
+            if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
+            if (!writePending()) throw IOException("The last edits could not be written")
+            store.merge(copy).also { countWrite() }
+        }
+
+        /** The pending edits of a damaged page cannot be written: they go after it. */
+        suspend fun replaceDamaged(copy: PageContent): PageStrokes = mutex.withLock {
+            if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
+            val isReadable = store.read(emptyList()).readOnly == null
+            if (isReadable && !writePending()) {
+                throw IOException("The last edits could not be written")
+            }
+            val repaired = if (isReadable) store.merge(copy) else store.repair(copy)
+            if (!isReadable) writePending()
+            countWrite()
+            if (pending.isEmpty()) repaired else store.read(pending)
+        }
+
+        suspend fun createDamaged(damaged: List<DamagedFile>) = mutex.withLock {
+            if (notebookId in deletedNotebooks) throw IOException("The notebook is deleted")
+            store.createDamaged(damaged)
+            countWrite()
         }
 
         /** Returns false if the pending edits could not be written. */

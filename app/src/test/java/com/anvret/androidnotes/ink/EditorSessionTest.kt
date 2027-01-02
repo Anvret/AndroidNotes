@@ -1,6 +1,11 @@
 package com.anvret.androidnotes.ink
 
+import com.anvret.androidnotes.model.FractionalIndex
+import com.anvret.androidnotes.model.Page
+import com.anvret.androidnotes.model.PageFormat
+import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,6 +69,68 @@ class EditorSessionTest {
         session.setPages(pages.drop(10))
         assertEquals(40, session.currentPage.value)
         assertEquals(top, session.viewport.pageTopPx(40), 0.01f)
+    }
+
+    @Test
+    fun `pages changed by a merge wait for the end of the touch`() {
+        val before = session.pages
+        val inserted = before[0].copy(id = UUID.randomUUID(), orderKey = keyBefore(before[1]))
+        val resized = before[2].withFormat(PageFormat.A5).copy(updatedAt = 9)
+        for (page in listOf(inserted, resized)) session.ink.expectPage(page)
+        var updates = 0
+        session.onPagesUpdated = { updates++ }
+        session.ink.touches.start()
+
+        val merged = before.take(1) + inserted + before[1] + resized + before.drop(3)
+        session.updatePages(merged)
+        assertSame(before, session.pages)
+        assertEquals(0, updates)
+
+        session.ink.touches.end()
+        assertEquals(merged, session.pages)
+        assertEquals(1, updates)
+
+        // They are pages like the others from now on: undone and redone under a finger, say.
+        session.updatePages(before)
+        session.ink.touches.start()
+        session.updatePages(merged)
+        assertEquals(merged, session.pages)
+    }
+
+    @Test
+    fun `what the user does during a touch shows at once, without the merge`() {
+        val before = session.pages
+        val moved = before[0].copy(orderKey = keyBefore(before[9]), updatedAt = 9)
+        session.ink.expectPage(moved)
+        session.ink.touches.start()
+        val merged = before.subList(1, 9) + moved + before.drop(9)
+        session.updatePages(merged)
+        val added = before[0].copy(id = UUID.randomUUID(), orderKey = keyBefore(before[1]))
+
+        session.updatePages(listOf(added) + merged)
+        assertEquals(listOf(before[0], added) + before.drop(1), session.pages)
+        // The user changes the merged page itself.
+        val mine = moved.copy(updatedAt = 10)
+        val latest = listOf(added) + before.subList(1, 9) + mine + before.drop(9)
+        session.updatePages(latest)
+        assertEquals(latest, session.pages)
+
+        session.ink.touches.end()
+        assertEquals(latest, session.pages)
+    }
+
+    @Test
+    fun `a closed notebook does not follow the merge any more`() {
+        val before = session.pages
+        val added = before[0].copy(id = UUID.randomUUID())
+        session.ink.expectPage(added)
+        session.ink.touches.start()
+        session.updatePages(listOf(added) + before)
+
+        session.ink.close()
+
+        assertSame(before, session.pages)
+        assertNull(session.ink.pageInk(added.id))
     }
 
     @Test
@@ -140,10 +207,38 @@ class EditorSessionTest {
     }
 
     @Test
+    fun `the place and the zoom are those of the last view when another one replaces it`() {
+        val session = testSession()
+        session.setPages(testPages(20))
+        val viewport = session.viewport
+        viewport.resize(1600, 2560, 10.0)
+        viewport.zoomBy(1.5f, 300f, 400f)
+        viewport.scrollBy(70f, 9_000f)
+        session.onViewportChanged()
+        val place = place(viewport)
+
+        // Back from another screen, then after a rotation there and another one back.
+        viewport.resize(1600, 2560, 10.0)
+        assertEquals(place, place(viewport))
+        viewport.resize(2560, 1600, 10.0)
+        assertEquals("the top of the screen", place[2], viewport.yMmAt(0f), 0.0)
+        assertEquals(place[0], viewport.zoom, 0.0)
+    }
+
+    private fun place(viewport: Viewport) =
+        listOf(viewport.zoom, viewport.xMmAt(0f), viewport.yMmAt(0f))
+
+    @Test
     fun `a notebook without pages loads nothing`() {
         session.setPages(emptyList())
         assertTrue(session.loadedPages.isEmpty())
         assertEquals(PageLayout.NO_PAGE, session.currentPage.value)
+    }
+
+    /** A place just before a page of the session, which is not the first one. */
+    private fun keyBefore(page: Page): FractionalIndex {
+        val previous = session.pages[session.pages.indexOf(page) - 1]
+        return FractionalIndex.between(previous.orderKey, page.orderKey)
     }
 
     /** Puts the top of a page 10 mm above the top of the screen. */
