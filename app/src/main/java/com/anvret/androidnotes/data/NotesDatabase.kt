@@ -10,7 +10,13 @@ import java.util.UUID
 
 /** The metadata of the notes. A new [Database.version] comes with a migration and its test. */
 @Database(
-    entities = [NotebookEntity::class, PageEntity::class, PageAssetEntity::class],
+    entities =
+        [
+            NotebookEntity::class,
+            PageEntity::class,
+            PageAssetEntity::class,
+            PurgedNotebookEntity::class,
+        ],
     version = 2,
 )
 @TypeConverters(UuidConverter::class)

@@ -102,10 +102,55 @@ class MigrationTest {
             val used = pages.last()
             database.assetDao().insert(PageAssetEntity(used.id, hash))
             assertEquals(true, database.assetDao().isUsed(hash))
-            database.trashDao().deleteNotebook(notebooks.last().id)
+            // No notebook has a mark, so the one whose purge version 1 started is still there.
+            assertEquals(emptyList<UUID>(), dao.purgedNotebooks())
+            val purging = notebooks.last().id
+            database.trashDao().deleteNotebook(purging)
+            assertEquals(notebooks.last(), dao.notebook(purging))
+            // The purge of the start gives it its mark, then ends it.
+            database.trashDao().startPurge(deletedBefore = 1, now = 9_000)
+            assertEquals(listOf(purging), dao.purgedNotebooks())
+            database.trashDao().deleteNotebook(purging)
+            assertEquals(null, dao.notebook(purging))
             assertEquals(false, database.assetDao().isUsed(hash))
+            assertEquals(notebooks.dropLast(1), notebooks.mapNotNull { dao.notebook(it.id) })
         } finally {
             database.close()
+        }
+    }
+
+    @Test
+    fun aMigratedDatabaseHasTheSameTablesAsANewOne() = runBlocking {
+        createVersion1 {}
+        val migrated = NotesDatabase.open(context, name)
+        migrated.notebookDao().allNotebooks()
+        migrated.close()
+        val migratedTables = openFile().use { it.tables() }
+        context.deleteDatabase(name)
+
+        val new = NotesDatabase.open(context, name)
+        new.notebookDao().allNotebooks()
+        new.close()
+
+        assertEquals(openFile().use { it.tables() }, migratedTables)
+        assertEquals(true, "purged_notebook" in migratedTables)
+    }
+
+    /** The columns of each table. Their order and the text of the SQL can differ. */
+    private fun SQLiteDatabase.tables(): Map<String, Set<List<String?>>> {
+        val names =
+            rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use {
+                generateSequence { if (it.moveToNext()) it.getString(0) else null }.toList()
+            }
+        return names.associateWith { table ->
+            rawQuery("PRAGMA table_info(`$table`)", null).use { info ->
+                generateSequence {
+                    if (!info.moveToNext()) null
+                    // Name, type, not null, default value, place in the primary key.
+                    else (1..5).map { info.getString(it) }
+                }
+                    .toSet()
+            }
         }
     }
 

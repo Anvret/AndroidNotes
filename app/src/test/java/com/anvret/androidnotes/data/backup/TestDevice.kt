@@ -4,6 +4,7 @@ import com.anvret.androidnotes.data.AssetDao
 import com.anvret.androidnotes.data.BackupProgress
 import com.anvret.androidnotes.data.DeviceIdStore
 import com.anvret.androidnotes.data.FakeNotebookDao
+import com.anvret.androidnotes.data.FakeTrashDao
 import com.anvret.androidnotes.data.MemoryPreferences
 import com.anvret.androidnotes.data.OpenNotebooks
 import com.anvret.androidnotes.data.PageAssetEntity
@@ -13,7 +14,6 @@ import com.anvret.androidnotes.data.RoomNotebookRepository
 import com.anvret.androidnotes.data.RoomTrashPurge
 import com.anvret.androidnotes.data.StoredPage
 import com.anvret.androidnotes.data.StrokeRepository
-import com.anvret.androidnotes.data.TrashDao
 import com.anvret.androidnotes.data.assets.FileAssetRepository
 import com.anvret.androidnotes.data.merge.RoomNotebookMerger
 import com.anvret.androidnotes.data.strokes.DEVICE_ID
@@ -99,7 +99,7 @@ internal class TestDevice(private val test: TestScope, private val root: File) {
             }
         val purge =
             RoomTrashPurge(
-                PurgeDao(),
+                FakeTrashDao(dao, ::step),
                 strokes,
                 File(root, "thumbnails"),
                 assets,
@@ -191,30 +191,5 @@ internal class TestDevice(private val test: TestScope, private val root: File) {
                 dao.pages.value.values.any { it.sourceHash == hash }
 
         override suspend fun notebookIds() = dao.notebooks.keys.toList()
-    }
-
-    private inner class PurgeDao : TrashDao {
-        override suspend fun startPurge(deletedBefore: Long, now: Long) {
-            for ((id, row) in dao.notebooks.toMap()) {
-                val deletedAt = row.deletedAt ?: continue
-                if (deletedAt in 1..<deletedBefore) dao.notebooks[id] = row.copy(deletedAt = 0)
-            }
-        }
-
-        override suspend fun startPurgeOf(id: UUID, now: Long) {
-            dao.notebooks.computeIfPresent(id) { _, row -> row.copy(deletedAt = 0) }
-        }
-
-        override suspend fun notebooksToPurge() =
-            dao.notebooks.values.filter { it.deletedAt == 0L }.map { it.id }
-
-        override suspend fun pageIds(notebookId: UUID) = dao.allPages(notebookId).map { it.id }
-
-        override suspend fun deleteNotebook(id: UUID) {
-            dao.notebooks -= id
-            val pages = dao.pages.value.values.filter { it.notebookId == id }.map { it.id }
-            dao.pages.value -= pages.toSet()
-            dao.assets.removeAll { it.pageId in pages }
-        }
     }
 }

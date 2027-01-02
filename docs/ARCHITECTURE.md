@@ -36,7 +36,7 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Viewport | The part of the pages on screen: position and zoom. | Camera, Window |
 | Copy (of a notebook) | The same notebook, with the same IDs, as a backup or another device has it. | Version, Duplicate |
 | Merge | Making one notebook of two copies. | Import, Sync |
-| Purge mark | Says that a notebook was purged somewhere. It beats everything (ADR 0007). | Tombstone |
+| Purge mark | Says that a notebook was purged, here or on another device. Kept forever, it beats everything (ADR 0007). | Tombstone |
 | Tombstone | The `deletedAt` mark of a soft-deleted entity. | Deleted flag |
 
 ## Data model
@@ -54,7 +54,8 @@ export use them directly (PDF points = mm × 72 / 25.4).
 | Notebook | `title`, `defaultFormat`, `defaultOrientation`, `defaultBackground` |
 | Page | `notebookId`, `orderKey`, `format`, `orientation`, `background`, `widthMm`, `heightMm`, `sourceHash?`, `sourceKind?`, `sourcePageIndex?` |
 
-A third table, `page_asset` (`pageId`, `hash`), has no other field: it says which assets a page uses.
+Two tables have no other field than these: `page_asset` (`pageId`, `hash`) says which assets a page
+uses, and `purged_notebook` (`notebookId`, `purgedAt`) holds the purge marks. A mark is never removed.
 
 - `format`: A4, A5, LETTER (`PageFormat.PRESETS`), or CUSTOM for an imported page. `orientation`:
   PORTRAIT, LANDSCAPE. `background`: BLANK, LINED, GRID, DOTTED. Stored as text, never as enum
@@ -64,7 +65,8 @@ A third table, `page_asset` (`pageId`, `hash`), has no other field: it says whic
 - **Imported page** (`Page.source` is not null): `sourceKind` is PDF, with `sourcePageIndex` from 0, or
   IMAGE. Its format and its background cannot change, and it is never removed as an empty last page.
 - **Migrations** (`Migrations.kt`, `NotesDatabase.open`): without one, the database fails to open; the
-  notes are never deleted. Version 2 added the size, the source and `page_asset`.
+  notes are never deleted. Version 2 added the size, the source, `page_asset` and
+  `purged_notebook`. Notebooks purged by version 1 have no mark.
 - Deleting a notebook marks only the notebook, not its pages, so that restoring it does not bring
   back the pages deleted before.
 - The library orders the notebooks by the newest `updatedAt` among the notebook and all its pages,
@@ -164,7 +166,10 @@ cache/import/<uuid>                 a copy of an image being imported, deleted a
   Files are deleted first, then the rows, so an interrupted purge resumes at the next start.
   "Empty the trash" is the same purge, for every notebook of the trash. A purge first sets
   `deletedAt` to 0: the notebook leaves the trash and can no longer be restored, whatever happens
-  next. `purgeNotebook` does the same for a notebook with a purge mark. `RoomTrashPurge` is the only code that deletes rows or whole folders, and that has assets deleted.
+  next. The same transaction writes the purge mark, and a row without one is never deleted, so a
+  notebook is never gone without its mark. Each purge first marks those already started, so also one
+  that version 1 left unfinished. `purgeNotebook` does the same for a purge mark that the merge
+  receives, and keeps the mark of a notebook that this device never had. `RoomTrashPurge` is the only code that deletes rows or whole folders, and that has assets deleted.
 - **Backup of Android**: `allowBackup="false"`, because it would send the notes to Google Drive. The
   app has its own, see "Backup and restore".
 
@@ -468,7 +473,8 @@ order, the grouping and the repetition of the merges never change the result.
   orientation, size) can cut it. The ink stays in the page file and the result tells it, see
   `hiddenInk`. Two papers chosen at the same time: the larger one.
 - **Purge**: a purge mark beats everything. Once a purge has started (`deletedAt` = 0), here or in the
-  copy, nothing is merged.
+  copy, nothing is merged. Nor is a notebook that has a mark here: its ID never comes back, even if the
+  mark came first. A mark received for a notebook on screen is only written once its purge can start.
 - Two pages can get the same `orderKey`: their ID then gives their order.
 
 **Writes** (`RoomNotebookMerger`), so that the app can be killed at any step and the same merge run
@@ -501,7 +507,6 @@ last, only if it did not change meanwhile.
 - **The page list**: the merge announces each row before it writes it (`OpenInk.expectPage`). As long
   as something touches the screen, `EditorSession.updatePages` leaves these rows as they were, and
   shows at once what the user did. The rest comes at the end of the touch.
-- A notebook purged earlier in the same run of the app can come back: `StrokeRepository.allowNotebook`.
 
 ## Backup and restore
 
@@ -550,9 +555,13 @@ also to a page that cannot be read, whose images would otherwise be purged.
 **Restoring** (`BackupRestorer`): the whole file is checked, then the assets are imported, then each
 notebook goes through `NotebookMerger`. Entries are checked again as they are read.
 
-- A notebook deleted since comes back as a copy. Its IDs are computed from the old ones
-  (`restoredId`), so restoring again finds the copy instead of making another one. One that the
-  device does not have keeps its IDs: a purge leaves no trace.
+- A notebook in the trash or purged since comes back as a copy. Its IDs are computed from the old ones
+  (`restoredId`), so restoring again finds the copy instead of making another one. A copy purged
+  too is followed by the next one. A notebook without a row nor a purge mark keeps its IDs, even
+  if its copy is here: this device never had it, or version 1 purged it without a mark.
+- One that was in the trash in the backup already keeps its ID, unless it was purged here: then its
+  copy comes back in the trash. If the user has that copy in the library, it stays there.
+- A notebook purged while it is being restored is restored again at once, as a copy.
 - A notebook that arrives in the trash, or that is there for more than 30 days, counts its 30 days
   from the restore (`NotebookCopy.trashedAt`), or from the date of the backup or its deletion there
   if they are later: a clock behind would make its ink newer than its deletion, and the next merge

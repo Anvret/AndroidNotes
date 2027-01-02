@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "57a15a77365187e6d7e79fb031d21402",
+    "identityHash": "cd5accf77f4cc8315c96d8e7461b3229",
     "entities": [
       {
         "tableName": "notebook",
@@ -241,11 +241,35 @@
             ]
           }
         ]
+      },
+      {
+        "tableName": "purged_notebook",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`notebookId` TEXT NOT NULL, `purgedAt` INTEGER NOT NULL, PRIMARY KEY(`notebookId`))",
+        "fields": [
+          {
+            "fieldPath": "notebookId",
+            "columnName": "notebookId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "purgedAt",
+            "columnName": "purgedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "notebookId"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '57a15a77365187e6d7e79fb031d21402')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cd5accf77f4cc8315c96d8e7461b3229')"
     ]
   }
 }
