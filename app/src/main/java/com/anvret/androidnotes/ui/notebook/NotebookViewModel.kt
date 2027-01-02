@@ -85,8 +85,10 @@ data class NotebookUiState(
     val readOnly: ReadOnlyReason? = null,
     /** Some ink could not be written: it is only in memory for now, and is tried again. */
     val hasUnsavedInk: Boolean = false,
-    /** Strokes are selected with the lasso. */
+    /** Strokes or images are selected with the lasso. */
     val hasSelection: Boolean = false,
+    /** There are strokes among them. */
+    val canRecolorSelection: Boolean = false,
     /** What the fingers do to the images instead of the usual, or null. */
     val imageMode: ImageMode? = null,
     /** The last page action that failed, until [NotebookViewModel.onPageErrorShown]. */
@@ -183,6 +185,11 @@ class NotebookViewModel(
         viewModelScope.launch {
             session.selection.isActive.collect { isActive ->
                 _uiState.update { it.copy(hasSelection = isActive) }
+            }
+        }
+        viewModelScope.launch {
+            session.selection.hasStrokes.collect { hasStrokes ->
+                _uiState.update { it.copy(canRecolorSelection = hasStrokes) }
             }
         }
         viewModelScope.launch {
@@ -286,7 +293,7 @@ class NotebookViewModel(
         session.tool = tool
     }
 
-    // Strokes selected with the lasso. Nothing happens if there are none any more.
+    // Strokes and images selected with the lasso. Nothing happens if there are none any more.
 
     /** The color of the selected strokes, to start from when choosing another one. */
     val selectionColor: Int?
@@ -304,22 +311,31 @@ class NotebookViewModel(
 
     /**
      * Pastes what was copied where the page menu was opened, and selects it: the lasso is then the
-     * tool, to move it.
+     * tool, to move it. All of it is pasted, or nothing.
      */
     fun paste() {
         val menu = _uiState.value.pageMenu ?: return
         closePageMenu()
         val pageId = menu.page.id
         val place = session.pointOnPage(pageId, menu.xPx, menu.yPx) ?: return
+        // Another copy can be made while the assets are registered.
+        val copied = session.selection.copied
         viewModelScope.launch {
             session.ink.awaitLoaded(pageId)
             if (session.ink.pageInk(pageId)?.readOnly != null) {
                 onReadOnlyPageTouched()
                 return@launch
             }
+            try {
+                for (hash in copied?.assets.orEmpty()) assetRepository.addToPage(pageId, hash)
+            } catch (e: IOException) {
+                // A page that has only the rows of some assets is not changed.
+                _uiState.update { it.copy(pageError = e.toPageError()) }
+                return@launch
+            }
             // First, because another tool drops the selection.
             selectTool(Tool.LASSO)
-            session.selection.paste(menu.page, place.x, place.y)
+            session.selection.paste(menu.page, place.x, place.y, copied)
         }
     }
 

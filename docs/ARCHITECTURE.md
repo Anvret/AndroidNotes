@@ -23,12 +23,12 @@ Use these names in code, docs and issues. A new domain term is added here before
 | Brush | A tool's settings: color, size, family. | Style |
 | Asset | An imported file (PDF, image), stored under its SHA-256 hash. | Attachment |
 | Journal | The edits of a page not yet merged into its page file (ADR 0002). | Log, WAL |
-| Selection | The strokes chosen with the lasso, all on one page. | Group |
+| Selection | The strokes and images chosen with the lasso, all on one page. | Group |
 | Selected image | The one image chosen with a finger. Never together with a selection. | Active image |
 | Crop | The rectangle of an image that shows. The whole image is kept. | Cut, Trim |
 | Locked image | An image that ignores the fingers, until it is unlocked from the page menu. | Pinned, Frozen |
 | Handle | What the stylus grabs on the frame of the selection, or a finger on that of the selected image: 4 corners to resize it, one to turn it. | Grip, Anchor |
-| Copied strokes | What "Copier" kept, in memory, to paste in the same notebook. | Clipboard |
+| Copied strokes | What "Copier" kept (strokes and images), in memory, to paste in the same notebook. | Clipboard |
 | Edit | One undoable user action. | Command, Operation |
 | Trash | The deleted notebooks, kept 30 days. | Bin, Archive |
 | Scribble | A zigzag of the pen, tight or not, that erases the ink it touches, and itself. | Scratch, Gesture |
@@ -339,7 +339,11 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Lasso** (`StylusLasso` for the events and the drawing, `StrokeLasso` for the rest): the stylus
   draws a loop on one page (`LassoLoop`, at most 1024 points), closed by a straight line. At pen up
   it selects the strokes whose visible ink is inside or touches the line, or only those entirely
-  inside, as the option says. A tap selects nothing. Landing on a handle of the selection resizes or
+  inside, as the option says. With the option "also select images" (`lassoSelectsImages`, on by
+  default), it selects the images of the page the same way (`LassoLoop.findImages`): only what shows
+  counts (`VisibleImage`: crop, turn, cut at the page edge), a loop drawn entirely inside an image
+  does not select it (notes written on a photo are selected alone), and a locked image is never
+  selected. A tap selects nothing. Landing on a handle of the selection resizes or
   turns it, elsewhere in its frame moves it, anywhere else drops it. Another tool chosen meanwhile gives the gesture up. The events come once per frame, and the pages stay in place.
 - **Stylus buttons**: `StylusButtons` is the only place that knows which button gives which tool, and
   `ToolSwitch` (`EditorSession.tools`, plain Kotlin) decides the tool of the stylus: that of a button
@@ -353,21 +357,27 @@ hand-over    → the stroke is not wet any more → dry stroke
   it drops it (`EditorSession.land`) and writes or erases as usual, unless the selection was on screen
   and the gesture is a tap: short and in place for the pen, in place for the eraser.
 - **Selection** (`EditorSession.selection`, an `InkSelection`): it goes away with its page (unloaded,
-  deleted), with any of its strokes (undo, redo), when another tool is chosen in the toolbar and when
-  a gesture starts with another tool. A rotation of the
-  tablet keeps it. The strokes that an action makes become the selection. New actions on it go through
-  `InkSelection.replace`, which is `NotebookInk.replace`: one edit, one journal record.
+  deleted), with any of its strokes (undo, redo), when one of its images is changed by something
+  else (undo, lock), when another tool is chosen in the toolbar and when a gesture starts with another
+  tool. A rotation of the tablet keeps it. The strokes that an action makes become the selection,
+  with the images it changed. New actions on it go through `NotebookInk.changeTogether`: strokes and
+  images in one edit, one journal record, one undo step. Recolor changes only the strokes: its button
+  is hidden when only images are selected. The images are not tinted: `StylusLasso` draws a line
+  around each one, and `ImageLayer` draws them where the stylus holds them, at once, while the
+  strokes wait for their tiles.
 - **Moving, resizing or turning a selection** saves nothing before pen up, and nothing at all if it
   is interrupted (`ACTION_CANCEL`, rotation of the tablet, background) or ends as it started. The
   change in progress is a `Similarity` (place, size and direction, same proportions), always counted
   from the saved strokes. `Stroke.changedBy` applies it, rounded once to the micrometer.
   `PageLimits` keeps a point near the middle of each stroke on the page: a stroke can be cut by the
-  edge, never hidden entirely.
+  edge, never hidden entirely, and the middle of what shows of each image. Images get the same change
+  (`PageImage.changedBy`); one within 1e-5 rad of a quarter turn is straight.
 - **Resize**: around the opposite corner of the frame, from 2 mm for the longest side (or strokes
-  20 µm wide) to the size of the page. Past the opposite corner, the selection stays at its smallest
-  size. With the widths kept (`FixedWidths`), only the points are resized: the edges of the ink are
-  computed from both, so that the opposite corner stays and the frame fits the ink. A dot then has
-  nothing to resize.
+  20 µm wide) to the size of the page. With images, the first limit reached stops all of it: 5 mm
+  for the side of an image, the page for the whole selection. Past the opposite corner, the selection
+  stays at its smallest size. With the widths kept (`FixedWidths`), only the points are resized: the
+  edges of the ink are computed from both, so that the opposite corner stays and the frame fits the
+  ink; images are scaled like the points. A dot then has nothing to resize.
 - **Turn**: around the center the selection had when it was made, which follows its moves. The angle
   since then is kept (`SelectionTurn`), so the selection can come back exactly to its first
   direction, which is one of the 4 it snaps to. The frame turns with the strokes, then is straight
@@ -376,9 +386,13 @@ hand-over    → the stroke is not wet any more → dry stroke
 - **Handles** (`SelectionFrame`): they are kept on screen and beside the toolbar: a corner under it
   is grabbed on one of its sides. The one that turns also stays away from the center.
   They come before the inside of the frame, but leave the middle of a small one to move it.
-- **Copy and paste** (`CopiedStrokes`): in the memory of the `InkSelection`, so for this notebook
-  until it is closed. Each paste makes new strokes above those of the page (`NotebookInk.add`),
-  entirely on it, and smaller only if they are larger than it. It switches to the lasso.
+- **Copy and paste** (`CopiedStrokes`): strokes and images, in the memory of the `InkSelection`, so
+  for this notebook until it is closed. Each paste first registers the page as a user of the assets
+  of the images (ADR 0004); if that fails, nothing is pasted. Then one edit (`NotebookInk.add`) makes
+  new strokes above those of the page and new images (new IDs, same order) above its images,
+  entirely on it, and smaller only if they are larger than it, never below the smallest size of an
+  image (the copy then goes beyond the page, the middle of each image stays 2 mm inside it). It
+  switches to the lasso.
 - **Lifted strokes**: a move draws no tile again. As soon as there is a selection, and once the page
   itself is drawn, `DryLayer` prepares two sets of tiles (`LiftedInk`): the page without the selected
   strokes, which shares the tiles they do not touch, and those strokes alone, drawn moved, resized or turned.
@@ -437,7 +451,7 @@ hand-over    → the stroke is not wet any more → dry stroke
   for the page list that contains the change). If the undo removes the page, the next one takes its
   place on screen.
 - A page created then filled with ink is only soft-deleted by an undo: redo brings its ink back.
-- A lasso selection moves inside its page; copy / paste takes strokes to another page.
+- A lasso selection moves inside its page; copy / paste takes strokes and images to another page.
 - The strokes a lasso action creates take the `orderKey` of the strokes they replace.
 
 ## Modules and layers
@@ -456,9 +470,10 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 - `NotebookViewModel` creates an `EditorSession` when a notebook opens. The session owns the ink of
   the loaded pages (`NotebookInk`), the viewport, the ruler, the selection and the undo history.
 - Every change of strokes goes through `NotebookInk`: a stroke of the stylus with `addWetStroke`, an
-  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection with
-  `replace` or `delete`, a paste with `add`, an image with `addImage`, `changeImage` or `deleteImage`,
-  strokes and images in one edit with `changeTogether`, an undo or a redo with `apply`. It keeps the memory, the
+  eraser gesture with `startErasing`, a scribble with `eraseScribble`, an action on a selection
+  (strokes and images in one edit) with `changeTogether` or `delete`, a paste with `add`, which take
+  images too, an image with a finger with `addImage`, `changeImage` or `deleteImage`, an undo or a
+  redo with `apply`. It keeps the memory, the
   files and the screen equal, and never saves on a read-only page.
 - `InkCanvasView` handles the fingers and gives the stylus to `StylusWriter`; `DryLayer` draws the
   finished strokes.

@@ -123,8 +123,14 @@ private fun OptionsDialog(
         Tool.LASSO ->
             LassoDialog(
                 initial = settings,
-                onConfirm = { mode, scalesWidths ->
-                    onChange { it.copy(lassoMode = mode, lassoScalesWidths = scalesWidths) }
+                onConfirm = { mode, scalesWidths, selectsImages ->
+                    onChange {
+                        it.copy(
+                            lassoMode = mode,
+                            lassoScalesWidths = scalesWidths,
+                            lassoSelectsImages = selectsImages,
+                        )
+                    }
                 },
                 onDismiss = onDismiss,
             )
@@ -202,31 +208,22 @@ private fun EraserDialog(
         SizeSlider(R.string.option_eraser_size, size, EraserSettings.SIZES, { size = it }) {
             EraserMark(size, MaterialTheme.colorScheme.primary)
         }
-        OptionRow(
-            label = R.string.option_highlighter_only,
-            modifier =
-                Modifier.toggleable(
-                    value = highlighterOnly,
-                    role = Role.Switch,
-                    onValueChange = { highlighterOnly = it },
-                ),
-        ) {
-            Switch(checked = highlighterOnly, onCheckedChange = null)
-        }
+        SwitchRow(R.string.option_highlighter_only, highlighterOnly) { highlighterOnly = it }
     }
 }
 
 @Composable
 private fun LassoDialog(
     initial: ToolSettings,
-    onConfirm: (LassoMode, Boolean) -> Unit,
+    onConfirm: (LassoMode, scalesWidths: Boolean, selectsImages: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var mode by rememberSaveable { mutableStateOf(initial.lassoMode) }
     var scalesWidths by rememberSaveable { mutableStateOf(initial.lassoScalesWidths) }
+    var selectsImages by rememberSaveable { mutableStateOf(initial.lassoSelectsImages) }
     EditorFrame(
         title = Tool.LASSO.label,
-        onConfirm = { onConfirm(mode, scalesWidths) },
+        onConfirm = { onConfirm(mode, scalesWidths, selectsImages) },
         onDismiss = onDismiss,
     ) {
         Column(Modifier.selectableGroup()) {
@@ -244,17 +241,18 @@ private fun LassoDialog(
                 }
             }
         }
-        OptionRow(
-            label = R.string.option_scale_widths,
-            modifier =
-                Modifier.toggleable(
-                    value = scalesWidths,
-                    role = Role.Switch,
-                    onValueChange = { scalesWidths = it },
-                ),
-        ) {
-            Switch(checked = scalesWidths, onCheckedChange = null)
-        }
+        SwitchRow(R.string.option_scale_widths, scalesWidths) { scalesWidths = it }
+        SwitchRow(R.string.option_select_images, selectsImages) { selectsImages = it }
+    }
+}
+
+@Composable
+private fun SwitchRow(@StringRes label: Int, isOn: Boolean, onChange: (Boolean) -> Unit) {
+    OptionRow(
+        label = label,
+        modifier = Modifier.toggleable(value = isOn, role = Role.Switch, onValueChange = onChange),
+    ) {
+        Switch(checked = isOn, onCheckedChange = null)
     }
 }
 

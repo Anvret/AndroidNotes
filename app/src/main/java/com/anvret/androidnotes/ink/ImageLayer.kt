@@ -60,6 +60,8 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
      *
      * @param visible the part of the page on screen
      * @param selected the selected image, drawn where a finger holds it
+     * @param lasso the selection of the lasso if it is on this page: its images are drawn where the
+     *   stylus holds them
      * @param isCropping whether it is being cropped: it then also shows beyond the page, with
      *   [drawBeyondPage]
      */
@@ -70,6 +72,7 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
         visible: MmBox,
         pixelsPerMm: Float,
         selected: SelectedImage?,
+        lasso: SelectedStrokes?,
         isCropping: Boolean,
     ) {
         if (images.isEmpty()) return
@@ -77,7 +80,12 @@ class ImageLayer(findFile: suspend (AssetHash) -> File?, requestFrame: () -> Uni
         shownByPage[pageId] = images.mapNotNull { saved ->
             if (saved.deletedAt != null) return@mapNotNull null
             val isSelected = saved.id == selected?.image?.id
-            val image = if (selected != null && isSelected) selected.shown else saved
+            val image =
+                when {
+                    selected != null && isSelected -> selected.shown
+                    lasso != null && saved.id in lasso.imageIds -> lasso.shown(saved)
+                    else -> saved
+                }
             val isCropped = isSelected && isCropping
             val part = image.partIn(if (isCropped) visible else area) ?: return@mapNotNull null
             val widthPx = image.width / MICROMETERS_PER_MM * pixelsPerMm

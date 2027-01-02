@@ -8,6 +8,8 @@ data class ToolSettings(
     val lassoMode: LassoMode = LassoMode.TOUCHED,
     /** Whether resizing a selection also changes the widths of its strokes. */
     val lassoScalesWidths: Boolean = true,
+    /** Whether the lasso also selects images, those that are not locked. */
+    val lassoSelectsImages: Boolean = true,
 ) {
     fun brush(tool: StrokeTool): BrushSettings =
         when (tool) {

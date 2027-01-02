@@ -288,7 +288,11 @@ class InkCanvasView(
             imageLayer.drawPage(canvas, pageId, size)
             canvas.restore()
             val drafts = session.ink.dryDrafts(pageId)
-            val selected = session.selection.selected?.takeIf { it.pageId == pageId }
+            // The images of the selection are in their own layer.
+            val selected =
+                session.selection.selected?.takeIf {
+                    it.pageId == pageId && it.strokes.isNotEmpty()
+                }
             dryLayer.drawPage(canvas, pageId, size, left, top, width, height, drafts, selected)
         }
         drawCropBeyondPage(canvas, scale)
@@ -334,6 +338,7 @@ class InkCanvasView(
                 viewport.visiblePart(index),
                 scale,
                 session.images.selected,
+                lasso = session.selection.selected?.takeIf { it.pageId == pageId },
                 isCropping = session.images.crop != null,
             )
         }
