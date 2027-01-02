@@ -30,10 +30,14 @@ import com.anvret.androidnotes.ui.export.PdfExportDialog
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-/** The home screen: the notebooks, and the dialogs to create and rename them. */
+/**
+ * The home screen: the notebooks, the dialogs to create and rename them, and the offer to choose a
+ * folder for the automatic backup.
+ */
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
+    backupOfferViewModel: BackupOfferViewModel,
     onOpenNotebook: (UUID) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -54,6 +58,7 @@ fun LibraryScreen(
         onDelete = { viewModel.deleteNotebook(it.id) },
     )
     PdfExportDialog(uiState.export, onClose = viewModel::closeExport)
+    BackupOffer(backupOfferViewModel)
 
     if (creating) {
         CreateNotebookDialog(

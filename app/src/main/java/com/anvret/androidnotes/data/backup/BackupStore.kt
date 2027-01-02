@@ -19,6 +19,8 @@ private val LAST_AT = longPreferencesKey("lastBackupAt")
 private val LAST_NAME = stringPreferencesKey("lastBackupName")
 private val LAST_IS_AUTOMATIC = booleanPreferencesKey("lastBackupIsAutomatic")
 private val LAST_STATE = stringPreferencesKey("lastBackupState")
+/** The same, when the last backup is incomplete. Kept apart: [LAST_STATE] must then be missing. */
+private val LAST_INCOMPLETE_STATE = stringPreferencesKey("lastIncompleteBackupState")
 /** One line for each, the URI then a tab then the name. */
 private val RESTORES = stringPreferencesKey("interruptedRestores")
 
@@ -29,8 +31,10 @@ internal data class BackupMemory(
     val folderName: String?,
     /** In this folder. */
     val lastBackup: LastBackup?,
-    /** What [BackupCreator.currentState] gave just before the last backup. */
+    /** What [BackupCreator.currentState] gave just before the last backup, if it is complete. */
     val lastState: String?,
+    /** The same, if the last backup is incomplete. */
+    val lastIncompleteState: String?,
     /** The oldest first. */
     val interruptedRestores: List<InterruptedRestore>,
 )
@@ -51,15 +55,27 @@ internal class BackupStore(private val preferences: DataStore<Preferences>) {
     /**
      * Does nothing if another folder was chosen since.
      *
-     * @param state null if the backup misses something: the next one is then never useless
+     * @param isComplete false if the backup misses something: the next one is then never useless,
+     *   unless the state of this one is asked for (`lastIncompleteState`)
      */
-    suspend fun saveLastBackup(folderUri: String, backup: LastBackup, state: String?) {
+    suspend fun saveLastBackup(
+        folderUri: String,
+        backup: LastBackup,
+        state: String,
+        isComplete: Boolean,
+    ) {
         preferences.edit {
             if (it[FOLDER_URI] != folderUri) return@edit
             it[LAST_AT] = backup.at
             it[LAST_NAME] = backup.fileName
             it[LAST_IS_AUTOMATIC] = backup.isAutomatic
-            if (state == null) it -= LAST_STATE else it[LAST_STATE] = state
+            if (isComplete) {
+                it[LAST_STATE] = state
+                it -= LAST_INCOMPLETE_STATE
+            } else {
+                it -= LAST_STATE
+                it[LAST_INCOMPLETE_STATE] = state
+            }
         }
     }
 
@@ -84,6 +100,7 @@ private fun MutablePreferences.forgetLastBackup() {
     this -= LAST_NAME
     this -= LAST_IS_AUTOMATIC
     this -= LAST_STATE
+    this -= LAST_INCOMPLETE_STATE
 }
 
 private fun Preferences.interruptedRestores(): List<InterruptedRestore> =
@@ -112,6 +129,7 @@ private fun Preferences.toMemory(): BackupMemory {
                 LastBackup(it, this[LAST_NAME].orEmpty(), this[LAST_IS_AUTOMATIC] ?: false)
             },
         lastState = this[LAST_STATE],
+        lastIncompleteState = this[LAST_INCOMPLETE_STATE],
         interruptedRestores = interruptedRestores(),
     )
 }

@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.anvret.androidnotes.AppContainer
+import com.anvret.androidnotes.ui.library.BackupOfferViewModel
 import com.anvret.androidnotes.ui.library.LibraryScreen
 import com.anvret.androidnotes.ui.library.LibraryViewModel
 import com.anvret.androidnotes.ui.notebook.NotebookScreen
@@ -57,6 +58,13 @@ fun AppNavHost(container: AppContainer) {
                                 container.openNotebooks,
                             )
                         },
+                    backupOfferViewModel =
+                        viewModel {
+                            BackupOfferViewModel(
+                                container.backupRepository,
+                                container.autoBackupRepository,
+                            )
+                        },
                     onOpenNotebook = { id ->
                         navController.navigate(NotebookRoute(id.toString())) {
                             launchSingleTop = true
@@ -101,7 +109,10 @@ fun AppNavHost(container: AppContainer) {
         composable<SettingsRoute> {
             SettingsScreen(
                 viewModel = viewModel { SettingsViewModel(container.settingsRepository) },
-                backupViewModel = viewModel { BackupViewModel(container.backupRepository) },
+                backupViewModel =
+                    viewModel {
+                        BackupViewModel(container.backupRepository, container.autoBackupRepository)
+                    },
                 onBack = backToLibrary,
             )
         }

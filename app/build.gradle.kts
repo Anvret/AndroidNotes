@@ -59,6 +59,8 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    // The automatic backup (ADR 0006), in the background.
+    implementation(libs.androidx.work.runtime.ktx)
 
     // The ink engine (ADR 0003).
     implementation(libs.androidx.ink.authoring)

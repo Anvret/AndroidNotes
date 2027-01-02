@@ -271,7 +271,7 @@ internal fun SettingRow(
 
 /** A setting that is on or off. The whole row can be touched. */
 @Composable
-private fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(@StringRes label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
     SettingRow(
         label = label,
         modifier =

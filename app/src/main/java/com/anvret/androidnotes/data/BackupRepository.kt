@@ -17,6 +17,9 @@ interface BackupRepository {
     /** What to show in the settings. */
     val status: Flow<BackupStatus>
 
+    /** Whether a folder was chosen, there or not. Cheap: it does not look at the folder. */
+    val hasFolder: Flow<Boolean>
+
     /** What runs or has just ended, until [dismissTask]. Null if there is nothing to show. */
     val task: StateFlow<BackupTask?>
 
@@ -56,8 +59,12 @@ interface BackupRepository {
      * Whether something changed since the last backup, made by hand or not, or if that one is not
      * in the folder any more. It only looks at the dates of the rows and of the files. It never
      * misses a change, but can report one after a mere compaction.
+     *
+     * After an incomplete backup, something has always changed, unless [evenIfIncomplete]: then it
+     * is compared with that backup, so that a page that stays unreadable does not make the same
+     * backup again and again.
      */
-    suspend fun hasChangedSinceLastBackup(): Boolean
+    suspend fun hasChangedSinceLastBackup(evenIfIncomplete: Boolean = false): Boolean
 
     /**
      * The backups of the folder, the newest first: those whose first bytes say so. The files are
@@ -67,8 +74,26 @@ interface BackupRepository {
      */
     suspend fun backups(): List<SavedBackup>
 
-    /** Deletes a backup that the app made by itself. Fails for one made by hand. */
-    suspend fun deleteAutomaticBackup(backup: SavedBackup)
+    /**
+     * Reads the whole file, as a restore would check it first. Blocks as long as reading it takes.
+     *
+     * @return false if it could not be restored (damaged, cut, not a backup, from a newer app) or
+     *   if it is not in the folder any more
+     * @throws IOException if it cannot be read now: the folder or the file does not answer
+     */
+    suspend fun isRestorable(backup: SavedBackup): Boolean
+
+    /**
+     * While no backup or restore runs (it waits for them, and none starts meanwhile), gives
+     * [choose] the backups of the folder, as [backups] does, and deletes those it returns. Each one
+     * is read again first: a backup made by hand fails. One that an interrupted restore names, by
+     * its URI or its name, is never deleted.
+     *
+     * @return the names of those deleted
+     */
+    suspend fun deleteAutomaticBackups(
+        choose: suspend (List<SavedBackup>) -> List<SavedBackup>,
+    ): Set<String>
 }
 
 data class BackupStatus(
@@ -99,6 +124,8 @@ data class SavedBackup(
     val fileName: String,
     val createdAt: Long,
     val isAutomatic: Boolean,
+    /** Made by this install of the app: its header has the ID of this device. */
+    val isFromThisDevice: Boolean,
 )
 
 sealed interface BackupTask {

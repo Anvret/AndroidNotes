@@ -2,6 +2,8 @@ package com.anvret.androidnotes.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.anvret.androidnotes.data.AutoBackupRepository
+import com.anvret.androidnotes.data.AutoBackupState
 import com.anvret.androidnotes.data.BackupNote
 import com.anvret.androidnotes.data.BackupNoteKind
 import com.anvret.androidnotes.data.BackupRepository
@@ -13,18 +15,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class BackupUiState(
     /** Null until it is loaded. */
     val status: BackupStatus? = null,
+    /** Null until it is loaded, with [status]. */
+    val autoBackup: AutoBackupState? = null,
     /** It could not be read. The user can try again. */
     val loadFailed: Boolean = false,
     /** What runs or has just ended. */
     val task: BackupTask? = null,
     /** The chosen folder could not be kept, until [BackupViewModel.onErrorShown]. */
     val folderFailed: Boolean = false,
+    /** The automatic backup setting could not be saved, until [BackupViewModel.onErrorShown]. */
+    val settingFailed: Boolean = false,
 ) {
     val isRunning: Boolean
         get() = task is BackupTask.Running
@@ -33,8 +40,14 @@ data class BackupUiState(
         get() = !isRunning && status?.folderName != null && !status.isFolderMissing
 }
 
-/** The backup and the restore. They go on in the [repository] when the screen is left. */
-class BackupViewModel(private val repository: BackupRepository) : ViewModel() {
+/**
+ * The backup, the restore and the automatic backup. The first two go on in the [repository] when
+ * the screen is left.
+ */
+class BackupViewModel(
+    private val repository: BackupRepository,
+    private val autoBackups: AutoBackupRepository,
+) : ViewModel() {
     private val _uiState = MutableStateFlow(BackupUiState())
     val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
 
@@ -47,14 +60,17 @@ class BackupViewModel(private val repository: BackupRepository) : ViewModel() {
         }
     }
 
-    /** Follows the folder and the last backup. Called again to retry after a failure. */
+    /**
+     * Follows the folder, the last backup and the automatic backup. Called again to retry after a
+     * failure.
+     */
     fun load() {
         loading?.cancel()
         _uiState.update { it.copy(loadFailed = false) }
         loading = viewModelScope.launch {
             try {
-                repository.status.collect { status ->
-                    _uiState.update { it.copy(status = status) }
+                combine(repository.status, autoBackups.state, ::Pair).collect { (status, auto) ->
+                    _uiState.update { it.copy(status = status, autoBackup = auto) }
                 }
             } catch (_: IOException) {
                 _uiState.update { it.copy(loadFailed = true) }
@@ -73,7 +89,17 @@ class BackupViewModel(private val repository: BackupRepository) : ViewModel() {
         }
     }
 
-    fun onErrorShown() = _uiState.update { it.copy(folderFailed = false) }
+    fun setAutoBackupEnabled(isEnabled: Boolean) {
+        viewModelScope.launch {
+            try {
+                autoBackups.setEnabled(isEnabled)
+            } catch (_: IOException) {
+                _uiState.update { it.copy(settingFailed = true) }
+            }
+        }
+    }
+
+    fun onErrorShown() = _uiState.update { it.copy(folderFailed = false, settingFailed = false) }
 
     fun startBackup() = repository.startBackup()
 

@@ -493,10 +493,43 @@ notebook goes through `NotebookMerger`. Entries are checked again as they are re
   does not forget them. The settings offer to resume each one. A resumed restore that fails before
   any change says that what it did before stays (`BackupTask.Failed.wasResumed`).
 
-**For the automatic backup**: `backUp(isAutomatic)`, `hasChangedSinceLastBackup()` (a hash of the
-rows and of the versions of the ink, taken before the backup, and only while the last backup is
-still in the folder, by name), `backups()`, `deleteAutomaticBackup()`, which reads the header again
-and refuses a backup made by hand.
+**Automatic backup** (`AutoBackup`, plain Kotlin; `AutoBackupWorker` runs it):
+
+- `AutoBackupWorker` is a periodic WorkManager work, once a day, battery not low.
+  `followAutoBackup` (started by `AndroidNotesApp`) schedules it while the setting is on and a folder
+  is chosen (`BackupRepository.hasFolder`, which does not look at the folder), and cancels it
+  otherwise. WorkManager adds WAKE_LOCK, ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED and
+  FOREGROUND_SERVICE to the merged manifest, never INTERNET.
+- A run does nothing if the setting is off, without a folder, if a backup was already made that day
+  (local calendar day; a failed run or one that did not end does not count), or if
+  `hasChangedSinceLastBackup(evenIfIncomplete = true)` says no: a hash of the rows and of the
+  versions of the ink, taken before the last backup (made by hand or not), and only while that
+  backup is still in the folder, by name. After an incomplete backup that hash is kept apart
+  (`lastIncompleteState`): a backup by hand is then never useless, but a page that stays unreadable
+  does not make the same incomplete backup every day. An app without any notebook (NOTHING_TO_SAVE)
+  changes nothing.
+- It records that it started (`AutoBackupResult.STARTED`), then calls `backUp(isAutomatic = true)`:
+  the file is named `AndroidNotes auto <date>.zip`, and its header says automatic. If Android stops
+  the work or the app is killed, the settings show a run that did not end.
+- The app remembers the names of the automatic backups it made, and whether each is complete
+  (`AutoBackupState.ownBackups`); names no longer in the folder are forgotten. Only these files, by
+  exact name, with an automatic header of this device (`SavedBackup.isFromThisDevice`), can be
+  deleted: a copy made by the user, a backup of another device or install, or one made by hand never
+  is.
+- Old backups are deleted by `automaticBackupsToDelete`, inside `deleteAutomaticBackups`, which
+  holds the lock of the backups and restores (a restore that runs keeps its file) and never deletes a
+  file named by an interrupted restore. The new one counts first, then the others the newest first;
+  one dated after now is neither counted nor deleted. The 3 newest complete ones that are restorable
+  (read entirely with `isRestorable`) stay. An incomplete one stays only if it is the newest and no
+  complete one is newer; after an incomplete new one, only older incomplete ones are deleted, so an
+  incomplete backup never makes a complete one go. One that is not restorable does not count, and
+  stays until 3 complete ones are newer. If a file cannot be read now, or the folder does not answer,
+  nothing is deleted.
+- The result of the last run (`AutoBackupRun`: DONE, INCOMPLETE, FAILED with its `BackupError`,
+  STARTED) and the setting are kept by `AutoBackupRepository` in DataStore. The settings show them;
+  there is no notification.
+- The library offers once to choose the folder (`BackupOfferViewModel`): while there is none and it
+  was never offered. Any answer counts, a picker closed without a folder too.
 
 **Last backup** shown in the settings: the one the app remembers if its file is still in the folder,
 else the newest one of the folder, from the headers of the files named `AndroidNotes…` (after a
@@ -562,7 +595,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
   ViewModels: `ui/AppNavHost.kt` holds the routes and creates each ViewModel with
   `viewModel { XxxViewModel(container.xxxRepository) }`.
 - `SettingsRepository` exposes the settings screen's choices as one `Flow<AppSettings>`.
-- The settings screen has two ViewModels: `SettingsViewModel`, and `BackupViewModel` for the backup. A
+- The settings screen has two ViewModels: `SettingsViewModel`, and `BackupViewModel` for the backup
+  and the automatic backup. A
   backup goes on when the screen is left, and its result waits there until it is read.
 - `ToolbarRepository` keeps the toolbar position, as a share of the free room of the window (0 to 1
   in each direction), so that it is valid in any window. It is saved when a drag ends.
@@ -596,7 +630,8 @@ One Gradle module, `:app`; boundaries are packages. Package and application ID:
 
 **Libraries**: Compose + Material 3, Navigation Compose, kotlinx-serialization (typed routes),
 Lifecycle, Coroutines, Room, DataStore Preferences, Wire (protobuf), `androidx.ink`,
-`androidx.input:input-motionprediction`. Anything else needs the owner's OK.
+`androidx.input:input-motionprediction`, WorkManager (`work-runtime-ktx`, for the automatic
+backup). Anything else needs the owner's OK.
 
 `ink-geometry`, the hit testing part of `androidx.ink` (ADR 0003), is approved as a dependency.
 
