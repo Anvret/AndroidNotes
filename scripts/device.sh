@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build, install and run AndroidNotes on the tablet, with short filtered output for agents.
-# Usage: bash scripts/device.sh <check|install|run|log|crash|connect <ip:port>>
+# Usage: bash scripts/device.sh <check|install [release]|run [release]|log|crash|connect <ip:port>>
 #   check    list devices; fail if none or several (set ANDROID_SERIAL to pick one)
-#   install  build the debug APK and install it
+#   install  build the debug APK and install it; "install release" takes the signed one (docs/signing.md)
 #   run      install, clear the logs, launch the app, then print its warnings and errors
 #   log      warnings and errors of the running app (last 60 lines)
 #   crash    the crash buffer (last 40 lines)
@@ -35,10 +35,16 @@ check() {
 }
 
 install() {
+  local output filtered apk task variant="${1:-debug}"
+  case "$variant" in
+    debug) task=assembleDebug ;;
+    release) task=assembleRelease ;;
+    *) echo "Unknown build: $variant (debug or release)"; exit 1 ;;
+  esac
+  apk="app/build/outputs/apk/$variant/app-$variant.apk"
   check
-  local output filtered apk=app/build/outputs/apk/debug/app-debug.apk
   # Trust Gradle's exit code: an APK left by an older build may still be there.
-  if ! output=$(./gradlew assembleDebug -q 2>&1); then
+  if ! output=$(./gradlew "$task" -q 2>&1); then
     filtered=$(awk '/What went wrong/ {n=5} n-- > 0 || /^e:|error:|FAILED/' <<<"$output" | head -40 || true)
     # No match means Gradle never ran (Java, wrapper download): show the start of the output.
     [ -n "$filtered" ] || filtered=$(head -20 <<<"$output")
@@ -47,7 +53,15 @@ install() {
     exit 1
   fi
   [ -f "$apk" ] || { echo "Build failed: no APK"; exit 1; }
-  "$ADB" install -r "$apk" | tail -1
+  if ! output=$("$ADB" install -r "$apk" 2>&1); then
+    tail -3 <<<"$output"
+    if grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE <<<"$output"; then
+      echo "The installed app has another signing key. Do NOT uninstall it: that deletes the notes."
+      echo "Follow docs/signing.md, \"Change the key of an installed app\"."
+    fi
+    exit 1
+  fi
+  tail -1 <<<"$output"
 }
 
 log() {
@@ -61,9 +75,9 @@ crash() { "$ADB" logcat -d -b crash | tail -40; }
 
 case "${1:-}" in
   check) check ;;
-  install) install ;;
+  install) install "${2:-}" ;;
   run)
-    install
+    install "${2:-}"
     "$ADB" logcat -c
     "$ADB" shell monkey -p "$(app_id)" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
     sleep 3
