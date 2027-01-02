@@ -97,6 +97,20 @@ class NotebookViewModelTest {
     }
 
     @Test
+    fun `a page that a merge adds during a touch is counted at its end`() {
+        val ink = viewModel.session.ink
+        val added = testPages(10, notebookId).last()
+        ink.touches.start()
+        ink.expectPage(added)
+        repository.allPages.value += added
+        assertEquals(9, state.pageCount)
+
+        ink.touches.end()
+
+        assertEquals(10, state.pageCount)
+    }
+
+    @Test
     fun `a failed read is shown, then can be retried`() {
         repository.failure = IOException("broken")
         assertEquals(NotebookUiState(loadFailed = true, toolbar = loadedToolbar), state)

@@ -67,6 +67,8 @@ class ImageSelection(private val ink: NotebookInk) {
         val image = find(selected.page.id, selected.image.id)
         when {
             image == null -> clear()
+            // A merge gave the page another paper: the limits of the image are not the same.
+            ink.loadedPage(selected.page.id)?.size != selected.page.size -> clear()
             // Undone from the toolbar while another finger changes it: what is saved wins.
             image != selected.image -> set(SelectedImage(selected.page, image))
         }

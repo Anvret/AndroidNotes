@@ -97,8 +97,18 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
     /** Called when [showPage] scrolls, to stop a scroll still in motion. Set by the view too. */
     var onPageShown: (() -> Unit)? = null
 
+    /** The last list given to [updatePages], if a part of it waits for the end of a touch. */
+    private var waitingPages: List<Page>? = null
+
+    /** Called when [pages] followed the notebook, see [updatePages]. Set by the ViewModel. */
+    var onPagesUpdated: (() -> Unit)? = null
+
+    /** Called once the selections followed a change of the ink. Set by the ViewModel. */
+    var onInkFollowed: (() -> Unit)? = null
+
     init {
         ink.onStrokesChanged = ::followInk
+        ink.touches.onEnd = { waitingPages?.let { updatePages(it) } }
         selection.onActiveChanged = { isActive ->
             tools.hasSelection = isActive
             if (isActive) dropImages()
@@ -118,12 +128,31 @@ class EditorSession(val ink: NotebookInk, val history: EditHistory) {
         selection.follow()
         images.follow()
         unlocking.follow()
+        onInkFollowed?.invoke()
     }
 
     /** What a finger was doing to the images is over. */
     private fun dropImages() {
         images.clear()
         unlocking.stop()
+    }
+
+    /**
+     * Follows the pages of the notebook. What a merge changed waits as long as something touches
+     * the screen: another page must not come under the eraser or the lasso. What the user does to
+     * the pages shows at once.
+     */
+    fun updatePages(latest: List<Page>) {
+        val shown = if (ink.touches.isDown) ink.mergedPages.removeFrom(latest, pages) else latest
+        if (shown === latest) {
+            waitingPages = null
+            ink.mergedPages.onShown(latest)
+        } else {
+            waitingPages = latest
+            if (shown == pages) return
+        }
+        setPages(shown)
+        onPagesUpdated?.invoke()
     }
 
     /** The page being read stays in place when others are added, removed or moved around it. */

@@ -3,6 +3,9 @@ package com.anvret.androidnotes.ink
 import com.anvret.androidnotes.data.PageStrokes
 import com.anvret.androidnotes.data.ReadOnlyReason
 import com.anvret.androidnotes.data.StrokeEdit
+import com.anvret.androidnotes.data.merge.hasSameInkAs
+import com.anvret.androidnotes.data.merge.mergeImages
+import com.anvret.androidnotes.data.merge.mergeStrokes
 import com.anvret.androidnotes.model.FractionalIndex
 import com.anvret.androidnotes.model.PageImage
 import java.util.UUID
@@ -113,6 +116,43 @@ private constructor(
         return changed(result, toggled + added.filter { it.isShown }, images)
     }
 
+    /**
+     * The page once merged with the strokes and the images of another copy of it, by the rules of
+     * the files. Better off the main thread. Those of this page that the copy does not have stay.
+     * Returns this same object if the copy has nothing new.
+     */
+    fun mergedWith(copy: PageStrokes): PageInk {
+        val mergedImages = mergeImages(images, copy.images)
+        val images = if (mergedImages == images) images else mergedImages
+        val places = HashMap<UUID, PageStroke>(strokes.size * 2)
+        for (stroke in strokes) places[stroke.stroke.id] = stroke
+        val toggled = ArrayList<PageStroke>()
+        var isChanged = false
+        var hasOtherInk = false
+        val result =
+            mergeStrokes(strokes.map { it.stroke }, copy.strokes).map { stroke ->
+                val current = places[stroke.id]
+                if (current?.stroke === stroke) return@map current
+                isChanged = true
+                when {
+                    current == null -> PageStroke(stroke, isWet = false)
+                    stroke.hasSameInkAs(current.stroke) -> current.with(stroke = stroke)
+                    else -> {
+                        hasOtherInk = true
+                        PageStroke(stroke, current.isWet)
+                    }
+                }.also { if (it.isShown != (current?.isShown == true)) toggled += it }
+            }
+        return when {
+            // Images are not in the pictures of the ink: no other version for them.
+            !isChanged ->
+                if (images === this.images) this else changed(strokes, emptyList(), images)
+            // Never seen: one copy was damaged. The pictures of the page cannot be completed.
+            hasOtherInk -> withoutPast(result, images)
+            else -> changed(result, toggled, images)
+        }
+    }
+
     /** The strokes with these [ids], in the same order, or null if one is not there. */
     fun find(ids: List<UUID>): List<PageStroke>? {
         val places = HashMap<UUID, Int>(ids.size * 2)
@@ -127,16 +167,19 @@ private constructor(
      * have nothing to do with those of this one. It has no image.
      */
     fun filter(keep: (PageStroke) -> Boolean): PageInk =
+        withoutPast(strokes.filter(keep), images = emptyList())
+
+    private fun withoutPast(strokes: List<PageStroke>, images: List<PageImage>): PageInk =
         PageInk(
-            strokes = strokes.filter(keep),
+            strokes = strokes,
             readOnly = readOnly,
             origin = Any(),
             version = 0,
             changes = emptyList(),
             changesFrom = 0,
             aloneChanges = emptyList(),
-            lastOrderKey = lastOrderKey,
-            images = emptyList(),
+            lastOrderKey = lastOrderKeyWith(strokes),
+            images = images,
         )
 
     /** The page once the wet layer has given back the strokes [ids]. */
@@ -173,11 +216,13 @@ private constructor(
             changesFrom = from,
             aloneChanges =
                 if (aloneFrom == null) allAlone else allAlone.filter { it.version > aloneFrom },
-            lastOrderKey =
-                listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull(),
+            lastOrderKey = lastOrderKeyWith(strokes),
             images = images,
         )
     }
+
+    private fun lastOrderKeyWith(strokes: List<PageStroke>): FractionalIndex? =
+        listOfNotNull(lastOrderKey, strokes.maxOfOrNull { it.stroke.orderKey }).maxOrNull()
 
     /**
      * The last version to forget when there are too many changes, or null. A version is forgotten

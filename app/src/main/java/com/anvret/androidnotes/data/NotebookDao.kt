@@ -4,6 +4,9 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
+import com.anvret.androidnotes.model.PageBackground
+import com.anvret.androidnotes.model.PageFormat
+import com.anvret.androidnotes.model.PageOrientation
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -68,6 +71,33 @@ interface NotebookDao {
 
     /** Inserts the page and the assets it uses in one transaction. */
     @Insert suspend fun insertPage(page: PageEntity, assets: List<PageAssetEntity>)
+
+    // The merge.
+
+    @Insert suspend fun insertNotebook(notebook: NotebookEntity)
+
+    /**
+     * Replaces the row of a notebook, only if nothing changed it since it had [seenUpdatedAt].
+     * Returns the number of rows changed. Unlike the other updates, takes `updatedAt` as given.
+     */
+    @Query(
+        "UPDATE notebook SET title = :title, defaultFormat = :defaultFormat, " +
+            "defaultOrientation = :defaultOrientation, defaultBackground = :defaultBackground, " +
+            "createdAt = :createdAt, updatedAt = :updatedAt, deletedAt = :deletedAt, " +
+            "deviceId = :deviceId WHERE id = :id AND updatedAt = :seenUpdatedAt",
+    )
+    suspend fun replaceNotebook(
+        id: UUID,
+        seenUpdatedAt: Long,
+        title: String,
+        defaultFormat: PageFormat,
+        defaultOrientation: PageOrientation,
+        defaultBackground: PageBackground,
+        createdAt: Long,
+        updatedAt: Long,
+        deletedAt: Long?,
+        deviceId: UUID,
+    ): Int
 
     /** Returns the number of rows changed: 0 if the page does not exist. */
     @Update suspend fun updatePage(page: PageEntity): Int

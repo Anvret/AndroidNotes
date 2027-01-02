@@ -39,6 +39,14 @@ interface AssetRepository {
      */
     suspend fun addToPage(pageId: UUID, hash: AssetHash)
 
+    /**
+     * The same for a page that comes from elsewhere, whose assets may be missing: their files are
+     * then kept as soon as they are imported.
+     *
+     * @return those of [hashes] whose file is missing
+     */
+    suspend fun addAllToPage(pageId: UUID, hashes: Set<AssetHash>): Set<AssetHash>
+
     /** Returns the file of an asset, complete and never changed, or null if it is missing. */
     suspend fun find(hash: AssetHash): File?
 

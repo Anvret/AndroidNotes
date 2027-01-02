@@ -46,6 +46,12 @@ class FakeAssetRepository : AssetRepository {
         rows += pageId to hash
     }
 
+    override suspend fun addAllToPage(pageId: UUID, hashes: Set<AssetHash>): Set<AssetHash> {
+        failure?.let { throw it }
+        for (hash in hashes) rows += pageId to hash
+        return hashes.filterTo(LinkedHashSet()) { it !in stored }
+    }
+
     override suspend fun find(hash: AssetHash): File? = files[hash]
 
     override suspend fun deleteUnused() = Unit
