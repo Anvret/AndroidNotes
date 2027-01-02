@@ -252,6 +252,48 @@ class BackupRoundTripTest {
     }
 
     @Test
+    fun `on a new install, a notebook keeps its ID even if its copy came first`() = runTest {
+        // A, deleted for good and restored: the device has only its copy.
+        val old = device("old")
+        old.put(notebook(NOTEBOOK, stroke(0)))
+        val withOriginal = old.backUp()
+        old.app.purge.purgeNotebook(NOTEBOOK.id)
+        old.restore(withOriginal)
+        val copyId = old.content().keys.single()
+        assertTrue(copyId != NOTEBOOK.id)
+        val withCopy = old.backUp()
+
+        val backups = listOf(withOriginal, withCopy)
+        for ((name, order) in listOf("a" to backups, "b" to backups.reversed())) {
+            var step = 0
+            while (true) {
+                val new = device("new-$name-$step")
+                new.restore(order[0])
+                new.failFrom = new.steps + step
+                runCatching { new.restore(order[1]) }
+                val isKilled = new.steps >= new.failFrom
+                new.restart()
+
+                repeat(2) {
+                    for (backup in order.reversed()) {
+                        assertEquals(emptyList<BackupNote>(), new.restore(backup).notes)
+                    }
+                }
+
+                val content = new.content()
+                assertEquals("$name at $step", setOf(NOTEBOOK.id, copyId), content.keys)
+                for (each in content.values) {
+                    val ink = each.pages.values.single().second
+                    assertEquals(listOf(stroke(0).points), ink.pointsOf())
+                }
+                if (!isKilled) break
+                step++
+            }
+            assertTrue("$step steps", step >= 3)
+        }
+    }
+
+    @Test
     fun `after many copies deleted for good, the last one is still found`() {
         val purged = HashSet<UUID>()
         repeat(40) {

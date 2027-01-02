@@ -557,8 +557,8 @@ notebook goes through `NotebookMerger`. Entries are checked again as they are re
 
 - A notebook in the trash or purged since comes back as a copy. Its IDs are computed from the old ones
   (`restoredId`), so restoring again finds the copy instead of making another one. A copy purged
-  too is followed by the next one. A notebook without a row nor a purge mark keeps its IDs: this
-  device never had it.
+  too is followed by the next one. A notebook without a row nor a purge mark keeps its IDs, even
+  if its copy is here: this device never had it, or version 1 purged it without a mark.
 - One that was in the trash in the backup already keeps its ID, unless it was purged here: then its
   copy comes back in the trash. If the user has that copy in the library, it stays there.
 - A notebook purged while it is being restored is restored again at once, as a copy.

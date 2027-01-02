@@ -40,6 +40,8 @@ internal fun restoredId(
     device: DeviceNotebooks,
     inBackup: Set<UUID>,
 ): UUID {
+    // Even if a copy of it is here: that one came from elsewhere, and is for itself.
+    if (notebook.id !in device.present && notebook.id !in device.purged) return notebook.id
     val ids =
         generateSequence(0) { it + 1 }
             .map { if (it == 0) notebook.id else notebook.id.copyId(it) }
